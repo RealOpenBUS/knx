@@ -460,13 +460,14 @@ bool IpDataLinkLayer::loopReceive()
         }
         case DescriptionRequest:
         {
-            // 03_08_02 Core 4.3 p.11: every KNXnet/IP implementation answers DESCRIPTION_REQUEST, with or without a
-            // tunnelling server. The reply goes to the control HPAI; a zero address or port falls back to the sender.
+            // 03_08_02 Core 4.3: answered with or without tunnelling. A zero HPAI address or port falls back to the
+            // sender, the same per-field rule as the tunnel server (08_TSSH 5.4.5/5.4.6 overrides 8.6.2.2).
             if (len < KNXIP_HEADER_LEN + LEN_IPHPAI)
                 break;
 
             KnxIpDescriptionRequest descReq(buffer, len);
-            KnxIpDescriptionResponse descRes(_ipParameters, _deviceObject);
+            if (descReq.hpaiCtrl().code() != IPV4_UDP)
+                break;
             const uint32_t addr = descReq.hpaiCtrl().ipAddress() ? descReq.hpaiCtrl().ipAddress() : remoteAddr;
             const uint16_t port = descReq.hpaiCtrl().ipPortNumber() ? descReq.hpaiCtrl().ipPortNumber() : remotePort;
 #ifdef KNX_ACTIVITYCALLBACK
@@ -501,6 +502,7 @@ bool IpDataLinkLayer::loopReceive()
             // shorter frame is ignored. Holding back own ROUTING_INDICATIONs is implemented for the router only.
             if (_counters != nullptr && len >= KNXIP_HEADER_LEN + 6)
                 _counters->incrementBusyRx();
+            KnxIpDescriptionResponse descRes(_ipParameters, _deviceObject);
 #endif
             break;
         default:
