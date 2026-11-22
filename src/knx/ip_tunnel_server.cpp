@@ -7,8 +7,6 @@
 #include "knx_ip_config_request.h"
 #include "knx_ip_connect_request.h"
 #include "knx_ip_connect_response.h"
-#include "knx_ip_description_request.h"
-#include "knx_ip_description_response.h"
 #include "knx_ip_disconnect_request.h"
 #include "knx_ip_disconnect_response.h"
 #include "knx_ip_state_request.h"
@@ -1338,12 +1336,6 @@ bool IpTunnelServer::HandleIpFrame(uint8_t* buffer, uint16_t length, uint32_t& s
             break;
         }
 
-        case DescriptionRequest: {
-            if (length < LEN_KNXIP_HEADER + LEN_IPHPAI) return true; // header + control HPAI; else hpaiCtrl() is stale
-            HandleDescriptionRequest(buffer, length, src_addr, src_port);
-            break;
-        }
-
         case DeviceConfigurationRequest: {
             if (length < LEN_KNXIP_HEADER + LEN_CH + 1) return true; // header + conn header + >=1 cEMI byte (messageCode); the M_Prop path has no L_Data valid() gate, so guard the messageCode read here
             HandleDeviceConfigurationRequest(buffer, length, src_addr);
@@ -2127,15 +2119,6 @@ void IpTunnelServer::HandleDisconnectRequest(uint8_t* buffer, uint16_t length, u
     sendCounted(rIp, rPort, discRes.data(), discRes.totalLength());
     recordTunnelSession(tun->IpAddress, tun->IndividualAddress, tun->IsConfig ? TUN_CONFIG : TUN_DATA, tun->connectStart, END_CLOSED, 0, tun);
     tun->Reset();
-}
-
-void IpTunnelServer::HandleDescriptionRequest(uint8_t* buffer, uint16_t length, uint32_t src_addr, uint16_t src_port)
-{
-    KnxIpDescriptionRequest descReq(buffer, length);
-    KnxIpDescriptionResponse descRes(_ipParameters, _deviceObject);
-    sendCounted(descReq.hpaiCtrl().ipAddress() ? descReq.hpaiCtrl().ipAddress() : src_addr,
-                descReq.hpaiCtrl().ipPortNumber() ? descReq.hpaiCtrl().ipPortNumber() : src_port,
-                descRes.data(), descRes.totalLength());
 }
 
 void IpTunnelServer::HandleDeviceConfigurationRequest(uint8_t* buffer, uint16_t length, uint32_t src_addr)
