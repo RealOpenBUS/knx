@@ -29,6 +29,32 @@ IpDataLinkLayer::IpDataLinkLayer(DeviceObject& devObj, IpParameterObject& ipPara
                                  NetworkLayerEntity &netLayerEntity,
                                  Platform& platform, BusAccessUnit& busAccessUnit,
 #ifdef KNX_TUNNELING
+#if KNX_SERVICE_FAMILY_CORE >= 2
+// Highest version this device supports for a service family, -1 if not supported. Device Management and
+// Tunnelling are served by the tunnel server only, Routing only by a router.
+static int supportedFamilyVersion(uint8_t family)
+{
+    switch (family)
+    {
+        case Core:
+            return KNX_SERVICE_FAMILY_CORE;
+#ifdef KNX_TUNNELING
+        case DeviceManagement:
+            return KNX_SERVICE_FAMILY_DEVICE_MANAGEMENT;
+        case Tunnelling:
+            return KNX_SERVICE_FAMILY_TUNNELING;
+#endif
+#ifdef KNX_IS_ROUTER
+        case Routing:
+            return KNX_SERVICE_FAMILY_ROUTING;
+#endif
+        default:
+            return -1;
+    }
+}
+#endif
+
+
                                 IpTunnelServer& ipTunnelServer,
 #endif
                                  DataLinkLayerCallbacks* dllcb) : DataLinkLayer(devObj, netLayerEntity, platform, busAccessUnit
@@ -561,21 +587,9 @@ void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t 
         {
             uint8_t serviceFamily = (currentPos + i*2)[0];
             uint8_t version = (currentPos + i*2)[1];
-            switch(serviceFamily)
-            {
-                case Core:
-                    if(version > KNX_SERVICE_FAMILY_CORE) return;
-                    break;
-                case DeviceManagement:
-                    if(version > KNX_SERVICE_FAMILY_DEVICE_MANAGEMENT) return;
-                    break;
-                case Tunnelling:
-                    if(version > KNX_SERVICE_FAMILY_TUNNELING) return;
-                    break;
-                case Routing:
-                    if(version > KNX_SERVICE_FAMILY_ROUTING) return;
-                    break;
-            }
+            // 03_08_02 7.6.3.3.5: not supported, or supported only in a lower version -> no response.
+            const int supported = supportedFamilyVersion(serviceFamily);
+            if (supported < 0 || version > supported) return;
         }
     }
 
