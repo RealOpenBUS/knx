@@ -74,17 +74,17 @@ target it expands to nothing but `config.h`.
 Both `Bau091A` (0x091A) and `Bau07B0IP` (0x07B0+tunnelling) open the KNXnet/IP multicast socket and
 answer `SearchRequest` discovery. The difference that makes one a **Router** and the other an
 **Interface** is which KNXnet/IP **service families** it advertises in its DIB, in
-`knx_ip_search_response.cpp:60-67` (and the extended variant `knx_ip_search_response_extended.cpp:75-82`):
+`knx_ip_search_response.cpp:45-52` (and the extended variant `knx_ip_search_response_extended.cpp:60-67`):
 
 ```
 Core               : always
-DeviceManagement   : always
+DeviceManagement   : #ifdef KNX_TUNNELING
 Tunnelling         : #ifdef KNX_TUNNELING
-Routing            : #if MASK_VERSION == 0x091A   <-- gated to the router mask only
+Routing            : #if KNX_SERVICE_FAMILY_COUNT_ROUTING   <-- KNX_IS_ROUTER, set for 0x091A only
 ```
 
 So a `0x07B0 + KNX_TUNNELING` device advertises **Core + DeviceManagement + Tunnelling** and
-reports mask `0x07B0` (`bau07B0_ip.cpp:59`), but **never** advertises `Routing`. Per KNXnet/IP
+reports mask `0x07B0` (`bau07B0_ip.cpp:65`), but **never** advertises `Routing`. Per KNXnet/IP
 (03_08_04) that is precisely the definition of a Tunnelling/DeviceManagement endpoint, i.e. an
 IP Interface, not a Routing device. **Never key "is this a router?" off anything but the advertised
 ROUTING service family (mask 0x091A).** Enabling `USE_IP` or binding the multicast socket does not
@@ -106,7 +106,7 @@ coupler/legacy behaviour**, so every pre-existing target is untouched.
 - Read in the `RoutingIndication` case (`ip_data_link_layer.cpp:114`) as `if (!_rxRoutingIndications)
   break;` (`:118`) — when disabled, inbound IP multicast group frames are dropped before entering the
   local stack.
-- **Only** disabler: `bau07B0_ip.cpp:33` (`enableRoutingIndications(false)`).
+- **Only** disabler: `bau07B0_ip.cpp:36` (`enableRoutingIndications(false)`).
 - Effect: the router and the plain IP device keep it `true` → inbound routing forwarded exactly as
   before. The interface sets it `false` → **no group communication over IP**; the device's own
   group objects are reachable over **TP only**. Correct for a non-routing interface (it advertises
@@ -120,7 +120,7 @@ coupler/legacy behaviour**, so every pre-existing target is untouched.
   - `:184` — RX: received bus frame → tunnel (`frameReceived`, under `USE_CEMI_SERVER + KNX_TUNNELING`).
   - `:276` — `KNX_TUNNELING_NO_TUNNEL_PA_ON_TP`: suppress a tunnel-PA-destined frame on TP.
   - `:304` — TX: own transmitted frame echoed to the tunnel (under `USE_CEMI_SERVER` **only**).
-- **Only** setter: `bau07B0_ip.cpp:36` (`_tpLayer.forwardToTunnel(true)`).
+- **Only** setter: `bau07B0_ip.cpp:39` (`_tpLayer.forwardToTunnel(true)`).
 - Effect: the coupler's TP secondary is at index 1, so `getEntityIndex()==1` is already true and the
   OR-term is irrelevant → unchanged. The interface's TP link is at index 0, so it opts in to make
   bus RX + own TX reach the tunnel (giving ETS a full bus view), mirroring what the coupler's
