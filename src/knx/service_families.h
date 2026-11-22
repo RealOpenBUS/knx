@@ -45,17 +45,18 @@
 #endif
 #define LEN_SUPP_SVC_DIB (2 + (1 + KNX_SERVICE_FAMILY_COUNT_TUNNEL + KNX_SERVICE_FAMILY_COUNT_ROUTING) * LEN_SERVICE_FAMILIES)
 
-// SEARCH_RESPONSE_EXTENDED lists Device Management also without KNX_TUNNELING, so its length differs there.
+// SEARCH_RESPONSE_EXTENDED: all supported families (03_08_02 Table 3, p.26). Device Management is served by the
+// tunnel server only, so it is listed only with KNX_TUNNELING.
 #ifdef KNX_IS_ROUTER
 #ifdef KNX_TUNNELING
 #define LEN_SUPP_SVC_DIB_EXT (2 + 4 * LEN_SERVICE_FAMILIES)
 #else
-#define LEN_SUPP_SVC_DIB_EXT (2 + 3 * LEN_SERVICE_FAMILIES)
+#define LEN_SUPP_SVC_DIB_EXT (2 + 2 * LEN_SERVICE_FAMILIES)
 #endif
 #else
 #ifdef KNX_TUNNELING
 #define LEN_SUPP_SVC_DIB_EXT (2 + 3 * LEN_SERVICE_FAMILIES)
 #else
-#define LEN_SUPP_SVC_DIB_EXT (2 + 2 * LEN_SERVICE_FAMILIES)
+#define LEN_SUPP_SVC_DIB_EXT (2 + 1 * LEN_SERVICE_FAMILIES)
 #endif
 #endif
