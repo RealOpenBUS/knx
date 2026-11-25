@@ -23,12 +23,6 @@
 #define KNXIP_HEADER_LEN 0x6
 #define KNXIP_PROTOCOL_VERSION 0x10
 
-#define MIN_LEN_CEMI 10
-
-IpDataLinkLayer::IpDataLinkLayer(DeviceObject& devObj, IpParameterObject& ipParam,
-                                 NetworkLayerEntity &netLayerEntity,
-                                 Platform& platform, BusAccessUnit& busAccessUnit,
-#ifdef KNX_TUNNELING
 #if KNX_SERVICE_FAMILY_CORE >= 2
 // Highest version this device supports for a service family, -1 if not supported. Device Management and
 // Tunnelling are served by the tunnel server only, Routing only by a router.
@@ -55,6 +49,12 @@ static int supportedFamilyVersion(uint8_t family)
 #endif
 
 
+#define MIN_LEN_CEMI 10
+
+IpDataLinkLayer::IpDataLinkLayer(DeviceObject& devObj, IpParameterObject& ipParam,
+                                 NetworkLayerEntity &netLayerEntity,
+                                 Platform& platform, BusAccessUnit& busAccessUnit,
+#ifdef KNX_TUNNELING
                                 IpTunnelServer& ipTunnelServer,
 #endif
                                  DataLinkLayerCallbacks* dllcb) : DataLinkLayer(devObj, netLayerEntity, platform, busAccessUnit
@@ -496,6 +496,7 @@ bool IpDataLinkLayer::loopReceive()
                 break;
             const uint32_t addr = descReq.hpaiCtrl().ipAddress() ? descReq.hpaiCtrl().ipAddress() : remoteAddr;
             const uint16_t port = descReq.hpaiCtrl().ipPortNumber() ? descReq.hpaiCtrl().ipPortNumber() : remotePort;
+            KnxIpDescriptionResponse descRes(_ipParameters, _deviceObject);
 #ifdef KNX_ACTIVITYCALLBACK
             if(_dllcb)
                 _dllcb->activity((_netIndex << KNX_ACTIVITYCALLBACK_NET) | (KNX_ACTIVITYCALLBACK_DIR_SEND << KNX_ACTIVITYCALLBACK_DIR) | (KNX_ACTIVITYCALLBACK_IPUNICAST));
@@ -528,7 +529,6 @@ bool IpDataLinkLayer::loopReceive()
             // shorter frame is ignored. Holding back own ROUTING_INDICATIONs is implemented for the router only.
             if (_counters != nullptr && len >= KNXIP_HEADER_LEN + 6)
                 _counters->incrementBusyRx();
-            KnxIpDescriptionResponse descRes(_ipParameters, _deviceObject);
 #endif
             break;
         default:
