@@ -423,7 +423,8 @@ void IpTunnelServer::loop()
     }
 
     // Bounded, non-blocking exit recovery: wait for the CHIP to confirm the reset with a U_Reset.ind.
-    // 400 ms: the driver's exit window holds the indication back until the telegram on the wire ended, 360 ms at most.
+    // 400 ms: the driver reports the indication when its exit window ends, at the first 5 ms pause and 360 ms at the latest;
+    // the chip sends it 1.6 to 2.0 ms after the request (measured on NCN5130 and NCN5120).
     // Armed only inside `if (_hwBusMon)` at the single arming site, and the pointer is never set back to
     // null -- so pending implies non-null and the dereferences below need no guard. A guard here would
     // also be wrong: it would have to clear the poll, which reads as "the chip answered".
