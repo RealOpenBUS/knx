@@ -14,6 +14,12 @@
 #include "knx_ip_search_response_extended.h"
 #include "knx_ip_description_request.h"
 #include "knx_ip_description_response.h"
+#include "knx_ip_connect_request.h"
+#include "knx_ip_connect_response.h"
+#include "knx_ip_state_request.h"
+#include "knx_ip_state_response.h"
+#include "knx_ip_disconnect_request.h"
+#include "knx_ip_disconnect_response.h"
 #include "knx_facade.h"
 
 #include <new>
@@ -504,6 +510,83 @@ bool IpDataLinkLayer::loopReceive()
             sendControlUniCast(addr, port, descRes.data(), descRes.totalLength());
             break;
         }
+#ifndef KNX_TUNNELING
+        case ConnectRequest:
+        {
+            // No tunnelling on this device: a well-formed request of any connection type gets E_CONNECTION_TYPE
+            // (03_08_02 5.2 p.12 and 7.8.2 Table 8 p.39; 08_TSSH 3.4.2).
+            if (len < KNXIP_HEADER_LEN + 2 * LEN_IPHPAI + 2)
+                break;
+
+            KnxIpConnectRequest connRequest(buffer, len);
+            // Only a UDP HPAI is valid here: a TCP one on a UDP request is discarded (03_08_02 8.6.2.1 and 8.6.2.2, p.49-50),
+            // a code Table 10 p.49 does not define is an invalid packet and ignored (6.2 p.15).
+            if (connRequest.hpaiCtrl().code() != IPV4_UDP || connRequest.hpaiData().code() != IPV4_UDP)
+                break;
+            // A CRI whose length octet does not fit the datagram is structurally invalid and ignored (03_08_02 6.2 p.15). Without
+            // tunnelling no type-specific CRI rule applies, so a TUNNEL_CONNECTION CRI of length 2 gets E_CONNECTION_TYPE too.
+            if (connRequest.cri().length() < 2 || KNXIP_HEADER_LEN + 2 * LEN_IPHPAI + connRequest.cri().length() > len)
+                break;
+            const uint32_t addr = connRequest.hpaiCtrl().ipAddress() ? connRequest.hpaiCtrl().ipAddress() : remoteAddr;
+            const uint16_t port = connRequest.hpaiCtrl().ipPortNumber() ? connRequest.hpaiCtrl().ipPortNumber() : remotePort;
+            KnxIpConnectResponse connRes(0x00, E_CONNECTION_TYPE);
+#ifdef KNX_ACTIVITYCALLBACK
+            if(_dllcb)
+                _dllcb->activity((_netIndex << KNX_ACTIVITYCALLBACK_NET) | (KNX_ACTIVITYCALLBACK_DIR_SEND << KNX_ACTIVITYCALLBACK_DIR) | (KNX_ACTIVITYCALLBACK_IPUNICAST));
+#endif
+            sendControlUniCast(addr, port, connRes.data(), connRes.totalLength());
+            break;
+        }
+        case ConnectionStateRequest:
+        {
+            // No data connection exists without tunnelling, so every channel is unknown: E_CONNECTION_ID with the request's
+            // channel id (03_08_02 7.8.4 Table 9 p.40; 08_TSSH 3.5.2).
+            if (len < KNXIP_HEADER_LEN + 2 + LEN_IPHPAI)
+                break;
+
+            KnxIpStateRequest stateReq(buffer, len);
+            if (stateReq.hpaiCtrl().code() != IPV4_UDP)
+                break;
+            const uint32_t addr = stateReq.hpaiCtrl().ipAddress() ? stateReq.hpaiCtrl().ipAddress() : remoteAddr;
+            const uint16_t port = stateReq.hpaiCtrl().ipPortNumber() ? stateReq.hpaiCtrl().ipPortNumber() : remotePort;
+            KnxIpStateResponse stateRes(stateReq.channelId(), E_CONNECTION_ID);
+#ifdef KNX_ACTIVITYCALLBACK
+            if(_dllcb)
+                _dllcb->activity((_netIndex << KNX_ACTIVITYCALLBACK_NET) | (KNX_ACTIVITYCALLBACK_DIR_SEND << KNX_ACTIVITYCALLBACK_DIR) | (KNX_ACTIVITYCALLBACK_IPUNICAST));
+#endif
+            sendControlUniCast(addr, port, stateRes.data(), stateRes.totalLength());
+            break;
+        }
+        case DisconnectRequest:
+        {
+            // Acknowledged with a DISCONNECT_RESPONSE (03_08_02 5.5 p.14); no channel exists, so E_CONNECTION_ID with the
+            // request's channel id (08_TSSH 3.6.2 p.23).
+            if (len < KNXIP_HEADER_LEN + 2 + LEN_IPHPAI)
+                break;
+
+            KnxIpDisconnectRequest discReq(buffer, len);
+            if (discReq.hpaiCtrl().code() != IPV4_UDP)
+                break;
+            const uint32_t addr = discReq.hpaiCtrl().ipAddress() ? discReq.hpaiCtrl().ipAddress() : remoteAddr;
+            const uint16_t port = discReq.hpaiCtrl().ipPortNumber() ? discReq.hpaiCtrl().ipPortNumber() : remotePort;
+            KnxIpDisconnectResponse discRes(discReq.channelId(), E_CONNECTION_ID);
+#ifdef KNX_ACTIVITYCALLBACK
+            if(_dllcb)
+                _dllcb->activity((_netIndex << KNX_ACTIVITYCALLBACK_NET) | (KNX_ACTIVITYCALLBACK_DIR_SEND << KNX_ACTIVITYCALLBACK_DIR) | (KNX_ACTIVITYCALLBACK_IPUNICAST));
+#endif
+            sendControlUniCast(addr, port, discRes.data(), discRes.totalLength());
+            break;
+        }
+        // Without tunnelling no connection exists, so these responses and the tunnel-only frames are dropped quietly.
+        case ConnectResponse:
+        case ConnectionStateResponse:
+        case DisconnectResponse:
+        case DeviceConfigurationRequest:
+        case DeviceConfigurationAck:
+        case TunnelingRequest:
+        case TunnelingAck:
+            break;
+#endif
         case SearchRequestExt:
         {
             #if KNX_SERVICE_FAMILY_CORE >= 2
