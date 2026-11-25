@@ -9,6 +9,8 @@
 #include "platform.h"
 #include "tpuart_data_link_layer.h"
 
+#include <memory>
+
 void TpUartDataLinkLayer::setRepetitions(uint8_t nack, uint8_t busy)
 {
     _tpuart.setRepetitions(nack, busy);
@@ -277,13 +279,20 @@ void TpUartDataLinkLayer::processDroppedFrame(TPUart::Frame &tpFrame)
             _counters->incrementOverflowToKnx(); // dropped by the transmitter, counted as lost
         _counters->incrementNotSentToKnx(KnxIpCounters::NotSentDropped);
     }
-    uint8_t *cemiData = (uint8_t *)tpFrame.cemiData();
-    if (cemiData == nullptr)
+#if defined(TPUART_API_LEVEL) && TPUART_API_LEVEL >= 6
+    uint8_t cemiData[TPUART_CEMI_MAX_SIZE]; // on the stack: no heap allocation per dropped telegram
+    const uint16_t cemiSize = tpFrame.cemiData(cemiData, sizeof(cemiData));
+    if (cemiSize == 0)
         return;
-
-    CemiFrame cemiFrame(cemiData, tpFrame.cemiSize());
+#else
+    std::unique_ptr<uint8_t, void (*)(void *)> cemiHeap((uint8_t *)tpFrame.cemiData(), free);
+    if (!cemiHeap)
+        return;
+    uint8_t *cemiData = cemiHeap.get();
+    const uint16_t cemiSize = tpFrame.cemiSize();
+#endif
+    CemiFrame cemiFrame(cemiData, cemiSize);
     dataConReceived(cemiFrame, false);
-    free(cemiData);
 }
 
 void TpUartDataLinkLayer::initialize()
@@ -517,9 +526,17 @@ void TpUartDataLinkLayer::processRxFrame(TPUart::Frame &tpFrame)
 #endif
     }
 
-    uint8_t *cemiData = (uint8_t *)tpFrame.cemiData();
-    if (cemiData == nullptr) return; // out of memory: drop the frame rather than dereference null
-    CemiFrame cemiFrame(cemiData, tpFrame.cemiSize());
+#if defined(TPUART_API_LEVEL) && TPUART_API_LEVEL >= 6
+    uint8_t cemiData[TPUART_CEMI_MAX_SIZE]; // on the stack: no heap allocation per received telegram
+    const uint16_t cemiSize = tpFrame.cemiData(cemiData, sizeof(cemiData));
+    if (cemiSize == 0) return;
+#else
+    std::unique_ptr<uint8_t, void (*)(void *)> cemiHeap((uint8_t *)tpFrame.cemiData(), free);
+    if (!cemiHeap) return; // out of memory: drop the frame rather than dereference null
+    uint8_t *cemiData = cemiHeap.get();
+    const uint16_t cemiSize = tpFrame.cemiSize();
+#endif
+    CemiFrame cemiFrame(cemiData, cemiSize);
 
     if (tpFrame.isTransmitted()) {
         const bool acked = tpFrame.isAck();
@@ -531,17 +548,13 @@ void TpUartDataLinkLayer::processRxFrame(TPUart::Frame &tpFrame)
                 _counters->incrementUnconfirmedToKnx(cemiFrame.addressType() == GroupAddress);
         }
         dataConReceived(cemiFrame, acked);
-        free(cemiData); // Frame::cemiData() returns a malloc()'d buffer -> must be free()'d, not delete'd
         return;
     }
 
     // The filter gate sits below the confirmation branch, so the L_Data.con of a retried transmission is
     // not swallowed. 03_02_02 2.4.2 p.39 requires duplication prevention on every device.
     if (tpFrame.isFiltered())
-    {
-        free(cemiData);
         return;
-    }
 
     // printHex("  TP<: ", (const uint8_t *)tpFrame.data(), tpFrame.size());
     // printHex("  CEMI<: ", cemiFrame.data(), cemiFrame.dataLength());
@@ -552,7 +565,6 @@ void TpUartDataLinkLayer::processRxFrame(TPUart::Frame &tpFrame)
 #endif
 
     frameReceived(cemiFrame);
-    free(cemiData); // Frame::cemiData() returns a malloc()'d buffer -> must be free()'d, not delete'd
 }
 
 void TpUartDataLinkLayer::printMessage(const char *message, bool error)
