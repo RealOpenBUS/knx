@@ -30,6 +30,56 @@ bool TpUartDataLinkLayer::sendFrame(CemiFrame &cemiFrame)
     }
     cemiFrame.fillTelegramTP(tpData);
 
+#if defined(TPUART_API_LEVEL) && TPUART_API_LEVEL >= 5
+    // TPUart copies the octets into one heap block of its own and decides every refusal before allocating.
+    const TPUart::TxPush result = _tpuart.pushTransmitQueue((const char *)tpData, tpLen);
+    if (result == TPUart::TxPush::Queued)
+        return true; // PID 75 is counted on the positive L_Data.con in processRxFrame() (03_08_03 2.5.26)
+
+    if (_counters != nullptr)
+    {
+        switch (result)
+        {
+            case TPUart::TxPush::NoMemory:
+                _counters->incrementOverflowToKnx(); // lost before reaching the queue
+                _counters->incrementNotSentToKnx(KnxIpCounters::NotSentNoMemory);
+                break;
+            case TPUart::TxPush::NotReady: // 03_08_05 7.3.3 case 3.2
+                _counters->incrementOverflowToKnx();
+                _counters->incrementNotSentToKnx(KnxIpCounters::NotSentChipNotReady);
+                break;
+            case TPUart::TxPush::Monitoring: // a busmonitor session is an operator choice, not a loss
+                _counters->incrementNotSentToKnx(KnxIpCounters::NotSentChipNotReady);
+                break;
+            case TPUart::TxPush::QueueFull:
+                _counters->incrementOverflowToKnx();
+                _counters->incrementNotSentToKnx(KnxIpCounters::NotSentQueueFull);
+                break;
+#ifndef KNX_IS_ROUTER
+            case TPUart::TxPush::TooLong: // counted as a full queue, as before API level 5
+                _counters->incrementOverflowToKnx();
+                _counters->incrementNotSentToKnx(KnxIpCounters::NotSentQueueFull);
+                break;
+#endif
+            default: // router TooLong: a frame the TPUART2 cannot send, not a queue loss; Invalid: no frame
+                break;
+        }
+    }
+#ifdef KNX_IS_ROUTER
+    if (result == TPUart::TxPush::QueueFull)
+#else
+    if (result == TPUart::TxPush::QueueFull || result == TPUart::TxPush::TooLong)
+#endif
+    {
+        // rate-limit the print (~1 in 1024): under an IP->TP flood the queue stays full and a blocking
+        // print on every drop would starve the loop() watchdog.
+        static uint16_t _qFullDrops = 0;
+        if ((_qFullDrops++ & 0x3FF) == 0)
+            printMessage("TP transmit queue full - dropping routed frame(s)", true);
+    }
+    dataConReceived(cemiFrame, false);
+    return false;
+#else
     TPUart::Frame *tpFrame = new TPUart::Frame((char *)tpData, tpLen);
     // Both allocations can fail under an IP->TP routing flood: the frame object itself, and the octet
     // buffer it copies into. An empty frame reports data() == nullptr -> bail instead of transmitting
@@ -94,6 +144,7 @@ bool TpUartDataLinkLayer::sendFrame(CemiFrame &cemiFrame)
     // PID 75 is counted on the positive L_Data.con in processRxFrame() (03_08_03 2.5.26: "successfully transmitted").
     // printHex("  CEMI>: ", cemiFrame.data(), cemiFrame.dataLength());
     return true;
+#endif
 }
 
 void TpUartDataLinkLayer::connected(bool state /* = true */)
