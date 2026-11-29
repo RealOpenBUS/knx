@@ -1,7 +1,9 @@
 # Changelog
 
 
-## ec/v2.6.0-beta.5: not released
+## ec/v2.6.7-rc.1 - 2026-11-29
+
+Connect answers on IP devices without tunnelling, the TPUart level 5 and 6 paths and a counter for failed CONNECT_RESPONSE sends on top of beta.4.
 
 * Fix: an IP device without tunnelling (mask 0x57B0, or 0x091A without `KNX_TUNNELING`) answers `CONNECT_REQUEST` with `E_CONNECTION_TYPE` (03_08_02 Table 8) and `CONNECTIONSTATE_REQUEST` and `DISCONNECT_REQUEST` with `E_CONNECTION_ID` and the request's channel (Table 9; 08_TSSH 3.4.2, 3.5.2, 3.6.2). It logged them as unhandled before and the client waited for its timeout. A request with a TCP HPAI or a CRI that does not fit the datagram is discarded; the responses and tunnel-only frames such a device receives are dropped without a log line. Builds with `KNX_TUNNELING` are unchanged
 * Change: against TPUart level 6 a received TP telegram and the confirmation of a dropped one are converted to cEMI in a buffer on the stack (`TPUART_CEMI_MAX_SIZE`, 265 octets) instead of a heap block per telegram; below level 6 the heap path stays
