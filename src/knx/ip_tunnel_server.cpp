@@ -76,7 +76,8 @@ bool IpTunnelServer::sendCounted(uint32_t addr, uint16_t port, uint8_t* buffer, 
 bool IpTunnelServer::sendMessageCounted(uint32_t addr, uint16_t port, uint8_t* buffer, uint16_t len)
 {
     const bool sent = sendCounted(addr, port, buffer, len);
-    // false: the datagram did not leave (no buffer, no route while the link is down, driver refused, or no socket).
+    // false: usually the datagram did not leave (no buffer, no route while the link is down, driver refused, or
+    // no socket); a W5500 driver can also return false for a frame that still left.
     if (!sent)
         countLostToIp(1);
     return sent;
@@ -1975,7 +1976,14 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
     }
     // 03_08_02 7.8.2 p.38 wants the client's control endpoint; srcIP/srcPort are exactly that, already
     // resolved for route-back.
-    sendCounted(srcIP, srcPort, connRes.data(), connRes.totalLength());
+    // A failed send is counted, the slot is kept: a W5500 driver can report a failure for a frame that still
+    // left; the heartbeat timeout frees an unused slot.
+    if (!sendCounted(srcIP, srcPort, connRes.data(), connRes.totalLength()))
+    {
+        if (_counters != nullptr)
+            _counters->incrementConnectResponseSendFailed();
+        println("CONNECT_RESPONSE send reported a failure");
+    }
 }
 
 void IpTunnelServer::HandleConnectionStateRequest(uint8_t* buffer, uint16_t length, uint32_t src_addr, uint16_t src_port)
@@ -2422,7 +2430,13 @@ void IpTunnelServer::HandleBusMonitorConnect(KnxIpConnectRequest& connRequest, u
         connRes.controlEndpoint().ipPortNumber(0);
     }
     // 03_08_02 7.8.2 p.38: to the client's control endpoint, not the data address stored above.
-    sendCounted(srcIP, srcPort, connRes.data(), connRes.totalLength());
+    // Counted like the data/management path, the slot is kept for the same reason.
+    if (!sendCounted(srcIP, srcPort, connRes.data(), connRes.totalLength()))
+    {
+        if (_counters != nullptr)
+            _counters->incrementConnectResponseSendFailed();
+        println("HW-Busmon: CONNECT_RESPONSE send reported a failure");
+    }
 }
 
 int IpTunnelServer::busMonSlotByChannel(uint8_t channelId)

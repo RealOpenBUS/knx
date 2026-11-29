@@ -6,7 +6,7 @@
  * @brief KNXnet/IP parameter object counters (03_08_03 2.5.23-2.5.26); PID counters saturate, lostToIp/lostToKnx wrap, the others are ours, not spec.
  * PID 72 (2.5.23): telegrams to IP finally lost: send limit, queue full, failed send, link down, oversize tunnel frame, allocation failure.
  * PID 73 (2.5.24) / lostToKnx: telegrams to KNX not sent (NotSentCause), not while the chip is in busmonitor mode; a send the chip answers without a positive L_Data.con is counted per address type instead.
- * Not counted: control datagrams, filtered telegrams, frames queued behind a tunnel head (txDrop).
+ * Not counted: control datagrams (except a CONNECT_RESPONSE whose send returned false, own counter), filtered telegrams, frames queued behind a tunnel head (txDrop).
  */
 class KnxIpCounters
 {
@@ -26,6 +26,8 @@ class KnxIpCounters
     void incrementHopCountToKnx() { inc32(_hopCountToKnx); }
     void incrementLostMessageRx(uint16_t lost) { inc32(_lostMessageRx); add32(_lostReportedRx, lost); }
     void incrementBusyRx() { inc32(_busyRx); }
+    // Accepted connects whose CONNECT_RESPONSE send returned false; the frame may still have left.
+    void incrementConnectResponseSendFailed() { inc32(_connectResponseSendFailed); }
 
     /** @brief Why a telegram for the KNX subnetwork was not sent; own counters, no property. Dropped: transmitter reset, the frame may already have been on the bus. */
     enum NotSentCause : uint8_t { NotSentQueueFull, NotSentNoMemory, NotSentChipNotReady, NotSentDropped, NotSentCauses };
@@ -48,6 +50,7 @@ class KnxIpCounters
     uint32_t lostMessageRx() const { return _lostMessageRx; }
     uint32_t lostReportedRx() const { return _lostReportedRx; }
     uint32_t busyRx() const { return _busyRx; }
+    uint32_t connectResponseSendFailed() const { return _connectResponseSendFailed; }
     uint32_t notSentToKnx(NotSentCause cause) const { return _notSentToKnx[cause]; }
     uint32_t unconfirmedToKnx(bool group) const { return _unconfirmedToKnx[group ? 1 : 0]; }
 
@@ -73,6 +76,7 @@ class KnxIpCounters
     volatile uint32_t _lostMessageRx = 0;
     volatile uint32_t _lostReportedRx = 0;
     volatile uint32_t _busyRx = 0;
+    volatile uint32_t _connectResponseSendFailed = 0;
     volatile uint32_t _notSentToKnx[NotSentCauses] = {};
     volatile uint32_t _unconfirmedToKnx[2] = {}; // [individual, group]
 };
