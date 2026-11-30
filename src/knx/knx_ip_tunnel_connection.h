@@ -2,6 +2,7 @@
 #include "config.h"
 #include "platform.h"
 #include "bits.h"
+#include "service_families.h" // KNX_SERVICE_FAMILY_TUNNELING decides a member below: never by include order
 
 class KnxIpTunnelConnection
 {
@@ -27,6 +28,9 @@ class KnxIpTunnelConnection
     // here because only the connect knows it: the reservation is matched against the UDP source, and only
     // when both HPAIs point at that source or are 0.
     uint8_t ReservedSlot = 0xFF;
+#if KNX_SERVICE_FAMILY_TUNNELING >= 2
+    bool FeatureInfoEnable = false; // Interface Feature 08h of this connection, Disable at open and close (03_08_04 3.6.9 p.17)
+#endif
 #ifdef KNX_TUNNEL_SPILL
     uint8_t Gen = 0;       // bumped on every connect, kept by Reset(): binds a spilled frame to its session
     uint8_t _spilled = 0;  // frames of this connection waiting in the server's spill list

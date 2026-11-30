@@ -33,6 +33,9 @@ void KnxIpTunnelConnection::Reset()
     StatTxDrop = 0;
     StatGrpDrop = 0;
     StatQueuePeak = 0;
+#if KNX_SERVICE_FAMILY_TUNNELING >= 2
+    FeatureInfoEnable = false;
+#endif
 #ifdef KNX_TUNNEL_RESEND
     _txHead = 0;
     _txTail = 0;

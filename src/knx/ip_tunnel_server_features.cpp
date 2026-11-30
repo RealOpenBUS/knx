@@ -58,6 +58,7 @@ enum : uint8_t
     FeatureManufacturerCode = 0x04,
     FeatureActiveEmiType = 0x05,
     FeatureMaxApduLength = 0x07,
+    FeatureInfoServiceEnable = 0x08,
 };
 
 uint16_t IpTunnelServer::maxInterfaceApduLength() const
@@ -74,7 +75,6 @@ uint16_t IpTunnelServer::maxInterfaceApduLength() const
 
 uint8_t IpTunnelServer::tunnelFeatureRead(const KnxIpTunnelConnection* t, uint8_t featureId, uint8_t* value, uint8_t& valueLen)
 {
-    (void)t;
     uint16_t v;
     valueLen = 2;
     switch (featureId)
@@ -95,6 +95,10 @@ uint8_t IpTunnelServer::tunnelFeatureRead(const KnxIpTunnelConnection* t, uint8_
         case FeatureMaxApduLength:
             v = maxInterfaceApduLength(); // the value of the Tunnelling Information DIB (Core 7.5.4.8 p.29)
             break;
+        case FeatureInfoServiceEnable:
+            value[0] = t->FeatureInfoEnable ? 1 : 0; // DPT_Enable, per connection (3.6.9 p.16-17)
+            valueLen = 1;
+            return Success;
         default:
             valueLen = 0;
             return AddressVoid;
@@ -105,8 +109,22 @@ uint8_t IpTunnelServer::tunnelFeatureRead(const KnxIpTunnelConnection* t, uint8_
 
 uint8_t IpTunnelServer::tunnelFeatureWrite(KnxIpTunnelConnection* t, uint8_t featureId, const uint8_t* in, uint16_t inLen, uint8_t* value, uint8_t& valueLen)
 {
-    (void)in;
-    // every feature here is read-only (3.6.2-3.6.8, Tables 1/2/4/5/7): the response carries its current value, which
+    if (featureId == FeatureInfoServiceEnable)
+    {
+        if (inLen != 1)
+        {
+            tunnelFeatureRead(t, featureId, value, valueLen); // the current value, as for the read-only features
+            return DataTypeConflict;
+        }
+        value[0] = in[0];
+        valueLen = 1;
+        if (in[0] > 1)
+            return DataVoid; // 3.3 p.11: the value from the request is repeated
+        t->FeatureInfoEnable = in[0] != 0; // applied before the response is sent (3.3 p.11)
+        return Success;
+    }
+
+    // every other feature here is read-only (3.6.2-3.6.8, Tables 1/2/4/5/7): the response carries its current value, which
     // 08_TSSK 2.7.2 (30402) p.266 reads from the FBh response; a wrong length answers FEh (3.3 p.11, plan WP5)
     const uint8_t rc = tunnelFeatureRead(t, featureId, value, valueLen);
     if (rc != Success)

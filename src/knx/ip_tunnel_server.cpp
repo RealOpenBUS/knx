@@ -1902,6 +1902,9 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
 #ifdef KNX_TUNNEL_SPILL
     tun->Gen++; // a frame spilled for the previous session of this slot no longer matches
 #endif
+#if KNX_SERVICE_FAMILY_TUNNELING >= 2
+    tun->FeatureInfoEnable = false; // 03_08_04 3.6.9 p.17: Disable when the connection opens
+#endif
     tun->ChannelId = chanId;
 
     print("New Tunnel-Connection[");
