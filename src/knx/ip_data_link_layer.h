@@ -167,7 +167,7 @@ class IpDataLinkLayer : public DataLinkLayer
     bool loopReceive();
 
 #if KNX_SERVICE_FAMILY_CORE >= 2
-    void loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t length);
+    void loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t length, uint32_t remoteAddr, uint16_t remotePort);
 #endif
     bool sendBytes(uint8_t* buffer, uint16_t length, bool* held = nullptr); // a ROUTING_INDICATION: PID 74 or 72
 #ifdef KNX_IS_ROUTER

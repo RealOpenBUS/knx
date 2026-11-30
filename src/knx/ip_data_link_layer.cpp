@@ -487,7 +487,11 @@ bool IpDataLinkLayer::loopReceive()
             if(_dllcb)
                 _dllcb->activity((_netIndex << KNX_ACTIVITYCALLBACK_NET) | (KNX_ACTIVITYCALLBACK_DIR_SEND << KNX_ACTIVITYCALLBACK_DIR) | (KNX_ACTIVITYCALLBACK_IPUNICAST));
 #endif
-            sendControlUniCast(hpai.ipAddress(), hpai.ipPortNumber(), searchResponse.data(), searchResponse.totalLength());
+            // 03_08_02 8.6.2.2 p.49: 0.0.0.0:0 is route back to the sender; a zero address or port alone is invalid, ignored
+            if ((hpai.ipAddress() == 0) != (hpai.ipPortNumber() == 0))
+                break;
+            sendControlUniCast(hpai.ipAddress() ? hpai.ipAddress() : remoteAddr, hpai.ipPortNumber() ? hpai.ipPortNumber() : remotePort,
+                               searchResponse.data(), searchResponse.totalLength());
             break;
         }
         case DescriptionRequest:
@@ -594,7 +598,7 @@ bool IpDataLinkLayer::loopReceive()
             if (len < KNXIP_HEADER_LEN + LEN_IPHPAI)
                 break;
 
-            loopHandleSearchRequestExtended(buffer, len);
+            loopHandleSearchRequestExtended(buffer, len, remoteAddr, remotePort);
             #endif
             break;
         }
@@ -635,9 +639,10 @@ bool IpDataLinkLayer::loopReceive()
 }
 
 #if KNX_SERVICE_FAMILY_CORE >= 2
-void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t length)
+void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t length, uint32_t remoteAddr, uint16_t remotePort)
 {
     KnxIpSearchRequestExtended searchRequest(buffer, length);
+    if (!searchRequest.valid) return;
     if (searchRequest.hpai().code() != IPV4_UDP) return;
 
     if(searchRequest.srpByProgMode)
@@ -647,6 +652,8 @@ void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t 
 
     if(searchRequest.srpByMacAddr)
     {
+        if (searchRequest.srpMacAddr == nullptr)
+            return;
         // PID_MAC_ADDRESS is a CallbackProperty and keeps no data block, so propertyData() has nothing to
         // hand out - the old unchecked cast compared the requested MAC against six octets of code. Read it
         // through the property and answer nothing when it cannot be read.
@@ -663,10 +670,14 @@ void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t 
     //defaults: "Device Information DIB", "Extended Device Information DIB" and "Supported Services DIB".
     int dibLength = LEN_DEVICE_INFORMATION_DIB + LEN_SUPP_SVC_DIB_EXT + LEN_EXTENDED_DEVICE_INFORMATION_DIB;
 
-    if(searchRequest.srpByService)
+    // every Select By Service SRP on its own (03_08_02 7.6.3.3.1 p.34); the parser has checked each block fits
+    for (uint16_t pos = 0; searchRequest.srpByService && pos + 2 <= searchRequest.srpLength; pos += searchRequest.srpBegin[pos])
     {
-        uint8_t length = searchRequest.srpServiceFamilies[0];
-        uint8_t *currentPos = searchRequest.srpServiceFamilies + 2;
+        const uint8_t* srp = searchRequest.srpBegin + pos;
+        if ((srp[1] & 0x7F) != 0x03)
+            continue;
+        const uint8_t length = srp[0];
+        const uint8_t* currentPos = srp + 2;
         for(int i = 0; i < (length-2)/2; i++)
         {
             uint8_t serviceFamily = (currentPos + i*2)[0];
@@ -741,6 +752,7 @@ void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t 
             //println("requested MANUFACTURER_DATA but not implemented");
         }
 
+
 #ifdef KNX_TUNNELING
         if(searchRequest.requestedDIB(TUNNELING_INFO))
             searchResponse.setTunnelingInfo(_ipParameters, _deviceObject, _ipTunnelServer.tunnelSlots(), busApduLength);
@@ -753,7 +765,12 @@ void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t 
         return;
     }
 
-    sendControlUniCast(searchRequest.hpai().ipAddress(), searchRequest.hpai().ipPortNumber(), searchResponse.data(), searchResponse.totalLength());
+    // 03_08_02 8.6.2.2 p.49: 0.0.0.0:0 is route back to the sender; a zero address or port alone is invalid, ignored
+    const uint32_t hpaiAddr = searchRequest.hpai().ipAddress();
+    const uint16_t hpaiPort = searchRequest.hpai().ipPortNumber();
+    if ((hpaiAddr == 0) != (hpaiPort == 0))
+        return;
+    sendControlUniCast(hpaiAddr ? hpaiAddr : remoteAddr, hpaiPort ? hpaiPort : remotePort, searchResponse.data(), searchResponse.totalLength());
 }
 #endif
 

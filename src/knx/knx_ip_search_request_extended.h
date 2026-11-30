@@ -12,12 +12,15 @@ class KnxIpSearchRequestExtended : public KnxIpFrame
     KnxIpSearchRequestExtended(uint8_t* data, uint16_t length);
     IpHostProtocolAddressInformation& hpai();
     bool requestedDIB(uint8_t code);
+    /** @brief false for a request the device must not answer: bad HPAI length, a cut SRP, an unknown SRP with M set. */
+    bool valid = true;
     bool srpByProgMode = false;
     bool srpByMacAddr = false;
     bool srpByService = false;
     bool srpRequestDIBs = false;
     uint8_t *srpMacAddr = nullptr;
-    uint8_t *srpServiceFamilies = nullptr;
+    const uint8_t* srpBegin = nullptr; // first SRP; the SRPs end at the end of the datagram
+    uint16_t srpLength = 0;
   private:
     IpHostProtocolAddressInformation _hpai;
     bool requestedDIBs[REQUESTED_DIBS_MAX] = {}; //for now only 1 to 8
