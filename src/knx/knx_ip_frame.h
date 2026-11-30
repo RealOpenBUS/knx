@@ -29,6 +29,10 @@ enum KnxIpServiceType
     DeviceConfigurationAck = 0x311,
     TunnelingRequest = 0x420,
     TunnelingAck = 0x421,
+    TunnelingFeatureGet = 0x422,      // 03_08_04 5.4.8-5.4.11 p.32-33
+    TunnelingFeatureResponse = 0x423,
+    TunnelingFeatureSet = 0x424,
+    TunnelingFeatureInfo = 0x425,
     RoutingIndication = 0x530,
     RoutingLostMessage = 0x531,
     RoutingBusy = 0x532,              // 03_02_06 4.1.4, flow control 03_08_05 2.3.5

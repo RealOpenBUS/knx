@@ -21,6 +21,7 @@
 #include "knx_ip_counters.h"
 #include "cemi_frame.h"
 #include "ip_parameter_object.h"
+#include "service_families.h" // KNX_SERVICE_FAMILY_TUNNELING decides members below: never by include order
 
 class CemiServer;
 
@@ -281,24 +282,28 @@ class IpTunnelServer
     void repeatOrDisconnect(KnxIpTunnelConnection *t);         // repeat the head once, then tear down
     void disconnectTunnel(KnxIpTunnelConnection *t, uint8_t reason); // server-initiated teardown + reap
     void handleTunnelAck(uint8_t *buffer, uint16_t length, uint32_t src_addr); // pop the acked head + pump the next
+    // svc + body after the connection header -> FIFO end + pump; the caller checked that a slot is free
+    void enqueueTunnelFrame(KnxIpTunnelConnection *t, uint16_t svc, const uint8_t *body, uint16_t bodyLen, bool isGroup);
+    // a datagram that may not be dropped: takes the place of a queued group telegram, else spills (or disconnects without spill)
+    void enqueueDatagramToTunnel(KnxIpTunnelConnection *t, uint16_t svc, const uint8_t *body, uint16_t bodyLen, bool isGroup);
 #endif
 #ifdef KNX_TUNNEL_SPILL
-    void enqueueTunnelFrame(KnxIpTunnelConnection *t, const uint8_t *cemi, uint16_t cemiLen, bool isGroup); // FIFO end + pump
 
     /**
-     * @brief Heap node of an undroppable frame that found its tunnel FIFO full; the cEMI octets follow the node.
+     * @brief Heap node of an undroppable frame that found its tunnel FIFO full; the body after the connection header follows the node.
      * @details A TP reset confirms the whole TX queue in one pass. The frame waits here instead of costing the connection.
      */
     struct TunnelSpill
     {
         TunnelSpill *next;
-        uint16_t len;   // cEMI octets after the node
+        uint16_t len;   // body octets after the node
         uint16_t stamp; // millis() & 0xFFFF when spilled; ages are taken wrap-safe in 16 bits
         uint8_t slot;  // index in tunnels[]
         uint8_t gen;   // KnxIpTunnelConnection::Gen when spilled
         bool isGroup;  // _txIsGroup of the FIFO slot it moves into
+        uint8_t svcLo; // low octet of the service; the high octet is that of the connection's service family
     };
-    void spillFrame(KnxIpTunnelConnection *t, const uint8_t *cemi, uint16_t cemiLen, bool isGroup); // append, or drop
+    void spillFrame(KnxIpTunnelConnection *t, uint16_t svc, const uint8_t *body, uint16_t bodyLen, bool isGroup); // append, or drop
     void drainSpill(KnxIpTunnelConnection *t); // move t's waiting frames into its free FIFO slots, oldest first
     uint8_t dropSpill(const KnxIpTunnelConnection *conn); // teardown: free its nodes, returns how many were its own
     void unlinkSpill(TunnelSpill *prev, TunnelSpill *n); // take n out of the list and free it
@@ -311,6 +316,22 @@ class IpTunnelServer
     void HandleDisconnectRequest(uint8_t* buffer, uint16_t length, uint32_t src_addr, uint16_t src_port);
     void HandleDeviceConfigurationRequest(uint8_t* buffer, uint16_t length, uint32_t src_addr);
     void HandleTunnelingRequest(uint8_t* buffer, uint16_t length, uint32_t src_addr);
+    /**
+     * @brief Channel, sender and sequence check of a datagram with a connection header from a data tunnel, and its
+     * TUNNELLING_ACK (03_08_04 2.6.1 p.9; feature services the same, 3.1 p.11).
+     * @return the connection when the datagram is new and was acknowledged; nullptr when it is to be ignored or a repeat.
+     */
+    KnxIpTunnelConnection* acceptTunnelDatagram(uint8_t* buffer, uint32_t src_addr);
+#if KNX_SERVICE_FAMILY_TUNNELING >= 2
+    /** @brief TUNNELLING_FEATURE_GET/SET: acknowledge, then TUNNELLING_FEATURE_RESPONSE (03_08_04 3.2/3.3 p.11). */
+    void HandleTunnelingFeature(uint8_t* buffer, uint16_t length, uint32_t src_addr, bool set);
+    /** @brief Value of an Interface Feature for this connection; returns the return code (03_03_07 3.4.5.5 p.77). */
+    uint8_t tunnelFeatureRead(const KnxIpTunnelConnection* t, uint8_t featureId, uint8_t* value, uint8_t& valueLen);
+    /** @brief Writes an Interface Feature; value/valueLen out: the value the response carries. Returns the return code. */
+    uint8_t tunnelFeatureWrite(KnxIpTunnelConnection* t, uint8_t featureId, const uint8_t* in, uint16_t inLen, uint8_t* value, uint8_t& valueLen);
+    /** @brief Sends a server-to-client datagram with a connection header on t: queued like a TUNNELLING_REQUEST, never dropped. */
+    void sendTunnelDatagram(KnxIpTunnelConnection* t, uint8_t* datagram, uint16_t length);
+#endif
 
 
     KnxIpTunnelConnection tunnels[KNX_TUNNELING+KNX_TUNNELING_DEVMGMT];

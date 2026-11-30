@@ -13,6 +13,7 @@
 #include "knx_ip_state_response.h"
 #include "knx_ip_tunneling_ack.h"
 #include "knx_ip_tunneling_request.h"
+#include "knx_ip_tunneling_feature.h" // LEN_TUNNEL_FEATURE_HEAD
 #include "knx_ip_tunnel_connection.h" // KNX_TUNNEL_RESEND_DEPTH for TUNNEL_QUEUE_DEPTH below
 
 #if defined(OPENKNX_HW_BUSMON) || defined(KNX_TUNNEL_RESEND)
@@ -95,6 +96,14 @@ void IpTunnelServer::countTunnelLoss(const KnxIpTunnelConnection& t)
     if (!t.IsConfig)
         countLostToIp(1);
 }
+
+#ifdef KNX_TUNNEL_RESEND
+// A feature RESPONSE/INFO is no KNX telegram: its loss counts in txDrop only, not in PID 72.
+static inline bool carriesTelegram(uint8_t svcLo)
+{
+    return svcLo != (uint8_t)TunnelingFeatureResponse && svcLo != (uint8_t)TunnelingFeatureInfo;
+}
+#endif
 
 uint8_t IpTunnelServer::tunnelCount() const
 {
@@ -228,7 +237,7 @@ void IpTunnelServer::recordTunnelSession(uint32_t ip, uint16_t pa, uint8_t type,
         // counts as delivered only if it reached the wire and the ending is not END_NOACK.
         const bool headOut = conn->_armed && conn->_txCount > 0 && conn->_headSent && reason != END_NOACK;
         // PID 72: an armed head that never left counts; frames queued behind a tunnel head go to txDrop.
-        if (conn->_armed && !conn->_headSent)
+        if (conn->_armed && !conn->_headSent && carriesTelegram(conn->_txBuf[conn->_txHead][3]))
             countTunnelLoss(*conn);
 #ifdef KNX_TUNNEL_SPILL
         // Frames still spilled for this session are freed here and lost with the queue.
@@ -585,9 +594,7 @@ void IpTunnelServer::sendFrameToTunnel(KnxIpTunnelConnection* tunnel, CemiFrame&
     // The service is decided by the CONNECTION, not the cEMI message code: device management speaks
     // DEVICE_CONFIGURATION_REQUEST (03_08_03 2.2), tunnelling speaks TUNNELLING_REQUEST (03_08_04 2.2).
     // Choosing by message code put a config frame on a tunnel, which the client never acknowledges.
-#ifndef KNX_TUNNEL_SPILL // with the spill list the datagram is built in enqueueTunnelFrame()
     const uint16_t svc = tunnel->IsConfig ? DeviceConfigurationRequest : TunnelingRequest;
-#endif
 
     // What may be dropped when the queue overflows is a best-effort GROUP TELEGRAM. That used to be
     // spelled "svc == TunnelingRequest", which was the same thing only as long as the service was picked
@@ -621,81 +628,38 @@ void IpTunnelServer::sendFrameToTunnel(KnxIpTunnelConnection* tunnel, CemiFrame&
     // oldest queued group L_Data.ind, else waits in the spill list. Behind spilled frames it waits too, so the order per
     // tunnel holds. A full FIFO never disconnects; the 03_08_04 2.6.1 acknowledge timer is the only authority for that.
     const bool droppable = isGroupTelegram && frame.messageCode() != L_data_con;
-    if (droppable)
+    if (!droppable)
     {
-        if (tunnel->_txCount == KNX_TUNNEL_RESEND_DEPTH)
-        {
-            bumpTo(tunnel->StatGrpDrop); // best-effort by design: the connection is worth more than the frame
-            countTunnelLoss(*tunnel);
-            return;
-        }
+        enqueueDatagramToTunnel(tunnel, svc, frame.data(), cemiLen, isGroupTelegram);
+        return;
     }
-    else if (tunnel->_spilled != 0 || tunnel->_txCount == KNX_TUNNEL_RESEND_DEPTH)
+    if (tunnel->_txCount == KNX_TUNNEL_RESEND_DEPTH)
     {
-        if (tunnel->_spilled != 0 || !evictOldestGroupFrame(tunnel, true))
-        {
-            spillFrame(tunnel, frame.data(), cemiLen, isGroupTelegram);
-            return;
-        }
-        bumpTo(tunnel->StatGrpDrop); // the evicted indication
+        bumpTo(tunnel->StatGrpDrop); // best-effort by design: the connection is worth more than the frame
         countTunnelLoss(*tunnel);
+        return;
     }
-    enqueueTunnelFrame(tunnel, frame.data(), cemiLen, isGroupTelegram);
+    enqueueTunnelFrame(tunnel, svc, frame.data(), cemiLen, isGroupTelegram);
 #else
+    if (!isGroupTelegram)
+    {
+        // Non-group = connection-oriented / management, i.e. the traffic of a running download: it takes the place of
+        // the oldest queued group telegram, and only when there is none the connection ends.
+        enqueueDatagramToTunnel(tunnel, svc, frame.data(), cemiLen, false);
+        return;
+    }
     if (tunnel->_txCount == KNX_TUNNEL_RESEND_DEPTH)
     {
         // FIFO full: drop a best-effort group telegram and keep the connection (the 1 s ACK-timeout in loop()
         // is the disconnect authority, 03_08_04 §2.6.1); a group L_Data.con evicts an indication first.
-        // A non-group (CO/mgmt) overflow still disconnects.
-        if (isGroupTelegram)
-        {
-            bumpTo(tunnel->StatGrpDrop); // best-effort by design: the connection is worth more than the frame
-            countTunnelLoss(*tunnel);
-            // An L_Data.con answers the client's own L_Data.req (03_06_03 4.1.5.3.4 p.80): it takes the place of the
-            // oldest queued indication, which is the frame counted above; without one it is dropped. It never disconnects.
-            if (frame.messageCode() != L_data_con || !evictOldestGroupFrame(tunnel, true))
-                return;
-        }
-        else
-        {
-            // Non-group = connection-oriented / management, i.e. the traffic of a running download. Dropping it
-            // breaks the transfer, and the queue is usually full of UNRELATED group telegrams from the bus -- so
-            // sacrifice the oldest of those instead of the connection. Disconnect only when nothing is evictable.
-            if (!evictOldestGroupFrame(tunnel))
-            {
-                bumpTo(tunnel->StatTxDrop); // the frame that overflowed is lost as well, not just the connection
-                countTunnelLoss(*tunnel);     // frames queued behind a tunnel head go to txDrop at the teardown
-                disconnectTunnel(tunnel, END_OVERFLOW);
-                return;
-            }
-            bumpTo(tunnel->StatGrpDrop); // counted where every other group drop is counted
-            countTunnelLoss(*tunnel);    // the evicted frame
-        }
+        bumpTo(tunnel->StatGrpDrop); // best-effort by design: the connection is worth more than the frame
+        countTunnelLoss(*tunnel);
+        // An L_Data.con answers the client's own L_Data.req (03_06_03 4.1.5.3.4 p.80): it takes the place of the
+        // oldest queued indication, which is the frame counted above; without one it is dropped. It never disconnects.
+        if (frame.messageCode() != L_data_con || !evictOldestGroupFrame(tunnel, true))
+            return;
     }
-    // Build the datagram DIRECTLY into the FIFO slot -> no per-frame new[] and no intermediate copy (was:
-    // KnxIpTunnelingRequest new[] then memcpy into the slot). Fixed KNXnet/IP layout: 6-byte header + 4-byte
-    // connection header + cEMI. Built by hand (not via KnxIpTunnelingRequest) so no CemiFrame view is placed
-    // over the still-uninitialized slot -- the view ctor reads data[1] to compute its offsets. seqCounter
-    // (offset 8) is stamped in pumpTunnel; status (offset 9) is reserved 0 on a request.
-    uint8_t* buf = tunnel->_txBuf[tunnel->_txTail];
-    buf[0] = LEN_KNXIP_HEADER;    // KNXnet/IP header length (6)
-    buf[1] = KnxIp1_0;            // protocol version (0x10)
-    pushWord(svc, buf + 2);       // service type identifier
-    pushWord(totalLen, buf + 4);  // total datagram length
-    buf[6] = LEN_CH;              // connection header structure length (4)
-    buf[7] = tunnel->ChannelId;   // channel id
-    buf[8] = 0;                   // sequence counter (set in pumpTunnel)
-    buf[9] = 0;                   // status / reserved
-    memcpy(buf + LEN_KNXIP_HEADER + LEN_CH, frame.data(), cemiLen);
-
-    tunnel->_txLen[tunnel->_txTail] = totalLen;
-    // addressType() dereferences _ctrl1, which the pointer ctor computes as data + data[1] -- an L_Data
-    // layout. svc is TunnelingRequest only for L_data_*, so gate on it.
-    tunnel->_txIsGroup[tunnel->_txTail] = isGroupTelegram;
-    tunnel->_txTail = (tunnel->_txTail + 1) % KNX_TUNNEL_RESEND_DEPTH;
-    tunnel->_txCount++;
-    if (tunnel->_txCount > tunnel->StatQueuePeak) tunnel->StatQueuePeak = tunnel->_txCount;
-    pumpTunnel(tunnel);
+    enqueueTunnelFrame(tunnel, svc, frame.data(), cemiLen, true);
 #endif // KNX_TUNNEL_SPILL
 #else
     KnxIpTunnelingRequest req(frame);
@@ -839,15 +803,10 @@ bool IpTunnelServer::evictOldestGroupFrame(KnxIpTunnelConnection* t, bool indica
     return false;
 }
 
-#ifdef KNX_TUNNEL_SPILL
 // Build the datagram DIRECTLY into the FIFO tail slot (caller checked that one is free) and pump.
-void IpTunnelServer::enqueueTunnelFrame(KnxIpTunnelConnection* t, const uint8_t* cemi, uint16_t cemiLen, bool isGroup)
+void IpTunnelServer::enqueueTunnelFrame(KnxIpTunnelConnection* t, uint16_t svc, const uint8_t* body, uint16_t bodyLen, bool isGroup)
 {
-    // The service is decided by the CONNECTION, not the cEMI message code: device management speaks
-    // DEVICE_CONFIGURATION_REQUEST (03_08_03 2.2), tunnelling speaks TUNNELLING_REQUEST (03_08_04 2.2).
-    // Choosing by message code put a config frame on a tunnel, which the client never acknowledges.
-    const uint16_t svc = t->IsConfig ? DeviceConfigurationRequest : TunnelingRequest;
-    const uint16_t totalLen = cemiLen + LEN_CH + LEN_KNXIP_HEADER;
+    const uint16_t totalLen = bodyLen + LEN_CH + LEN_KNXIP_HEADER;
 
     // No per-frame new[] and no intermediate copy (was: KnxIpTunnelingRequest new[] then memcpy into the slot).
     // Fixed KNXnet/IP layout: 6-byte header + 4-byte connection header + cEMI. Built by hand (not via
@@ -863,7 +822,7 @@ void IpTunnelServer::enqueueTunnelFrame(KnxIpTunnelConnection* t, const uint8_t*
     buf[7] = t->ChannelId;        // channel id
     buf[8] = 0;                   // sequence counter (set in pumpTunnel)
     buf[9] = 0;                   // status / reserved
-    memcpy(buf + LEN_KNXIP_HEADER + LEN_CH, cemi, cemiLen);
+    memcpy(buf + LEN_KNXIP_HEADER + LEN_CH, body, bodyLen);
 
     t->_txLen[t->_txTail] = totalLen;
     t->_txIsGroup[t->_txTail] = isGroup;
@@ -873,13 +832,50 @@ void IpTunnelServer::enqueueTunnelFrame(KnxIpTunnelConnection* t, const uint8_t*
     pumpTunnel(t);
 }
 
+// Queue a datagram that may not be dropped: connection-oriented cEMI, an L_Data.con (with the spill list), a feature
+// RESPONSE (03_08_04 3.2 p.11: within 3 s). A full FIFO gives up its oldest queued group telegram (only an
+// L_Data.ind with the spill list); with nothing to give up the frame spills, or without spill list the connection ends.
+void IpTunnelServer::enqueueDatagramToTunnel(KnxIpTunnelConnection* t, uint16_t svc, const uint8_t* body, uint16_t bodyLen, bool isGroup)
+{
+#ifdef KNX_TUNNEL_SPILL
+    // behind spilled frames it waits too, so the order per tunnel holds
+    if (t->_spilled != 0 || t->_txCount == KNX_TUNNEL_RESEND_DEPTH)
+    {
+        if (t->_spilled != 0 || !evictOldestGroupFrame(t, true))
+        {
+            spillFrame(t, svc, body, bodyLen, isGroup);
+            return;
+        }
+        bumpTo(t->StatGrpDrop); // the evicted indication
+        countTunnelLoss(*t);
+    }
+#else
+    if (t->_txCount == KNX_TUNNEL_RESEND_DEPTH)
+    {
+        if (!evictOldestGroupFrame(t))
+        {
+            bumpTo(t->StatTxDrop); // the frame that overflowed is lost as well, not just the connection
+            if (carriesTelegram((uint8_t)svc))
+                countTunnelLoss(*t); // frames queued behind a tunnel head go to txDrop at the teardown
+            disconnectTunnel(t, END_OVERFLOW);
+            return;
+        }
+        bumpTo(t->StatGrpDrop); // counted where every other group drop is counted
+        countTunnelLoss(*t);    // the evicted frame
+    }
+#endif
+    enqueueTunnelFrame(t, svc, body, bodyLen, isGroup);
+}
+
+#ifdef KNX_TUNNEL_SPILL
+
 // Append a copy of the frame to the spill list. Entry cap or octet budget reached (in total, or this tunnel's share),
 // heap empty, or a connection outside tunnels[]: the frame is dropped and counted, the connection stays.
 // malloc, not new: new aborts on an empty ESP32 heap.
-void IpTunnelServer::spillFrame(KnxIpTunnelConnection* t, const uint8_t* cemi, uint16_t cemiLen, bool isGroup)
+void IpTunnelServer::spillFrame(KnxIpTunnelConnection* t, uint16_t svc, const uint8_t* body, uint16_t bodyLen, bool isGroup)
 {
     const uintptr_t off = (uintptr_t)t - (uintptr_t)tunnels;
-    const uint32_t need = sizeof(TunnelSpill) + cemiLen;
+    const uint32_t need = sizeof(TunnelSpill) + bodyLen;
     TunnelSpill* n = nullptr;
     const bool withinShare = t->_spilled < KNX_TUNNEL_SPILL_PER_TUNNEL && t->_spillBytes + need <= SPILL_TUNNEL_BYTES;
     // A tunnel within its share that the pool refuses takes room from the one above its share, if that suffices.
@@ -893,16 +889,18 @@ void IpTunnelServer::spillFrame(KnxIpTunnelConnection* t, const uint8_t* cemi, u
     if (n == nullptr)
     {
         bumpTo(t->StatTxDrop);
-        countTunnelLoss(*t);
+        if (carriesTelegram((uint8_t)svc))
+            countTunnelLoss(*t);
         return;
     }
     n->next = nullptr;
-    n->len = cemiLen;
+    n->len = bodyLen;
     n->stamp = (uint16_t)millis();
     n->slot = (uint8_t)(off / sizeof(KnxIpTunnelConnection));
     n->gen = t->Gen;
     n->isGroup = isGroup;
-    memcpy(n + 1, cemi, cemiLen);
+    n->svcLo = (uint8_t)svc;
+    memcpy(n + 1, body, bodyLen);
     if (_spillTail != nullptr)
         _spillTail->next = n;
     else
@@ -968,7 +966,8 @@ bool IpTunnelServer::displaceSpill(const KnxIpTunnelConnection* t, uint32_t need
         if (last == nullptr)
             break; // cannot happen while _spilled matches the list
         bumpTo(v->StatTxDrop);
-        countTunnelLoss(*v);
+        if (carriesTelegram(last->svcLo))
+            countTunnelLoss(*v);
         unlinkSpill(lastPrev, last);
     }
     return true;
@@ -1010,7 +1009,8 @@ void IpTunnelServer::expireSpill()
         if (t.ChannelId != 0 && t.Gen == _spillHead->gen)
         {
             bumpTo(t.StatTxDrop);
-            countTunnelLoss(t);
+            if (carriesTelegram(_spillHead->svcLo))
+                countTunnelLoss(t);
         }
         unlinkSpill(nullptr, _spillHead);
     }
@@ -1034,7 +1034,11 @@ void IpTunnelServer::drainSpill(KnxIpTunnelConnection* t)
             continue;
         }
         if (n->gen == t->Gen)
-            enqueueTunnelFrame(t, (const uint8_t*)(n + 1), n->len, n->isGroup);
+        {
+            // every service of a connection shares the high octet: 03h device management, 04h tunnelling
+            const uint16_t family = (t->IsConfig ? DeviceConfigurationRequest : TunnelingRequest) & 0xFF00;
+            enqueueTunnelFrame(t, (uint16_t)(family | n->svcLo), (const uint8_t*)(n + 1), n->len, n->isGroup);
+        }
         unlinkSpill(prev, n);
         n = next;
     }
@@ -1229,6 +1233,12 @@ bool IpTunnelServer::shutdownOnProtocolVersionChange(uint8_t* buffer, uint16_t l
         case TunnelingAck:
         case DeviceConfigurationRequest:
         case DeviceConfigurationAck:
+#if KNX_SERVICE_FAMILY_TUNNELING >= 2
+        case TunnelingFeatureGet:
+        case TunnelingFeatureResponse:
+        case TunnelingFeatureSet:
+        case TunnelingFeatureInfo:
+#endif
             // connection header at buffer+6: structure length, channel id, sequence, status
             if (length < LEN_KNXIP_HEADER + LEN_CH)
                 return false;
@@ -1337,6 +1347,20 @@ bool IpTunnelServer::HandleIpFrame(uint8_t* buffer, uint16_t length, uint32_t& s
             HandleTunnelingRequest(buffer, length, src_addr);
             break;
         }
+
+#if KNX_SERVICE_FAMILY_TUNNELING >= 2
+        case TunnelingFeatureGet:
+        case TunnelingFeatureSet: {
+            if (length < LEN_TUNNEL_FEATURE_HEAD) return true; // header + connection header + feature id + reserved
+            HandleTunnelingFeature(buffer, length, src_addr, code == TunnelingFeatureSet);
+            break;
+        }
+
+        case TunnelingFeatureResponse:
+        case TunnelingFeatureInfo:
+            // server-to-client services: one from a client is ignored, no acknowledge (03_08_02 6.2 p.15)
+            break;
+#endif
 
         case DeviceConfigurationAck: {
 #ifdef KNX_TUNNEL_RESEND
@@ -2159,15 +2183,15 @@ void IpTunnelServer::HandleDeviceConfigurationRequest(uint8_t* buffer, uint16_t 
     _cemiServer.frameReceived(confReq.frame(), tun->ChannelId);
 }
 
-void IpTunnelServer::HandleTunnelingRequest(uint8_t* buffer, uint16_t length, uint32_t src_addr)
+KnxIpTunnelConnection* IpTunnelServer::acceptTunnelDatagram(uint8_t* buffer, uint32_t src_addr)
 {
-    KnxIpTunnelingRequest tunnReq(buffer, length);
+    KnxIpCH ch(buffer + LEN_KNXIP_HEADER);
 
     KnxIpTunnelConnection* tun = nullptr;
     for (int i = 0; i < KNX_TUNNELING; i++)
     {
         // channel 0 marks an unused slot -> never matches as an open channel (no L_Data without a connection)
-        if (tunnels[i].ChannelId != 0 && tunnels[i].ChannelId == tunnReq.connectionHeader().channelId())
+        if (tunnels[i].ChannelId != 0 && tunnels[i].ChannelId == ch.channelId())
         {
             tun = &tunnels[i];
             break;
@@ -2178,11 +2202,11 @@ void IpTunnelServer::HandleTunnelingRequest(uint8_t* buffer, uint16_t length, ui
     {
 #ifdef KNX_LOG_TUNNELING
         print("Channel ID nicht gefunden: ");
-        println(tunnReq.connectionHeader().channelId());
+        println(ch.channelId());
 #endif
         // KNX 03_08_02 Core §5.5 p.14: an unknown communication channel id is silently ignored (no reply). The previous
         // code sent a malformed KnxIpStateResponse to 0.0.0.0:0 (wrong service type + null endpoint).
-        return;
+        return nullptr;
     }
 
     // Compare the client endpoint the CONNECT_REQUEST announced (IP only; control and data may use
@@ -2191,37 +2215,37 @@ void IpTunnelServer::HandleTunnelingRequest(uint8_t* buffer, uint16_t length, ui
     if (!fromTunnelPeer(tun, src_addr))
     {
         println("tunnel frame from a foreign source address -> ignored");
-        return;
+        return nullptr;
     }
 
-    uint8_t sequence = tunnReq.connectionHeader().sequenceCounter();
+    uint8_t sequence = ch.sequenceCounter();
     if (sequence == tun->SequenceCounter_R)
     {
 #ifdef KNX_LOG_TUNNELING
         print("Received SequenceCounter again: ");
-        println(tunnReq.connectionHeader().sequenceCounter());
+        println(ch.sequenceCounter());
 #endif
         // we already got this one
         // so just ack it
         KnxIpTunnelingAck tunnAck;
         tunnAck.connectionHeader().length(4);
         tunnAck.connectionHeader().channelId(tun->ChannelId);
-        tunnAck.connectionHeader().sequenceCounter(tunnReq.connectionHeader().sequenceCounter());
+        tunnAck.connectionHeader().sequenceCounter(ch.sequenceCounter());
         tunnAck.connectionHeader().status(E_NO_ERROR);
         sendCounted(tun->IpAddress, tun->PortData, tunnAck.data(), tunnAck.totalLength());
-        return;
+        return nullptr;
     }
     else if ((uint8_t)(sequence - 1) != tun->SequenceCounter_R)
     {
 #ifdef KNX_LOG_TUNNELING
         print("Wrong SequenceCounter: got ");
-        print(tunnReq.connectionHeader().sequenceCounter());
+        print(ch.sequenceCounter());
         print(" expected ");
         println((uint8_t)(tun->SequenceCounter_R + 1));
 #endif
         // Dont handle it
         bumpTo(tun->StatSeqGap);
-        return;
+        return nullptr;
     }
 
 #if defined(KNX_TUNNEL_RESEND) && KNX_TUNNEL_BACKPRESSURE <= KNX_TUNNEL_RESEND_DEPTH
@@ -2234,19 +2258,29 @@ void IpTunnelServer::HandleTunnelingRequest(uint8_t* buffer, uint16_t length, ui
     {
         tun->lastHeartbeat = millis(); // received correctly: retriggers the 120 s timer (03_08_02 5.4)
         bumpTo(tun->StatBackpressure);
-        return;
+        return nullptr;
     }
 #endif
 
     KnxIpTunnelingAck tunnAck;
     tunnAck.connectionHeader().length(4);
     tunnAck.connectionHeader().channelId(tun->ChannelId);
-    tunnAck.connectionHeader().sequenceCounter(tunnReq.connectionHeader().sequenceCounter());
+    tunnAck.connectionHeader().sequenceCounter(ch.sequenceCounter());
     tunnAck.connectionHeader().status(E_NO_ERROR);
     sendCounted(tun->IpAddress, tun->PortData, tunnAck.data(), tunnAck.totalLength());
 
-    tun->SequenceCounter_R = tunnReq.connectionHeader().sequenceCounter();
+    tun->SequenceCounter_R = ch.sequenceCounter();
     tun->lastHeartbeat = millis(); // KNX 03_08_02 Core §5.4 p.14: any correctly received frame retriggers the 120s timer
+    return tun;
+}
+
+void IpTunnelServer::HandleTunnelingRequest(uint8_t* buffer, uint16_t length, uint32_t src_addr)
+{
+    KnxIpTunnelConnection* tun = acceptTunnelDatagram(buffer, src_addr);
+    if (tun == nullptr)
+        return;
+
+    KnxIpTunnelingRequest tunnReq(buffer, length);
 
     // KNX 03_06_03 (cEMI) §4.1.5 p.19: validate the tunnelled cEMI before it is put on the TP bus. A malformed
     // frame from an open tunnel (buggy or hostile client) would otherwise be parsed further down (OOB reads on
