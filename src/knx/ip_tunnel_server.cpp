@@ -1172,28 +1172,16 @@ bool IpTunnelServer::isTunnelAddress(uint16_t addr)
 
 void IpTunnelServer::refreshTunnelPaPool()
 {
-    uint16_t count = 0;
-    _ipParameters.readPropertyLength(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES, count);
-    if (count != KNX_TUNNELING)
-    {
-        // Not an ETS-written list (an unprogrammed device invents its pool on connect). Nothing to defend.
-        _tunnelPaPoolCount = 0;
-        return;
-    }
-    const uint8_t* addresses = _ipParameters.propertyData(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES);
-    if (addresses == nullptr)
-    {
-        _tunnelPaPoolCount = 0;
-        return;
-    }
+    // a device without PID 53 entries gets its tunnelling addresses at start-up, not only at the first connect
+    _ipParameters.fillTunnelAddresses();
+    uint16_t table[KNX_TUNNELING];
+    _ipParameters.tunnelSlotTable(table);
     uint8_t n = 0;
-    for (int i = 0; i < KNX_TUNNELING; i++)
-    {
-        uint16_t pa = 0;
-        popWord(pa, addresses + (i * 2));
-        if (pa != 0) // a zero element is a hole, not an address
-            _tunnelPaPool[n++] = pa;
-    }
+
+    for (uint8_t i = 0; i < KNX_TUNNELING; i++)
+        if (table[i] != 0) // a zero element is a hole, not an address
+            _tunnelPaPool[n++] = table[i];
+
     _tunnelPaPoolCount = n;
 }
 
@@ -1530,43 +1518,12 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
     const bool hpaiAtSource = (ctrlHpaiIp == 0 || ctrlHpaiIp == src_addr) && (dataHpaiIp == 0 || dataHpaiIp == src_addr);
     const uint32_t resMatchIp = hpaiAtSource ? src_addr : 0;
 
-    // read current elements in PID_ADDITIONAL_INDIVIDUAL_ADDRESSES
+    // The slot table is the one source the DIB and PID 79 read too. A device without PID 53 entries gets its
+    // addresses here and at start-up; a list ETS wrote (also a partial one) is never replaced.
+    _ipParameters.fillTunnelAddresses();
+    uint16_t slotPa[KNX_TUNNELING];
+    _ipParameters.tunnelSlotTable(slotPa);
     uint16_t propCount = 0;
-    _ipParameters.readPropertyLength(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES, propCount);
-    const uint8_t* addresses;
-    if (propCount == KNX_TUNNELING)
-    {
-        addresses = _ipParameters.propertyData(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES);
-    }
-    else // no tunnel PA configured, that means device is unconfigured and has 15.15.0
-    {
-        // Invented addresses, not ETS-assigned ones -- so the device's own part is skipped here rather
-        // than handed out: 03_08_04 4.2.2 p.18 prereq 3 calls using the own IA "not recommended", and p.7
-        // forbids it for a router. This is NOT a filter on the ETS-written list; there the spec prescribes
-        // E_NO_MORE_UNIQUE_CONNECTIONS (03_08_03 2.5.4 p.9), see the scan below.
-        // The branch also runs for a PARTIALLY programmed device, so the own part can be 1..KNX_TUNNELING.
-        // The pool keeps KNX_TUNNELING entries -- the reserved-slot path indexes it by slot, so a shorter
-        // array would read past its end. Part 0 and FFh are never produced (03_05_01 3.3 p.20 reserves
-        // both); the highest part used is KNX_TUNNELING + 1.
-        uint8_t addrbuffer[KNX_TUNNELING * 2];
-        addresses = (uint8_t*)addrbuffer;
-        const uint8_t ownDevicePart = (uint8_t)(_deviceObject.individualAddress() & 0x00FF);
-        uint8_t devicePart = 1;
-        for (int i = 0; i < KNX_TUNNELING; i++)
-        {
-            if (devicePart == ownDevicePart) devicePart++;
-            addrbuffer[i * 2 + 1] = devicePart++;
-            addrbuffer[i * 2] = _deviceObject.individualAddress() / 0x0100;
-        }
-        uint8_t count = KNX_TUNNELING;
-        _ipParameters.writeProperty(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES, 1, addrbuffer, count);
-        // re-point `addresses` at the property's live storage: addrbuffer[] is block-scoped and would dangle
-        // when read later; propertyData() returns the persisted copy we just wrote.
-        addresses = _ipParameters.propertyData(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES);
-#ifdef KNX_LOG_TUNNELING
-        println("no Tunnel-PAs configured, using own subnet");
-#endif
-    }
 
     _ipParameters.readPropertyLength(PID_CUSTOM_RESERVED_TUNNELS_CTRL, propCount);
     const uint8_t* tunCtrlBytes = nullptr;
@@ -1763,7 +1720,7 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
             // Reserved tunnel: fixed slot->IA mapping; an empty slot gives 0x24, the own IA or a duplicate 0x25.
             tun->IsConfig = false;  // default
             uint16_t tunPa = 0;
-            popWord(tunPa, addresses + (tunIdx * 2));
+            tunPa = slotPa[tunIdx];
 
             // A zero slot is a hole, not a configured address: PID_ADDITIONAL_INDIVIDUAL_ADDRESSES grows with zero
             // fill when anything writes a high element index (03_05_01 4.15.12.2 p.211).
@@ -1812,7 +1769,7 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
             for (int a = 0; a < KNX_TUNNELING && !found; a++)
             {
                 uint16_t cand = 0;
-                popWord(cand, addresses + a * 2);
+                cand = slotPa[a];
                 // Skips an empty slot and the own IA (03_08_04 4.2.2 prerequisite 2); FFFFh stays unless equal to the own IA (NOTE 9 p.19).
                 if (cand == 0) continue;                                             // empty entry
                 if (cand == ownIa) { notUnique = true; continue; }                   // own IA: not unique
@@ -1835,7 +1792,7 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
                     for (int b = 0; b < KNX_TUNNELING && !notUnique; b++)
                     {
                         uint16_t other = 0;
-                        popWord(other, addresses + b * 2);
+                        other = slotPa[b];
                         if (b != a && other == cand)
                             notUnique = true;
                     }

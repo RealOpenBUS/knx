@@ -706,15 +706,14 @@ void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t 
         if(searchRequest.requestedDIB(MANUFACTURER_DATA))
             dibLength += 0; //4 + n
 
-#ifdef KNX_TUNNELING
-        if(searchRequest.requestedDIB(TUNNELING_INFO))
-        {
-            uint16_t length = 0;
-            _ipParameters.readPropertyLength(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES, length);
-            dibLength += 4 + length*4;
-        }
-#endif
     }
+
+#ifdef KNX_TUNNELING
+    // 02-core-v2 4.3 (C11): a tunnelling device always adds the Tunnelling Information DIB to 020Ch
+    // (06 Profiles 5.8.3.3.2 p.67 no. 4), one slot per address PID 79 lists
+    uint16_t tunnelSlots[KNX_TUNNELING];
+    dibLength += 4 + _ipParameters.tunnellingAddresses(tunnelSlots, nullptr) * 4;
+#endif
 
     KnxIpSearchResponseExtended searchResponse(_ipParameters, _deviceObject, dibLength);
 
@@ -752,12 +751,13 @@ void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t 
             //println("requested MANUFACTURER_DATA but not implemented");
         }
 
+    }
 
 #ifdef KNX_TUNNELING
-        if(searchRequest.requestedDIB(TUNNELING_INFO))
-            searchResponse.setTunnelingInfo(_ipParameters, _deviceObject, _ipTunnelServer.tunnelSlots(), busApduLength);
+    searchResponse.setTunnelingInfo(_ipParameters, _deviceObject, _ipTunnelServer.tunnelSlots(), busApduLength);
+#else
+    (void)busApduLength; // only the Tunnelling Information DIB carries it
 #endif
-    }
 
     if(searchResponse.totalLength() > 500)
     {

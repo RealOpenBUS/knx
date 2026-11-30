@@ -125,60 +125,47 @@ void KnxIpSearchResponseExtended::setKnxAddresses(IpParameterObject& parameters,
 #ifdef KNX_TUNNELING
 void KnxIpSearchResponseExtended::setTunnelingInfo(IpParameterObject& parameters, DeviceObject& deviceObject, const KnxIpTunnelConnection tunnels[], uint16_t busApduLength)
 {
-    //println("setTunnelingInfo");
     KnxIpTunnelingInfoDIB _tunnelInfo(_data + currentPos);
     _tunnelInfo.length(4); //minlength
     _tunnelInfo.code(TUNNELING_INFO);
     // 03_08_02 7.5.4.8 p.29: shall equal PID_MAX_INTERFACE_APDU_LENGTH.
     _tunnelInfo.apduLength(busApduLength);
 
-    uint16_t length = 0;
-    parameters.readPropertyLength(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES, length);
-    
-    uint8_t addrbuffer[KNX_TUNNELING*2]; // function scope: `addresses` may point here and is read by the loop below
-    const uint8_t *addresses;
-    if(length == KNX_TUNNELING)
-    {
-        addresses = parameters.propertyData(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES);
-    } else {
-        addresses = (uint8_t*)addrbuffer;
-        for(int i = 0; i < KNX_TUNNELING; i++)
-        {
-            addrbuffer[i*2+1] = i+1;
-            addrbuffer[i*2] = deviceObject.individualAddress() / 0x0100;
-        }
-    }
+    // the same addresses PID 79 lists and the connect path hands out
+    uint16_t slots[KNX_TUNNELING];
+    const uint8_t n = parameters.tunnellingAddresses(slots, nullptr);
+    bool claimed[KNX_TUNNELING] = {};
 
-    for(int i = 0; i < length; i++)
+    for (uint8_t k = 0; k < n; k++)
     {
-        uint16_t additional = 0;
-        popWord(additional, addresses + i*2);
-        uint16_t flags = 0;
+        // Figure 22 p.29: bit 0 Free, bit 1 Authorised (1 outside a secure session, p.30), bit 2 Usable, 15..3 = 1.
+        // An open tunnel holds the first slot with its address (Free = 0, Usable = 1); another slot with that
+        // address stays free but is not usable, the one binding criterion for Usable = 0.
+        bool held = false;
+        bool inUse = false;
 
-        uint8_t doubleCounter = 0;
-        bool used = false;
-        for(int i = 0; i < KNX_TUNNELING; i++)
+        for (uint8_t t = 0; t < KNX_TUNNELING; t++)
         {
-            if(tunnels[i].IndividualAddress == additional)
+            if (tunnels[t].ChannelId == 0 || tunnels[t].IndividualAddress != slots[k])
+                continue;
+
+            inUse = true;
+
+            if (!claimed[t] && !held)
             {
-                doubleCounter += 1;
-                if(tunnels[i].ChannelId != 0)
-                    used = true;
+                claimed[t] = true;
+                held = true;
             }
         }
 
-        if(doubleCounter > 1 && used)
-            flags |= 1 << 2; //Slot is not usable; double PA is already used
+        uint16_t status = 0xFFF8 | 0x0002;
 
-        if(used)
-        {
-            flags |= 1 << 2; //Slot is not usable; PA is already used
-            flags |= 1; //Slot is not free
-        }
+        if (held)
+            status |= 0x0004;
+        else
+            status |= 0x0001 | (inUse ? 0 : 0x0004);
 
-        flags = ~flags;
-
-        _tunnelInfo.tunnelingSlot(additional, flags);
+        _tunnelInfo.tunnelingSlot(slots[k], status);
     }
 
     currentPos += _tunnelInfo.length();

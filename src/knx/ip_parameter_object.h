@@ -21,6 +21,10 @@ class IpParameterObject : public InterfaceObject
     // Logs every write to the additional individual addresses as it arrives, with the accepted count
     // beside the requested one, so a wrong or rejected entry can be pinned on the writer.
     void writeProperty(PropertyID id, uint16_t start, uint8_t* data, uint8_t& count) override;
+#ifdef KNX_TUNNELING
+    /** @brief Saves PID 53 empty while it only holds the addresses of fillTunnelAddresses(): they follow the IA. */
+    uint8_t* save(uint8_t* buffer) override;
+#endif
 
     // A device saved before PID_IP_ADDRESS / PID_SUBNET_MASK / PID_DEFAULT_GATEWAY carried a default holds
     // "0 elements" for them, and DataProperty::restore() writes that count straight over the constructor
@@ -33,6 +37,28 @@ class IpParameterObject : public InterfaceObject
   private:
     const uint8_t* restoreRecord(const uint8_t* buffer, bool legacy);
   public:
+#ifdef KNX_TUNNELING
+    /**
+     * @brief The one source of the tunnel slots: PID 53 by element, zero beyond its elements and for a hole.
+     * PID 79, the Tunnelling Information DIB and the connect path all read it, so they cannot disagree.
+     */
+    void tunnelSlotTable(uint16_t pa[KNX_TUNNELING]);
+    /**
+     * @brief The addresses a tunnel may get, in PID 53 order: entries != 0 and != the own IA (03_08_04 2.2.2 p.7,
+     * 4.2.2 p.18). ids (may be null) receive the 1-based PID 53 element of each, as PID 79 lists them.
+     */
+    uint8_t tunnellingAddresses(uint16_t pa[KNX_TUNNELING], uint8_t* ids);
+    /**
+     * @brief A device whose PID 53 holds no element gets one address per tunnel in its own line, skipping its own
+     * device part, 00h and FFh (03_05_01 3.3 p.20). Written like an ETS value, which replaces it on a download.
+     * A filled list is made again when the own IA changed since.
+     */
+    void fillTunnelAddresses();
+  private:
+    bool _tunnelAddressesFilled = false; // PID 53 holds only the addresses of fillTunnelAddresses()
+    uint16_t _tunnelAddressesIa = 0;     // own IA the filled list was made for
+  public:
+#endif
 
     /** @brief Bits of PID_KNXNETIP_DEVICE_STATE (03_08_03 2.5.20 Table 3 p.14). */
     static constexpr uint8_t DeviceStateKnxFault = 0x01;

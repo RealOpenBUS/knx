@@ -201,6 +201,32 @@ IpParameterObject::IpParameterObject(DeviceObject& deviceObject, Platform& platf
                 io->_busyWaitTime = tw;
                 return 1;
             }),
+#else
+        // 03_08_03 2.5.28 p.16: mandatory for every KNXnet/IP device; a device without routing sends no ROUTING_BUSY
+        // and reports the default 100 ms, read-only (no write callback, not persisted, so the NVM layout stays)
+        new CallbackProperty<IpParameterObject>(this, PID_ROUTING_BUSY_WAIT_TIME, false, PDT_UNSIGNED_INT, 1, ReadLv3 | WriteLv0,
+            [](IpParameterObject* io, uint16_t start, uint8_t count, uint8_t* data) -> uint8_t
+            {
+                if (start == 0) { pushWord(1, data); return 1; }
+                pushWord(100, data);
+                return 1;
+            }),
+#endif
+#ifdef KNX_TUNNELING
+        // 03_08_03 2.5.29 p.16-17: read-only, sorted identifiers of the tunnelling IAs; 0 = own IA, n = PID 53 element n.
+        new CallbackProperty<IpParameterObject>(this, PID_TUNNELLING_ADDRESSES, false, PDT_UNSIGNED_CHAR, KNX_TUNNELING, ReadLv3 | WriteLv0,
+            [](IpParameterObject* io, uint16_t start, uint8_t count, uint8_t* data) -> uint8_t
+            {
+                uint8_t ids[KNX_TUNNELING];
+                uint16_t pa[KNX_TUNNELING];
+                const uint8_t n = io->tunnellingAddresses(pa, ids);
+                if (start == 0) { pushWord(n, data); return 1; }
+                if (start > n || count > n - start + 1)
+                    return 0;
+                for (uint8_t i = 0; i < count; i++)
+                    data[i] = ids[start - 1 + i];
+                return count;
+            }),
 #endif
         new DataProperty(PID_TTL, true, PDT_UNSIGNED_CHAR, 1, ReadLv3 | WriteLv3, (uint8_t)16),
         new CallbackProperty<IpParameterObject>(this, PID_KNXNETIP_DEVICE_CAPABILITIES, false, PDT_BITSET16, 1, ReadLv3 | WriteLv0,
@@ -315,6 +341,96 @@ const uint8_t* IpParameterObject::restoreLegacy(const uint8_t* buffer)
 }
 #endif
 
+#ifdef KNX_TUNNELING
+void IpParameterObject::tunnelSlotTable(uint16_t pa[KNX_TUNNELING])
+{
+    uint16_t elements = 0;
+    readPropertyLength(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES, elements);
+    const uint8_t* addresses = propertyData(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES);
+
+    if (addresses == nullptr || elements > KNX_TUNNELING)
+        elements = 0;
+
+    for (uint8_t i = 0; i < KNX_TUNNELING; i++)
+        pa[i] = i < elements ? getWord(addresses + i * 2) : 0;
+}
+
+uint8_t IpParameterObject::tunnellingAddresses(uint16_t pa[KNX_TUNNELING], uint8_t* ids)
+{
+    uint16_t table[KNX_TUNNELING];
+    tunnelSlotTable(table);
+    const uint16_t ownIa = _deviceObject.individualAddress();
+    uint8_t n = 0;
+
+    for (uint8_t i = 0; i < KNX_TUNNELING; i++)
+    {
+        if (table[i] == 0 || table[i] == ownIa)
+            continue;
+
+        if (ids != nullptr)
+            ids[n] = i + 1;
+
+        pa[n++] = table[i];
+    }
+
+    return n;
+}
+
+void IpParameterObject::fillTunnelAddresses()
+{
+    uint16_t elements = 0;
+    readPropertyLength(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES, elements);
+    const uint16_t ownIa = _deviceObject.individualAddress();
+
+    // an ETS list stays; a filled one stays only while the IA it was made for is still the own one
+    if (elements != 0 && !(_tunnelAddressesFilled && _tunnelAddressesIa != ownIa))
+        return;
+
+    // highest device part used is KNX_TUNNELING + 1, so 00h and FFh never occur
+    const uint8_t ownDevicePart = (uint8_t)(ownIa & 0x00FF);
+    uint8_t buffer[KNX_TUNNELING * 2];
+    uint8_t devicePart = 1;
+
+    for (uint8_t i = 0; i < KNX_TUNNELING; i++)
+    {
+        if (devicePart == ownDevicePart)
+            devicePart++;
+
+        buffer[i * 2] = (uint8_t)(ownIa >> 8);
+        buffer[i * 2 + 1] = devicePart++;
+    }
+
+    uint8_t count = KNX_TUNNELING;
+    InterfaceObject::writeProperty(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES, 1, buffer, count);
+    _tunnelAddressesFilled = (count == KNX_TUNNELING);
+    _tunnelAddressesIa = ownIa;
+}
+
+uint8_t* IpParameterObject::save(uint8_t* buffer)
+{
+    if (!_tunnelAddressesFilled)
+        return InterfaceObject::save(buffer);
+
+    // keep the filled list in RAM, store PID 53 empty: after a restart it is filled again for the IA of then
+    uint8_t kept[KNX_TUNNELING * 2];
+    uint16_t elements = 0;
+    readPropertyLength(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES, elements);
+    const uint8_t* data = propertyData(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES);
+
+    if (data == nullptr || elements != KNX_TUNNELING)
+        return InterfaceObject::save(buffer);
+
+    memcpy(kept, data, sizeof(kept));
+    uint8_t empty[2] = {0, 0};
+    uint8_t one = 1;
+    InterfaceObject::writeProperty(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES, 0, empty, one);
+    buffer = InterfaceObject::save(buffer);
+    uint8_t count = KNX_TUNNELING;
+    InterfaceObject::writeProperty(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES, 1, kept, count);
+    return buffer;
+}
+#endif
+
 bool IpParameterObject::deviceStateBit(uint8_t mask, bool set)
 {
     const uint8_t next = set ? (uint8_t)(_deviceState | mask) : (uint8_t)(_deviceState & ~mask);
@@ -390,7 +506,23 @@ void IpParameterObject::writeProperty(PropertyID id, uint16_t start, uint8_t* da
     // requested figure has to be kept here -- a rejected write is the one this log exists for.
     const uint8_t requested = count;
 #endif
+#ifdef KNX_TUNNELING
+    // A written list replaces the filled one entirely: two ETS elements must not keep 14 filled ones behind them.
+    const bool replacesFilled = id == PID_ADDITIONAL_INDIVIDUAL_ADDRESSES && _tunnelAddressesFilled;
+    if (replacesFilled)
+    {
+        _tunnelAddressesFilled = false;
+        uint8_t empty[2] = {0, 0};
+        uint8_t one = 1;
+        InterfaceObject::writeProperty(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES, 0, empty, one);
+    }
+#endif
     InterfaceObject::writeProperty(id, start, data, count);
+#ifdef KNX_TUNNELING
+    // a refused write (count 0) leaves the list empty: fill it again at once instead of at the next refresh
+    if (replacesFilled && count == 0)
+        fillTunnelAddresses();
+#endif
 #if defined(KNX_TUNNELING) && defined(KNX_LOG_TUNNELING)
     // One line per write of the tunnelling identities: index, requested and accepted count, and the
     // values as they arrived. cemi_server logs the request itself; the accepted count is what this adds.
@@ -447,6 +579,7 @@ void IpParameterObject::masterReset(EraseCode eraseCode, uint8_t channel)
 #endif
 #ifdef KNX_TUNNELING
     clearProperty(property(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES));
+    _tunnelAddressesFilled = false;
     clearProperty(property(PID_CUSTOM_RESERVED_TUNNELS_CTRL));
     clearProperty(property(PID_CUSTOM_RESERVED_TUNNELS_IP));
 #endif
