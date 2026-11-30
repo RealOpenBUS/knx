@@ -140,21 +140,31 @@ void KnxIpSearchResponseExtended::setTunnelingInfo(IpParameterObject& parameters
     {
         // Figure 22 p.29: bit 0 Free, bit 1 Authorised (1 outside a secure session, p.30), bit 2 Usable, 15..3 = 1.
         // An open tunnel holds the first slot with its address (Free = 0, Usable = 1); another slot with that
-        // address stays free but is not usable, the one binding criterion for Usable = 0.
+        // address stays free but is not usable, the one binding criterion for Usable = 0. A held slot reports the
+        // IA currently assigned to it (p.29), which feature 06h may have moved off the table.
         bool held = false;
         bool inUse = false;
+        uint16_t address = slots[k];
 
         for (uint8_t t = 0; t < KNX_TUNNELING; t++)
         {
-            if (tunnels[t].ChannelId == 0 || tunnels[t].IndividualAddress != slots[k])
+#if KNX_SERVICE_FAMILY_TUNNELING >= 2
+            const uint16_t slotIa = tunnels[t].SlotIa;
+#else
+            const uint16_t slotIa = tunnels[t].IndividualAddress;
+#endif
+            if (tunnels[t].ChannelId == 0)
                 continue;
 
-            inUse = true;
+            // Usable follows the live IA, as the connect path checks it; the held slot follows the connect
+            if (tunnels[t].IndividualAddress == slots[k])
+                inUse = true;
 
-            if (!claimed[t] && !held)
+            if (slotIa == slots[k] && !claimed[t] && !held)
             {
                 claimed[t] = true;
                 held = true;
+                address = tunnels[t].IndividualAddress;
             }
         }
 
@@ -165,7 +175,7 @@ void KnxIpSearchResponseExtended::setTunnelingInfo(IpParameterObject& parameters
         else
             status |= 0x0001 | (inUse ? 0 : 0x0004);
 
-        _tunnelInfo.tunnelingSlot(slots[k], status);
+        _tunnelInfo.tunnelingSlot(address, status);
     }
 
     currentPos += _tunnelInfo.length();

@@ -24,6 +24,19 @@ static inline void bumpTo(uint32_t& v) { if (v != 0xFFFFFFFFu) v++; }
 static_assert(LEN_TUNNEL_FEATURE_HEAD + TUNNEL_FEATURE_VALUE_MAX <= KNX_TUNNEL_RESEND_BUF, "a feature datagram must fit a FIFO slot");
 #endif
 
+// Interface Features of 03_08_04 3.6 p.12-17; values as 09_03 3.5.3.3/3.5.3.4 p.31-35 (02-core-v2.md 2.2)
+enum : uint8_t
+{
+    FeatureSupportedEmiType = 0x01,
+    FeatureDeviceDescriptorType0 = 0x02,
+    FeatureBusConnectionStatus = 0x03,
+    FeatureManufacturerCode = 0x04,
+    FeatureActiveEmiType = 0x05,
+    FeatureInterfaceIndividualAddress = 0x06,
+    FeatureMaxApduLength = 0x07,
+    FeatureInfoServiceEnable = 0x08,
+};
+
 void IpTunnelServer::HandleTunnelingFeature(uint8_t* buffer, uint16_t length, uint32_t src_addr, bool set)
 {
     // confirmed like a TUNNELLING_REQUEST (03_08_04 3.1 p.11); unknown channel, foreign sender, repeat or gap -> nullptr
@@ -49,19 +62,12 @@ void IpTunnelServer::HandleTunnelingFeature(uint8_t* buffer, uint16_t length, ui
     if (valueLen != 0)
         memcpy(res.value(), value, valueLen);
     sendTunnelDatagram(tun, res.data(), res.totalLength());
+
+    // 3.6.7 p.15: the INFO marks the moment the new IA is effective, to this connection only
+    if (set && rc == Success && req.featureId() == FeatureInterfaceIndividualAddress)
+        sendTunnelFeatureInfo(tun, req.featureId(), value, valueLen);
 }
 
-// Interface Features of 03_08_04 3.6 p.12-17; values as 09_03 3.5.3.3/3.5.3.4 p.31-35 (02-core-v2.md 2.2)
-enum : uint8_t
-{
-    FeatureSupportedEmiType = 0x01,
-    FeatureDeviceDescriptorType0 = 0x02,
-    FeatureBusConnectionStatus = 0x03,
-    FeatureManufacturerCode = 0x04,
-    FeatureActiveEmiType = 0x05,
-    FeatureMaxApduLength = 0x07,
-    FeatureInfoServiceEnable = 0x08,
-};
 
 uint16_t IpTunnelServer::maxInterfaceApduLength() const
 {
@@ -93,6 +99,9 @@ uint8_t IpTunnelServer::tunnelFeatureRead(const KnxIpTunnelConnection* t, uint8_
             return Success;
         case FeatureManufacturerCode:
             v = _deviceObject.manufacturerId();
+            break;
+        case FeatureInterfaceIndividualAddress:
+            v = t->IndividualAddress; // the IA of this connection, as in its CRD (3.6.7 p.15)
             break;
         case FeatureActiveEmiType:
             value[0] = 0x03; // cEMI, coded as in 09_03 Figure 18 p.23
@@ -130,12 +139,45 @@ uint8_t IpTunnelServer::tunnelFeatureWrite(KnxIpTunnelConnection* t, uint8_t fea
         return Success;
     }
 
+    if (featureId == FeatureInterfaceIndividualAddress)
+    {
+        tunnelFeatureRead(t, featureId, value, valueLen); // the current IA
+        if (inLen != 2)
+            return DataTypeConflict;
+        const uint16_t ia = getWord(in);
+        pushWord(ia, value); // 3.6.7 p.15: on E_DATA_VOID the value is copied from the request
+        if (!tunnelAddressAvailable(t, ia))
+            return DataVoid;
+        // effective at once: TP acknowledge and source address follow the connection's IA
+        t->IndividualAddress = ia;
+        return Success;
+    }
+
     // every other feature here is read-only (3.6.2-3.6.8, Tables 1/2/4/5/7): the response carries its current value, which
     // 08_TSSK 2.7.2 (30402) p.266 reads from the FBh response; a wrong length answers FEh (3.3 p.11, plan WP5)
     const uint8_t rc = tunnelFeatureRead(t, featureId, value, valueLen);
     if (rc != Success)
         return rc;
     return inLen != valueLen ? DataTypeConflict : AccessReadOnly;
+}
+
+bool IpTunnelServer::tunnelAddressAvailable(const KnxIpTunnelConnection* t, uint16_t ia)
+{
+    // 3.6.7 p.15: not the host IA, not in PID_ADDITIONAL_INDIVIDUAL_ADDRESSES, not used inside the server (2.2.2 p.6)
+    if (ia == 0 || ia == _deviceObject.individualAddress())
+        return false;
+
+    uint16_t table[KNX_TUNNELING];
+    _ipParameters.tunnelSlotTable(table);
+    for (uint8_t i = 0; i < KNX_TUNNELING; i++)
+        if (table[i] == ia)
+            return false;
+
+    for (int i = 0; i < KNX_TUNNELING; i++)
+        if (&tunnels[i] != t && tunnels[i].ChannelId != 0 && tunnels[i].IndividualAddress == ia)
+            return false;
+
+    return true;
 }
 
 bool IpTunnelServer::busConnected()
@@ -146,17 +188,19 @@ bool IpTunnelServer::busConnected()
 void IpTunnelServer::sendTunnelFeatureInfo(uint8_t featureId, const uint8_t* value, uint8_t valueLen)
 {
     for (int i = 0; i < KNX_TUNNELING; i++)
-    {
-        KnxIpTunnelConnection& t = tunnels[i];
-        if (t.ChannelId == 0 || !t.FeatureInfoEnable)
-            continue;
+        sendTunnelFeatureInfo(&tunnels[i], featureId, value, valueLen);
+}
 
-        // to the data endpoint, confirmed and repeated like a TUNNELLING_REQUEST (3.4 p.12, 3.1 p.11)
-        KnxIpTunnelingFeatureInfo info(valueLen);
-        info.featureId(featureId);
-        memcpy(info.value(), value, valueLen);
-        sendTunnelDatagram(&t, info.data(), info.totalLength());
-    }
+void IpTunnelServer::sendTunnelFeatureInfo(KnxIpTunnelConnection* t, uint8_t featureId, const uint8_t* value, uint8_t valueLen)
+{
+    if (t->ChannelId == 0 || !t->FeatureInfoEnable)
+        return;
+
+    // to the data endpoint, confirmed and repeated like a TUNNELLING_REQUEST (3.4 p.12, 3.1 p.11)
+    KnxIpTunnelingFeatureInfo info(valueLen);
+    info.featureId(featureId);
+    memcpy(info.value(), value, valueLen);
+    sendTunnelDatagram(t, info.data(), info.totalLength());
 }
 
 void IpTunnelServer::pollBusConnection()

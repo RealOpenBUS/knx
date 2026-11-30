@@ -338,6 +338,10 @@ class IpTunnelServer
     bool busConnected();
     /** @brief TUNNELLING_FEATURE_INFO to every data tunnel whose feature 08h is Enable (03_08_04 3.4 p.11). */
     void sendTunnelFeatureInfo(uint8_t featureId, const uint8_t* value, uint8_t valueLen);
+    /** @brief The same to one connection, if its feature 08h is Enable. */
+    void sendTunnelFeatureInfo(KnxIpTunnelConnection* t, uint8_t featureId, const uint8_t* value, uint8_t valueLen);
+    /** @brief ia may become the IA of connection t: not 0, not the host IA, not in PID 53, not held by another connection. */
+    bool tunnelAddressAvailable(const KnxIpTunnelConnection* t, uint16_t ia);
     /** @brief Sends the INFO of feature 03h when the bus state changed since the last call (03_08_04 3.6.4 p.13). */
     void pollBusConnection();
     CemiServerObject* _cemiServerObject = nullptr;

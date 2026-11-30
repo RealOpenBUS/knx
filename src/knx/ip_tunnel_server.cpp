@@ -97,6 +97,17 @@ void IpTunnelServer::countTunnelLoss(const KnxIpTunnelConnection& t)
         countLostToIp(1);
 }
 
+// A connection holds ia while it uses it, and with Tunnelling v2 also while it keeps the slot of ia after a SET of
+// feature 06h moved it: the slot is not handed out twice, so the DIB, PID 79 and the connection count agree.
+static inline bool holdsTunnelAddress(const KnxIpTunnelConnection& t, uint16_t ia)
+{
+#if KNX_SERVICE_FAMILY_TUNNELING >= 2
+    if (t.ChannelId != 0 && t.SlotIa == ia)
+        return true;
+#endif
+    return t.IndividualAddress == ia;
+}
+
 #ifdef KNX_TUNNEL_RESEND
 // A feature RESPONSE/INFO is no KNX telegram: its loss counts in txDrop only, not in PID 72.
 static inline bool carriesTelegram(uint8_t svcLo)
@@ -1771,7 +1782,7 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
 
             // check if this PA is in use (should not happen, only when there is one pa wrongly assigned to more then one tunnel)
             for (int x = 0; tun && x < KNX_TUNNELING; x++)
-                if (tunnels[x].IndividualAddress == tunPa)
+                if (holdsTunnelAddress(tunnels[x], tunPa))
                 {
 #ifdef KNX_LOG_TUNNELING
                     println("cannot use tunnel because PA is already in use");
@@ -1803,7 +1814,7 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
                 if (resTunActive && tunCtrlBytes && (*(tunCtrlBytes + a) & 0x80)) continue; // don't steal a reserved slot's IA
                 bool inUse = false;
                 for (int x = 0; x < KNX_TUNNELING; x++)
-                    if (tunnels[x].ChannelId != 0 && tunnels[x].IndividualAddress == cand)
+                    if (tunnels[x].ChannelId != 0 && holdsTunnelAddress(tunnels[x], cand))
                     {
                         inUse = true;
                         break;
@@ -1907,6 +1918,7 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
 #endif
 #if KNX_SERVICE_FAMILY_TUNNELING >= 2
     tun->FeatureInfoEnable = false; // 03_08_04 3.6.9 p.17: Disable when the connection opens
+    tun->SlotIa = tun->IndividualAddress; // the slot this connection holds, whatever feature 06h sets later
 #endif
     tun->ChannelId = chanId;
 
