@@ -8,6 +8,7 @@
 #include "bits.h"
 #include "knx_ip_tunneling_feature.h"
 #include "knx_ip_tunneling_feature_response.h"
+#include "knx_ip_tunneling_feature_info.h"
 #include "cemi_server_object.h"
 #include "property.h"
 
@@ -55,6 +56,7 @@ enum : uint8_t
 {
     FeatureSupportedEmiType = 0x01,
     FeatureDeviceDescriptorType0 = 0x02,
+    FeatureBusConnectionStatus = 0x03,
     FeatureManufacturerCode = 0x04,
     FeatureActiveEmiType = 0x05,
     FeatureMaxApduLength = 0x07,
@@ -85,6 +87,10 @@ uint8_t IpTunnelServer::tunnelFeatureRead(const KnxIpTunnelConnection* t, uint8_
         case FeatureDeviceDescriptorType0:
             v = _deviceObject.maskVersion();
             break;
+        case FeatureBusConnectionStatus:
+            value[0] = busConnected() ? 1 : 0; // DPT_State, 1 = active (09_03 3.5.3.4 p.33)
+            valueLen = 1;
+            return Success;
         case FeatureManufacturerCode:
             v = _deviceObject.manufacturerId();
             break;
@@ -130,6 +136,43 @@ uint8_t IpTunnelServer::tunnelFeatureWrite(KnxIpTunnelConnection* t, uint8_t fea
     if (rc != Success)
         return rc;
     return inLen != valueLen ? DataTypeConflict : AccessReadOnly;
+}
+
+bool IpTunnelServer::busConnected()
+{
+    return _knxBusState == nullptr || _knxBusState->knxBusOperational();
+}
+
+void IpTunnelServer::sendTunnelFeatureInfo(uint8_t featureId, const uint8_t* value, uint8_t valueLen)
+{
+    for (int i = 0; i < KNX_TUNNELING; i++)
+    {
+        KnxIpTunnelConnection& t = tunnels[i];
+        if (t.ChannelId == 0 || !t.FeatureInfoEnable)
+            continue;
+
+        // to the data endpoint, confirmed and repeated like a TUNNELLING_REQUEST (3.4 p.12, 3.1 p.11)
+        KnxIpTunnelingFeatureInfo info(valueLen);
+        info.featureId(featureId);
+        memcpy(info.value(), value, valueLen);
+        sendTunnelDatagram(&t, info.data(), info.totalLength());
+    }
+}
+
+void IpTunnelServer::pollBusConnection()
+{
+    const bool connected = busConnected();
+    if (_busStateKnown && connected == _busConnected)
+        return;
+
+    const bool changed = _busStateKnown;
+    _busStateKnown = true;
+    _busConnected = connected;
+    if (changed)
+    {
+        const uint8_t value = connected ? 1 : 0;
+        sendTunnelFeatureInfo(FeatureBusConnectionStatus, &value, 1);
+    }
 }
 
 void IpTunnelServer::sendTunnelDatagram(KnxIpTunnelConnection* t, uint8_t* datagram, uint16_t length)

@@ -388,6 +388,9 @@ void IpTunnelServer::loop()
 #ifdef KNX_TUNNEL_SPILL
     expireSpill(); // one null test while nothing waits, one age test while nothing has expired
 #endif
+#if KNX_SERVICE_FAMILY_TUNNELING >= 2
+    pollBusConnection(); // INFO of Interface Feature 03h on a change of the bus state
+#endif
 
 #ifdef KNX_CEMI_TRANSPORT_LAYER
     // 03_08_03 2.6.1.2 p.18 / 2.6.1.6 p.19: the cEMI Transport Layer mode lasts exactly as long as a device

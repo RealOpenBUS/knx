@@ -334,7 +334,15 @@ class IpTunnelServer
     void sendTunnelDatagram(KnxIpTunnelConnection* t, uint8_t* datagram, uint16_t length);
     /** @brief PID_MAX_INTERFACE_APDU_LENGTH (68) of the cEMI server object, MAX_APDU_OCTET_COUNT without one. */
     uint16_t maxInterfaceApduLength() const;
+    /** @brief Interface Feature 03h: the TP bus is usable, the state CONNECTIONSTATE_RESPONSE reports too; true without a source. */
+    bool busConnected();
+    /** @brief TUNNELLING_FEATURE_INFO to every data tunnel whose feature 08h is Enable (03_08_04 3.4 p.11). */
+    void sendTunnelFeatureInfo(uint8_t featureId, const uint8_t* value, uint8_t valueLen);
+    /** @brief Sends the INFO of feature 03h when the bus state changed since the last call (03_08_04 3.6.4 p.13). */
+    void pollBusConnection();
     CemiServerObject* _cemiServerObject = nullptr;
+    bool _busConnected = true;   // last state seen by pollBusConnection()
+    bool _busStateKnown = false; // false until the first poll: the start-up state is no change
   public:
     /** @brief The cEMI server object, source of Interface Feature 07h (03_08_04 3.6.8 p.16). */
     void cemiServerObject(CemiServerObject* obj) { _cemiServerObject = obj; }
