@@ -27,7 +27,9 @@ class KnxIpSearchResponseExtended : public KnxIpFrame
     void setIpCurrentConfig(IpParameterObject& parameters);
     void setKnxAddresses(IpParameterObject& parameters, DeviceObject& deviceObject);
     //setManuData
-    void setTunnelingInfo(IpParameterObject& parameters, DeviceObject& deviceObject, KnxIpTunnelConnection tunnels[], uint16_t busApduLength = MAX_APDU_OCTET_COUNT);
+    #ifdef KNX_TUNNELING
+    void setTunnelingInfo(IpParameterObject& parameters, DeviceObject& deviceObject, const KnxIpTunnelConnection tunnels[], uint16_t busApduLength = MAX_APDU_OCTET_COUNT);
+#endif
     void setExtendedDeviceInfo(uint16_t localApduLength = MAX_APDU_OCTET_COUNT);
     uint8_t *DIBs();
   private:

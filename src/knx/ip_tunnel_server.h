@@ -64,6 +64,8 @@ class IHwBusMonitorDll
 class IpTunnelServer
 {
   public:
+    /** @brief Read-only view of the tunnel slots, for the Tunnelling Information DIB of the extended search response. */
+    const KnxIpTunnelConnection* tunnelSlots() const { return tunnels; }
     /**
      * The constructor.
      * @param bau methods are called here depending of the content of the APDU

@@ -590,6 +590,10 @@ bool IpDataLinkLayer::loopReceive()
         case SearchRequestExt:
         {
             #if KNX_SERVICE_FAMILY_CORE >= 2
+            // the discovery endpoint HPAI follows the header, as for SEARCH_REQUEST above
+            if (len < KNXIP_HEADER_LEN + LEN_IPHPAI)
+                break;
+
             loopHandleSearchRequestExtended(buffer, len);
             #endif
             break;
@@ -638,13 +642,11 @@ void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t 
 
     if(searchRequest.srpByProgMode)
     {
-        println("srpByProgMode");
-        if(!knx.progMode()) return;
+        if(!_deviceObject.progMode()) return;
     }
 
     if(searchRequest.srpByMacAddr)
     {
-        println("srpByMacAddr");
         // PID_MAC_ADDRESS is a CallbackProperty and keeps no data block, so propertyData() has nothing to
         // hand out - the old unchecked cast compared the requested MAC against six octets of code. Read it
         // through the property and answer nothing when it cannot be read.
@@ -663,7 +665,6 @@ void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t 
 
     if(searchRequest.srpByService)
     {
-        println("srpByService");
         uint8_t length = searchRequest.srpServiceFamilies[0];
         uint8_t *currentPos = searchRequest.srpServiceFamilies + 2;
         for(int i = 0; i < (length-2)/2; i++)
@@ -694,12 +695,14 @@ void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t 
         if(searchRequest.requestedDIB(MANUFACTURER_DATA))
             dibLength += 0; //4 + n
 
+#ifdef KNX_TUNNELING
         if(searchRequest.requestedDIB(TUNNELING_INFO))
         {
             uint16_t length = 0;
             _ipParameters.readPropertyLength(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES, length);
             dibLength += 4 + length*4;
         }
+#endif
     }
 
     KnxIpSearchResponseExtended searchResponse(_ipParameters, _deviceObject, dibLength);
@@ -738,8 +741,10 @@ void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t 
             //println("requested MANUFACTURER_DATA but not implemented");
         }
 
+#ifdef KNX_TUNNELING
         if(searchRequest.requestedDIB(TUNNELING_INFO))
-            searchResponse.setTunnelingInfo(_ipParameters, _deviceObject, tunnels, busApduLength);
+            searchResponse.setTunnelingInfo(_ipParameters, _deviceObject, _ipTunnelServer.tunnelSlots(), busApduLength);
+#endif
     }
 
     if(searchResponse.totalLength() > 500)

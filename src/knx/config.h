@@ -321,9 +321,6 @@
 #if defined(OPENKNX_HW_BUSMON) && !defined(KNX_TUNNELING)
     #error "OPENKNX_HW_BUSMON needs KNX_TUNNELING: the busmonitor is served over a KNXnet/IP tunnelling connection, and both the forward path and the connect handler are compiled only with it"
 #endif
-#if (KNX_SERVICE_FAMILY_CORE >= 2)
-    #error "KNX_SERVICE_FAMILY_CORE >= 2 (Core v2 / extended search) does not build: knx_ip_search_response_extended.cpp has never been compiled on any mask -- see finding 4.5 before raising it"
-#endif
 #if defined(KNX_TUNNELING) && (KNX_TUNNELING < 1)
     #error "KNX_TUNNELING must be >= 1 -- omit the flag to build without tunnelling; 0 compiles a tunnel server that advertises the service and refuses every connection, and declares a zero-length address buffer"
 #endif

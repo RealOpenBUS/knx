@@ -20,7 +20,7 @@ class KnxIpSearchRequestExtended : public KnxIpFrame
     uint8_t *srpServiceFamilies = nullptr;
   private:
     IpHostProtocolAddressInformation _hpai;
-    bool requestedDIBs[REQUESTED_DIBS_MAX]; //for now only 1 to 8
+    bool requestedDIBs[REQUESTED_DIBS_MAX] = {}; //for now only 1 to 8
 };
 #endif
 #endif

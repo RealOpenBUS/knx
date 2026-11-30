@@ -122,7 +122,8 @@ void KnxIpSearchResponseExtended::setKnxAddresses(IpParameterObject& parameters,
     currentPos += _knxAddresses.length();
 }
 
-void KnxIpSearchResponseExtended::setTunnelingInfo(IpParameterObject& parameters, DeviceObject& deviceObject, KnxIpTunnelConnection tunnels[], uint16_t busApduLength)
+#ifdef KNX_TUNNELING
+void KnxIpSearchResponseExtended::setTunnelingInfo(IpParameterObject& parameters, DeviceObject& deviceObject, const KnxIpTunnelConnection tunnels[], uint16_t busApduLength)
 {
     //println("setTunnelingInfo");
     KnxIpTunnelingInfoDIB _tunnelInfo(_data + currentPos);
@@ -182,6 +183,7 @@ void KnxIpSearchResponseExtended::setTunnelingInfo(IpParameterObject& parameters
 
     currentPos += _tunnelInfo.length();
 }
+#endif
 
 void KnxIpSearchResponseExtended::setExtendedDeviceInfo(uint16_t localApduLength)
 {
