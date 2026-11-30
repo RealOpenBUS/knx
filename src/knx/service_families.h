@@ -19,6 +19,14 @@
 #define KNX_SERVICE_FAMILY_TUNNELING 1
 #endif
 
+// 06 Profiles 5.8.3.3.1 p.66 (Tunnelling v2 column): Tunnelling v2 requires Core v02 and Device Management v02
+#if KNX_SERVICE_FAMILY_TUNNELING >= 2 && KNX_SERVICE_FAMILY_CORE < 2
+    #error "KNX_SERVICE_FAMILY_TUNNELING >= 2 needs KNX_SERVICE_FAMILY_CORE >= 2 (06 Profiles 5.8.3.3.1)"
+#endif
+#if KNX_SERVICE_FAMILY_TUNNELING >= 2 && KNX_SERVICE_FAMILY_DEVICE_MANAGEMENT < 2
+    #error "KNX_SERVICE_FAMILY_TUNNELING >= 2 needs KNX_SERVICE_FAMILY_DEVICE_MANAGEMENT >= 2 (KNX_CEMI_TRANSPORT_LAYER, 06 Profiles 5.8.3.3.1)"
+#endif
+
 #ifndef KNX_SERVICE_FAMILY_ROUTING
 // 2 = IP system broadcast routing (08_TSSK 2.4.30); RP2040 only until the ESP32 routing socket is verified on hardware.
 #if defined(ARDUINO_ARCH_RP2040) && (defined(KNX_IP_LAN) || defined(KNX_IP_WIFI))
