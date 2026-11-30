@@ -23,7 +23,13 @@ class IpDataLinkLayer : public DataLinkLayer
 
     /** @brief Source of the extended DIBs' APDU lengths (PID 68/69). Unset = encoder default. */
 #ifdef USE_CEMI_SERVER
-    void cemiServerObject(CemiServerObject& obj) { _cemiServerObject = &obj; }
+    void cemiServerObject(CemiServerObject& obj)
+    {
+        _cemiServerObject = &obj;
+#if defined(KNX_TUNNELING) && KNX_SERVICE_FAMILY_TUNNELING >= 2
+        _ipTunnelServer.cemiServerObject(&obj);
+#endif
+    }
 #endif
     IpDataLinkLayer(DeviceObject& devObj, IpParameterObject& ipParam,
                     NetworkLayerEntity& netLayerEntity,

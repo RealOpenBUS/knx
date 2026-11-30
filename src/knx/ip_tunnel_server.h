@@ -24,6 +24,7 @@
 #include "service_families.h" // KNX_SERVICE_FAMILY_TUNNELING decides members below: never by include order
 
 class CemiServer;
+class CemiServerObject;
 
 /**
  * @brief Source of the KNX-side bus state for the CONNECTIONSTATE_RESPONSE (E_KNX_CONNECTION, 03_08_02).
@@ -331,6 +332,13 @@ class IpTunnelServer
     uint8_t tunnelFeatureWrite(KnxIpTunnelConnection* t, uint8_t featureId, const uint8_t* in, uint16_t inLen, uint8_t* value, uint8_t& valueLen);
     /** @brief Sends a server-to-client datagram with a connection header on t: queued like a TUNNELLING_REQUEST, never dropped. */
     void sendTunnelDatagram(KnxIpTunnelConnection* t, uint8_t* datagram, uint16_t length);
+    /** @brief PID_MAX_INTERFACE_APDU_LENGTH (68) of the cEMI server object, MAX_APDU_OCTET_COUNT without one. */
+    uint16_t maxInterfaceApduLength() const;
+    CemiServerObject* _cemiServerObject = nullptr;
+  public:
+    /** @brief The cEMI server object, source of Interface Feature 07h (03_08_04 3.6.8 p.16). */
+    void cemiServerObject(CemiServerObject* obj) { _cemiServerObject = obj; }
+  private:
 #endif
 
 

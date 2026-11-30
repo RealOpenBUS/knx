@@ -8,6 +8,8 @@
 #include "bits.h"
 #include "knx_ip_tunneling_feature.h"
 #include "knx_ip_tunneling_feature_response.h"
+#include "cemi_server_object.h"
+#include "property.h"
 
 // Longest Interface Feature value: two octets (03_08_04 3.6 p.12-17).
 static const uint8_t TUNNEL_FEATURE_VALUE_MAX = 2;
@@ -48,24 +50,68 @@ void IpTunnelServer::HandleTunnelingFeature(uint8_t* buffer, uint16_t length, ui
     sendTunnelDatagram(tun, res.data(), res.totalLength());
 }
 
+// Interface Features of 03_08_04 3.6 p.12-17; values as 09_03 3.5.3.3/3.5.3.4 p.31-35 (02-core-v2.md 2.2)
+enum : uint8_t
+{
+    FeatureSupportedEmiType = 0x01,
+    FeatureDeviceDescriptorType0 = 0x02,
+    FeatureManufacturerCode = 0x04,
+    FeatureActiveEmiType = 0x05,
+    FeatureMaxApduLength = 0x07,
+};
+
+uint16_t IpTunnelServer::maxInterfaceApduLength() const
+{
+    uint16_t length = MAX_APDU_OCTET_COUNT;
+    if (_cemiServerObject != nullptr)
+    {
+        Property* prop = _cemiServerObject->property(PID_MAX_INTERFACE_APDU_LENGTH);
+        if (prop != nullptr)
+            prop->read(length);
+    }
+    return length;
+}
+
 uint8_t IpTunnelServer::tunnelFeatureRead(const KnxIpTunnelConnection* t, uint8_t featureId, uint8_t* value, uint8_t& valueLen)
 {
     (void)t;
-    (void)featureId;
-    (void)value;
-    valueLen = 0;
-    return AddressVoid; // no Interface Feature yet
+    uint16_t v;
+    valueLen = 2;
+    switch (featureId)
+    {
+        case FeatureSupportedEmiType:
+            v = 0x0004; // cEMI only (3.6.2 p.12), bit 2 of the B16 (09_03 3.5.3.3.2 p.32)
+            break;
+        case FeatureDeviceDescriptorType0:
+            v = _deviceObject.maskVersion();
+            break;
+        case FeatureManufacturerCode:
+            v = _deviceObject.manufacturerId();
+            break;
+        case FeatureActiveEmiType:
+            value[0] = 0x03; // cEMI, coded as in 09_03 Figure 18 p.23
+            valueLen = 1;
+            return Success;
+        case FeatureMaxApduLength:
+            v = maxInterfaceApduLength(); // the value of the Tunnelling Information DIB (Core 7.5.4.8 p.29)
+            break;
+        default:
+            valueLen = 0;
+            return AddressVoid;
+    }
+    pushWord(v, value);
+    return Success;
 }
 
 uint8_t IpTunnelServer::tunnelFeatureWrite(KnxIpTunnelConnection* t, uint8_t featureId, const uint8_t* in, uint16_t inLen, uint8_t* value, uint8_t& valueLen)
 {
-    (void)t;
-    (void)featureId;
     (void)in;
-    (void)inLen;
-    (void)value;
-    valueLen = 0;
-    return AddressVoid; // no Interface Feature yet
+    // every feature here is read-only (3.6.2-3.6.8, Tables 1/2/4/5/7): the response carries its current value, which
+    // 08_TSSK 2.7.2 (30402) p.266 reads from the FBh response; a wrong length answers FEh (3.3 p.11, plan WP5)
+    const uint8_t rc = tunnelFeatureRead(t, featureId, value, valueLen);
+    if (rc != Success)
+        return rc;
+    return inLen != valueLen ? DataTypeConflict : AccessReadOnly;
 }
 
 void IpTunnelServer::sendTunnelDatagram(KnxIpTunnelConnection* t, uint8_t* datagram, uint16_t length)
