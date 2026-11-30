@@ -29,6 +29,10 @@ class KnxIpCRI
     uint8_t layer() const;
     uint8_t length() const;
     void length(uint8_t value);
+    /** @brief Extended CRI (03_08_04 5.4.3.2 Figure 5 p.26): structure length 6, the requested IA follows the layer. */
+    bool isExtended() const { return length() == 6; }
+    /** @brief The requested IA of an Extended CRI; read only after the length was checked against the datagram. */
+    uint16_t individualAddress() const;
 
   protected:
     uint8_t* _data = 0;

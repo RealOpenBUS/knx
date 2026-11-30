@@ -31,6 +31,7 @@ class KnxIpTunnelConnection
 #if KNX_SERVICE_FAMILY_TUNNELING >= 2
     bool FeatureInfoEnable = false; // Interface Feature 08h of this connection, Disable at open and close (03_08_04 3.6.9 p.17)
     uint16_t SlotIa = 0;            // slot-table IA handed out at connect; IndividualAddress differs after a SET of feature 06h
+    bool ExtendedCri = false;       // opened with an Extended CRI: the client asked for SlotIa (03_08_04 5.4.3.2 p.26)
 #endif
 #ifdef KNX_TUNNEL_SPILL
     uint8_t Gen = 0;       // bumped on every connect, kept by Reset(): binds a spilled frame to its session

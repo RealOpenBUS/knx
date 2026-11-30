@@ -36,6 +36,7 @@ void KnxIpTunnelConnection::Reset()
 #if KNX_SERVICE_FAMILY_TUNNELING >= 2
     FeatureInfoEnable = false;
     SlotIa = 0;
+    ExtendedCri = false;
 #endif
 #ifdef KNX_TUNNEL_RESEND
     _txHead = 0;

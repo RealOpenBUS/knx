@@ -346,6 +346,8 @@ class IpTunnelServer
     void sendTunnelFeatureInfo(uint8_t featureId, const uint8_t* value, uint8_t valueLen);
     /** @brief The same to one connection, if its feature 08h is Enable. */
     void sendTunnelFeatureInfo(KnxIpTunnelConnection* t, uint8_t featureId, const uint8_t* value, uint8_t valueLen);
+    /** @brief Refusal of an Extended CRI for ia (03_08_04 5.4.3.3.2 steps 6 and 8, p.28-29): 2Dh, 2Eh, or 0 to grant it. */
+    uint8_t extendedCriRefusal(uint16_t ia, const uint16_t slotPa[KNX_TUNNELING], const uint8_t* resCtrl, const uint8_t* resIp, uint32_t clientIp);
     /** @brief ia may become the IA of connection t: not 0, not the host IA, not in PID 53, not held by another connection. */
     bool tunnelAddressAvailable(const KnxIpTunnelConnection* t, uint16_t ia);
     /** @brief Sends the INFO of feature 03h when the bus state changed since the last call (03_08_04 3.6.4 p.13). */

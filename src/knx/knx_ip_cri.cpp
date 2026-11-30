@@ -26,6 +26,11 @@ void KnxIpCRI::type(ConnectionType value)
     _data[1] = value;
 }
 
+uint16_t KnxIpCRI::individualAddress() const
+{
+    return (uint16_t)((_data[4] << 8) | _data[5]);
+}
+
 uint8_t KnxIpCRI::layer() const
 {
     return _data[2];

@@ -183,6 +183,38 @@ void IpTunnelServer::copyCounters(TunnelEvent& e, const KnxIpTunnelConnection& c
     e.hbMillis = c.lastHeartbeat;
 }
 
+#if KNX_SERVICE_FAMILY_TUNNELING >= 2
+uint8_t IpTunnelServer::extendedCriRefusal(uint16_t ia, const uint16_t slotPa[KNX_TUNNELING], const uint8_t* resCtrl, const uint8_t* resIp,
+                                           uint32_t clientIp)
+{
+    // step 6 p.28: the IA must be defined as tunnelling address, i.e. listed in PID 79; else E_NO_TUNNELLING_ADDRESS
+    uint16_t list[KNX_TUNNELING];
+    const uint8_t n = _ipParameters.tunnellingAddresses(list, nullptr);
+    bool listed = false;
+    for (uint8_t k = 0; k < n && !listed; k++)
+        listed = list[k] == ia;
+    if (!listed)
+        return E_NO_TUNNELLING_ADDRESS;
+
+    // the IA of a reserved slot stays with the client the reservation names
+    for (uint8_t a = 0; resCtrl != nullptr && a < KNX_TUNNELING; a++)
+        if ((resCtrl[a] & 0x80) && slotPa[a] == ia)
+        {
+            uint32_t reservedIp = 0;
+            popInt(reservedIp, resIp + 4 * a);
+            if (clientIp == 0 || clientIp != reservedIp)
+                return E_CONNECTION_IN_USE;
+        }
+
+    // step 8 p.29: in use by another or by the same connection -> E_CONNECTION_IN_USE
+    for (int t = 0; t < KNX_TUNNELING; t++)
+        if (tunnels[t].ChannelId != 0 && holdsTunnelAddress(tunnels[t], ia))
+            return E_CONNECTION_IN_USE;
+
+    return 0;
+}
+#endif
+
 uint8_t IpTunnelServer::tunnellingSlots(uint16_t ia[KNX_TUNNELING], uint16_t status[KNX_TUNNELING], uint8_t* id, uint8_t* holder) const
 {
     // the same addresses PID 79 lists and the connect path hands out
@@ -231,6 +263,11 @@ uint8_t IpTunnelServer::tunnellingSlots(uint16_t ia[KNX_TUNNELING], uint16_t sta
         else
             word |= 0x0001 | (inUse ? 0 : 0x0004);
 
+#ifdef OPENKNX_HW_BUSMON
+        // no tunnel can open while the chip monitors the bus (5.4.3.3.3 p.30): no slot is usable (Figure 22 p.29)
+        if (_hwBusMon != nullptr && _hwBusMon->hwBusMonActive())
+            word &= (uint16_t)~0x0004;
+#endif
         ia[k] = address;
         status[k] = word;
         if (holder != nullptr)
@@ -1546,7 +1583,10 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
     // Guard the CRI layer octet (CRI[2]) before reading it: the generic dispatch length check only ensures the
     // CRI type octet is present. A TUNNEL_CONNECTION CRI is 4 octets (03_08_04 §5.4.3.1); reject a truncated one
     // instead of reading a stale leftover byte (in-bounds of the rx buffer, but undefined) as the layer.
-    if (connRequest.cri().type() == TUNNEL_CONNECTION && length < LEN_KNXIP_HEADER + 2 * LEN_IPHPAI + 4)
+    // 03_08_04 5.4.3.1/5.4.3.2 p.26: a tunnel CRI is 4 octets (Basic) or 6 (Extended) and its structure length covers the
+    // rest of the datagram; any other length is invalid and ignored (08_TSSK 2.7.17, Test ID 30417, p.289-290)
+    const uint16_t criLen = length - (LEN_KNXIP_HEADER + 2 * LEN_IPHPAI);
+    if (connRequest.cri().type() == TUNNEL_CONNECTION && (criLen != connRequest.cri().length() || (criLen != 4 && criLen != 6)))
     {
         // Discarded rather than answered: the frame is structurally invalid, and E_CONNECTION_TYPE would
         // state that the requested type is unsupported -- it is TUNNEL_CONNECTION, which this server does
@@ -1647,6 +1687,8 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
     bool dmTransportBusy = false;
     uint8_t tunResSlot = 0xff;      // slot the reservation table holds for this client (0xff = none)
     bool tunReservedAssign = false; // true = tunIdx is a RESERVED slot (fixed slot->IA); false = free pool
+    uint16_t extIa = 0;             // IA an Extended CRI asked for, 0 for a Basic CRI
+    uint8_t extRefusal = 0;         // its refusal code (2Dh/2Eh), 0 if granted
     if (connRequest.cri().type() == DEVICE_MGMT_CONNECTION)
     {
 #ifdef KNX_CEMI_TRANSPORT_LAYER
@@ -1691,6 +1733,32 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
         if (tunIdx == 0xff) 
             ; // Todo? tunIdx = 0xff => tun = null => E_NO_MORE_CONNECTIONS
     }
+#if KNX_SERVICE_FAMILY_TUNNELING >= 2
+    else if (connRequest.cri().type() == TUNNEL_CONNECTION && connRequest.cri().isExtended())
+    {
+        // Extended CRI: the client names its IA (03_08_04 5.4.3.3.2 p.28-29); steps 6 and 8 decide, then a free
+        // connection object that no reservation holds
+        extIa = connRequest.cri().individualAddress();
+        extRefusal = extendedCriRefusal(extIa, slotPa, resTunActive ? tunCtrlBytes : nullptr, tunCtrlIp, resMatchIp);
+
+        // the client's own reservation for this IA keeps its connection object (extendedCriRefusal passed only then)
+        for (int a = 0; extRefusal == 0 && resTunActive && a < KNX_TUNNELING; a++)
+            if ((*(tunCtrlBytes + a) & 0x80) && slotPa[a] == extIa)
+            {
+                tunResSlot = (uint8_t)a;
+                if (tunnels[a].ChannelId == 0)
+                    tunIdx = (uint8_t)a;
+                break;
+            }
+
+        for (int i = 0; extRefusal == 0 && tunIdx == 0xFF && i < KNX_TUNNELING; i++)
+            if (tunnels[i].ChannelId == 0 && !(resTunActive && (*(tunCtrlBytes + i) & 0x80)))
+            {
+                tunIdx = i;
+                break;
+            }
+    }
+#endif
     else if (connRequest.cri().type() == TUNNEL_CONNECTION) //
     {
         // check if there is a reserved tunnel for the source
@@ -1810,6 +1878,11 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
             tun->IsConfig = true;
             tun->IndividualAddress = 0; // not relevant
         }
+        else if (extIa != 0)
+        {
+            tun->IsConfig = false;
+            tun->IndividualAddress = extIa; // checked by extendedCriRefusal()
+        }
         else if (tunReservedAssign)
         {
             // Reserved tunnel: fixed slot->IA mapping; an empty slot gives 0x24, the own IA or a duplicate 0x25.
@@ -1920,10 +1993,10 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
         // The other three reject paths are recorded; this one was not, so a connect turned away because
         // every slot is taken -- or because a reserved slot is busy and configured to decline -- left no
         // trace at all. detail carries the KNX error code (0x24 / 0x25) that went back to the client.
+        const uint8_t refusal = extRefusal != 0 ? extRefusal : paNotUnique ? E_NO_MORE_UNIQUE_CONNECTIONS : E_NO_MORE_CONNECTIONS;
         recordRejectedConnect(rIp, connRequest.cri().type() == DEVICE_MGMT_CONNECTION ? TUN_CONFIG : TUN_DATA,
-                              dmTransportBusy ? END_REJ_TRANSPORT : END_REJ_BUSY,
-                              paNotUnique ? E_NO_MORE_UNIQUE_CONNECTIONS : E_NO_MORE_CONNECTIONS);
-        KnxIpConnectResponse connRes(0x00, paNotUnique ? E_NO_MORE_UNIQUE_CONNECTIONS : E_NO_MORE_CONNECTIONS);
+                              dmTransportBusy ? END_REJ_TRANSPORT : END_REJ_BUSY, refusal);
+        KnxIpConnectResponse connRes(0x00, refusal);
         sendCounted(rIp, rPort, connRes.data(), connRes.totalLength());
         return;
     }
@@ -1976,6 +2049,7 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
 #if KNX_SERVICE_FAMILY_TUNNELING >= 2
     tun->FeatureInfoEnable = false; // 03_08_04 3.6.9 p.17: Disable when the connection opens
     tun->SlotIa = tun->IndividualAddress; // the slot this connection holds, whatever feature 06h sets later
+    tun->ExtendedCri = extIa != 0;
 #endif
     tun->ChannelId = chanId;
 
