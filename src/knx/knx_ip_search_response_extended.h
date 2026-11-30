@@ -28,7 +28,8 @@ class KnxIpSearchResponseExtended : public KnxIpFrame
     void setKnxAddresses(IpParameterObject& parameters, DeviceObject& deviceObject);
     //setManuData
     #ifdef KNX_TUNNELING
-    void setTunnelingInfo(IpParameterObject& parameters, DeviceObject& deviceObject, const KnxIpTunnelConnection tunnels[], uint16_t busApduLength = MAX_APDU_OCTET_COUNT);
+    /** @brief Tunnelling Information DIB (03_08_02 7.5.4.8 p.28-30) from IpTunnelServer::tunnellingSlots(). */
+    void setTunnelingInfo(const uint16_t ia[], const uint16_t status[], uint8_t n, uint16_t busApduLength = MAX_APDU_OCTET_COUNT);
 #endif
     void setExtendedDeviceInfo(uint16_t localApduLength = MAX_APDU_OCTET_COUNT);
     uint8_t *DIBs();

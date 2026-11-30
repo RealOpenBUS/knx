@@ -183,6 +183,63 @@ void IpTunnelServer::copyCounters(TunnelEvent& e, const KnxIpTunnelConnection& c
     e.hbMillis = c.lastHeartbeat;
 }
 
+uint8_t IpTunnelServer::tunnellingSlots(uint16_t ia[KNX_TUNNELING], uint16_t status[KNX_TUNNELING], uint8_t* id, uint8_t* holder) const
+{
+    // the same addresses PID 79 lists and the connect path hands out
+    const uint8_t n = _ipParameters.tunnellingAddresses(ia, id);
+    bool claimed[KNX_TUNNELING] = {};
+
+    for (uint8_t k = 0; k < n; k++)
+    {
+        // Figure 22 p.29: bit 0 Free, bit 1 Authorised (1 outside a secure session, p.30), bit 2 Usable, 15..3 = 1.
+        // An open tunnel holds the first slot with its address (Free = 0, Usable = 1); another slot with that
+        // address stays free but is not usable, the one binding criterion for Usable = 0. A held slot reports the
+        // IA currently assigned to it (p.29), which feature 06h may have moved off the table.
+        const uint16_t slot = ia[k];
+        uint8_t heldBy = 0xFF;
+        bool held = false;
+        bool inUse = false;
+        uint16_t address = slot;
+
+        for (uint8_t t = 0; t < KNX_TUNNELING; t++)
+        {
+#if KNX_SERVICE_FAMILY_TUNNELING >= 2
+            const uint16_t slotIa = tunnels[t].SlotIa;
+#else
+            const uint16_t slotIa = tunnels[t].IndividualAddress;
+#endif
+            if (tunnels[t].ChannelId == 0)
+                continue;
+
+            // Usable follows the live IA, as the connect path checks it; the held slot follows the connect
+            if (tunnels[t].IndividualAddress == slot)
+                inUse = true;
+
+            if (slotIa == slot && !claimed[t] && !held)
+            {
+                claimed[t] = true;
+                held = true;
+                heldBy = t;
+                address = tunnels[t].IndividualAddress;
+            }
+        }
+
+        uint16_t word = 0xFFF8 | 0x0002;
+
+        if (held)
+            word |= 0x0004;
+        else
+            word |= 0x0001 | (inUse ? 0 : 0x0004);
+
+        ia[k] = address;
+        status[k] = word;
+        if (holder != nullptr)
+            holder[k] = heldBy;
+    }
+
+    return n;
+}
+
 uint8_t IpTunnelServer::activeTunnels(TunnelEvent* out, uint8_t maxOut) const
 {
     uint8_t n = 0;

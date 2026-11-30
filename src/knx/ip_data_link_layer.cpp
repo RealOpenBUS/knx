@@ -711,8 +711,10 @@ void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t 
 #ifdef KNX_TUNNELING
     // 02-core-v2 4.3 (C11): a tunnelling device always adds the Tunnelling Information DIB to 020Ch
     // (06 Profiles 5.8.3.3.2 p.67 no. 4), one slot per address PID 79 lists
-    uint16_t tunnelSlots[KNX_TUNNELING];
-    dibLength += 4 + _ipParameters.tunnellingAddresses(tunnelSlots, nullptr) * 4;
+    uint16_t tunnelIa[KNX_TUNNELING];
+    uint16_t tunnelStatus[KNX_TUNNELING];
+    const uint8_t tunnelSlotCount = _ipTunnelServer.tunnellingSlots(tunnelIa, tunnelStatus);
+    dibLength += 4 + tunnelSlotCount * 4;
 #endif
 
     KnxIpSearchResponseExtended searchResponse(_ipParameters, _deviceObject, dibLength);
@@ -754,7 +756,7 @@ void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t 
     }
 
 #ifdef KNX_TUNNELING
-    searchResponse.setTunnelingInfo(_ipParameters, _deviceObject, _ipTunnelServer.tunnelSlots(), busApduLength);
+    searchResponse.setTunnelingInfo(tunnelIa, tunnelStatus, tunnelSlotCount, busApduLength);
 #else
     (void)busApduLength; // only the Tunnelling Information DIB carries it
 #endif

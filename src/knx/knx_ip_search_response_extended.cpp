@@ -123,7 +123,7 @@ void KnxIpSearchResponseExtended::setKnxAddresses(IpParameterObject& parameters,
 }
 
 #ifdef KNX_TUNNELING
-void KnxIpSearchResponseExtended::setTunnelingInfo(IpParameterObject& parameters, DeviceObject& deviceObject, const KnxIpTunnelConnection tunnels[], uint16_t busApduLength)
+void KnxIpSearchResponseExtended::setTunnelingInfo(const uint16_t ia[], const uint16_t status[], uint8_t n, uint16_t busApduLength)
 {
     KnxIpTunnelingInfoDIB _tunnelInfo(_data + currentPos);
     _tunnelInfo.length(4); //minlength
@@ -131,52 +131,9 @@ void KnxIpSearchResponseExtended::setTunnelingInfo(IpParameterObject& parameters
     // 03_08_02 7.5.4.8 p.29: shall equal PID_MAX_INTERFACE_APDU_LENGTH.
     _tunnelInfo.apduLength(busApduLength);
 
-    // the same addresses PID 79 lists and the connect path hands out
-    uint16_t slots[KNX_TUNNELING];
-    const uint8_t n = parameters.tunnellingAddresses(slots, nullptr);
-    bool claimed[KNX_TUNNELING] = {};
-
+    // slots from IpTunnelServer::tunnellingSlots(), the source the diagnostics read as well
     for (uint8_t k = 0; k < n; k++)
-    {
-        // Figure 22 p.29: bit 0 Free, bit 1 Authorised (1 outside a secure session, p.30), bit 2 Usable, 15..3 = 1.
-        // An open tunnel holds the first slot with its address (Free = 0, Usable = 1); another slot with that
-        // address stays free but is not usable, the one binding criterion for Usable = 0. A held slot reports the
-        // IA currently assigned to it (p.29), which feature 06h may have moved off the table.
-        bool held = false;
-        bool inUse = false;
-        uint16_t address = slots[k];
-
-        for (uint8_t t = 0; t < KNX_TUNNELING; t++)
-        {
-#if KNX_SERVICE_FAMILY_TUNNELING >= 2
-            const uint16_t slotIa = tunnels[t].SlotIa;
-#else
-            const uint16_t slotIa = tunnels[t].IndividualAddress;
-#endif
-            if (tunnels[t].ChannelId == 0)
-                continue;
-
-            // Usable follows the live IA, as the connect path checks it; the held slot follows the connect
-            if (tunnels[t].IndividualAddress == slots[k])
-                inUse = true;
-
-            if (slotIa == slots[k] && !claimed[t] && !held)
-            {
-                claimed[t] = true;
-                held = true;
-                address = tunnels[t].IndividualAddress;
-            }
-        }
-
-        uint16_t status = 0xFFF8 | 0x0002;
-
-        if (held)
-            status |= 0x0004;
-        else
-            status |= 0x0001 | (inUse ? 0 : 0x0004);
-
-        _tunnelInfo.tunnelingSlot(address, status);
-    }
+        _tunnelInfo.tunnelingSlot(ia[k], status[k]);
 
     currentPos += _tunnelInfo.length();
 }
