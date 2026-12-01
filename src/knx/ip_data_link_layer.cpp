@@ -361,6 +361,10 @@ void IpDataLinkLayer::loop()
             if (!_enabled)
                 flushTxQueue();
 #endif
+#ifdef KNX_TCP
+            if (!_enabled)
+                tcpStop(); // no endpoint: TCP listener and connections end with it, as in networkChanged()
+#endif
             if (!_enabled)
                 return;
         }
