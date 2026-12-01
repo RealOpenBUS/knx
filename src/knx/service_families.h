@@ -28,8 +28,8 @@
 #endif
 
 #ifndef KNX_SERVICE_FAMILY_ROUTING
-// 2 = IP system broadcast routing (08_TSSK 2.4.30); RP2040 only until the ESP32 routing socket is verified on hardware.
-#if defined(ARDUINO_ARCH_RP2040) && (defined(KNX_IP_LAN) || defined(KNX_IP_WIFI))
+// 2 = IP system broadcast (Profiles 9.3 p.122, 08_TSSK 2.4.30): RP2040 and ESP32 join the system setup group on the routing socket.
+#if defined(KNX_IP_LAN) || defined(KNX_IP_WIFI)
 #define KNX_SERVICE_FAMILY_ROUTING 2
 #else
 #define KNX_SERVICE_FAMILY_ROUTING 1
