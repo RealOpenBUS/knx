@@ -2329,6 +2329,15 @@ void IpTunnelServer::HandleDeviceConfigurationRequest(uint8_t* buffer, uint16_t 
     tun->SequenceCounter_R = sequence;
     tun->lastHeartbeat = millis();
     bumpTo(tun->StatFromClient);
+    // 03_08_03 4.2.5 p.23: a configuration message carries a local device management service. L_Data.req is none, so it
+    // is ignored after the ACK, as 03_08_03 2.6.1.2 p.18 does for an unsupported cEMI service, and never reaches the bus.
+    if (confReq.frame().messageCode() == L_data_req)
+    {
+#ifdef KNX_LOG_TUNNELING
+        println("device management: L_Data.req ignored");
+#endif
+        return;
+    }
     _cemiServer.frameReceived(confReq.frame(), tun->ChannelId);
 }
 
