@@ -37,6 +37,12 @@ enum KnxIpServiceType
     RoutingLostMessage = 0x531,
     RoutingBusy = 0x532,              // 03_02_06 4.1.4, flow control 03_08_05 2.3.5
     RoutingSystemBroadcast = 0x533,   // 03_02_06 4.1.3
+    SecureWrapper = 0x950,            // 03_08_09 2.2.1.3 p.10
+    SessionRequest = 0x951,           // 03_08_09 2.2.3.6 p.29
+    SessionResponse = 0x952,          // 03_08_09 2.2.3.7 p.30
+    SessionAuthenticate = 0x953,      // 03_08_09 2.2.3.8 p.32
+    SessionStatus = 0x954,            // 03_08_09 2.2.3.9 p.35
+    TimerNotify = 0x955,              // 03_08_09 2.2.2.4 p.22
 };
 
 /** @brief Services a router takes from the system setup group when it routes on another group (03_02_06 4.3.5.2, 03_08_02). */
