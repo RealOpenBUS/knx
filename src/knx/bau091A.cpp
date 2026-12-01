@@ -176,6 +176,9 @@ void Bau091A::loop()
     _dlLayerPrimary.enableSystemBroadcast(_routerObj.isIpSbcRoutingEnabled());
 
     _dlLayerPrimary.loop();
+#ifdef KNX_TCP
+    _dlLayerPrimary.loopTcp(); // KNXnet/IP over TCP (03_08_02 8.4.3)
+#endif
     _dlLayerSecondary.loop();
     _dlLayerPrimary.loopRoutingBusy(_dlLayerSecondary.transmitQueueSize());
     BauSystemBCoupler::loop();

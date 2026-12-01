@@ -84,6 +84,42 @@ bool IpTunnelServer::sendMessageCounted(uint32_t addr, uint16_t port, uint8_t* b
     return sent;
 }
 
+#ifdef KNX_TCP
+bool IpTunnelServer::reply(uint32_t addr, uint16_t port, uint8_t* buffer, uint16_t len)
+{
+    // 03_08_02 8.4.1 p.43: responses use the IP protocol of the request; TCP route back = the same connection (8.6.2.2 p.50)
+    if (_rxTcpSlot != KnxIpTunnelConnection::NoTcp)
+    {
+        const bool sent = _platform.tcpConnectionId(_rxTcpSlot) == _rxTcpId && _platform.sendBytesTcp(_rxTcpSlot, buffer, len);
+        if (sent && _counters != nullptr)
+            _counters->incrementTransmitToIp();
+        return sent;
+    }
+    return sendCounted(addr, port, buffer, len);
+}
+
+bool IpTunnelServer::sendToTunnel(const KnxIpTunnelConnection* t, bool ctrl, uint8_t* buffer, uint16_t len)
+{
+    if (t->TcpSlot != KnxIpTunnelConnection::NoTcp)
+    {
+        // a channel lives only in its own TCP connection (03_08_02 8.4.3.5 p.46); a newer connection in the slot is not it
+        const bool sent = _platform.tcpConnectionId(t->TcpSlot) == t->TcpId && _platform.sendBytesTcp(t->TcpSlot, buffer, len);
+        if (sent && _counters != nullptr)
+            _counters->incrementTransmitToIp();
+        return sent;
+    }
+    return ctrl ? sendCounted(t->IpCtrl, t->PortCtrl, buffer, len) : sendCounted(t->IpAddress, t->PortData, buffer, len);
+}
+
+bool IpTunnelServer::sameTransport(const KnxIpTunnelConnection* tun) const
+{
+    // 03_08_02 8.4.3.5 p.46: a channel is used only through the TCP connection it was opened in; a UDP channel only over UDP
+    if (tun == nullptr || tun->TcpSlot != _rxTcpSlot)
+        return false;
+    return tun->TcpSlot == KnxIpTunnelConnection::NoTcp || tun->TcpId == _rxTcpId;
+}
+#endif
+
 void IpTunnelServer::countLostToIp(uint8_t n)
 {
     if (_counters != nullptr)
@@ -776,7 +812,7 @@ void IpTunnelServer::sendFrameToTunnel(KnxIpTunnelConnection* tunnel, CemiFrame&
     req.serviceTypeIdentifier(svc);
     req.connectionHeader().sequenceCounter(tunnel->SequenceCounter_S++);
     // No FIFO in this build: a failed send is a permanent loss, there is nothing that would retry it.
-    if (sendCounted(tunnel->IpAddress, tunnel->PortData, req.data(), req.totalLength()))
+    if (sendToTunnel(tunnel, false, req.data(), req.totalLength()))
         bumpTo(tunnel->StatToClient);
     else
     {
@@ -800,7 +836,15 @@ bool IpTunnelServer::sendDisconnectRequest(KnxIpTunnelConnection* t)
     // The server's own control endpoint (08_TSSH 3.5.3 p.21: IP_BDUT, CPORT_BDUT), same values as CONNECT_RESPONSE uses.
     discReq.hpaiCtrl().ipAddress(_ipParameters.propertyValue<uint32_t>(PID_CURRENT_IP_ADDRESS));
     discReq.hpaiCtrl().ipPortNumber(KNXIP_MULTICAST_PORT);
-    return sendCounted(t->IpCtrl, t->PortCtrl, discReq.data(), discReq.totalLength());
+#ifdef KNX_TCP
+    if (t->TcpSlot != KnxIpTunnelConnection::NoTcp)
+    {
+        discReq.hpaiCtrl().code(IPV4_TCP); // the only HPAI a TCP channel uses: route back (03_08_02 8.6.2.1 p.49)
+        discReq.hpaiCtrl().ipAddress(0);
+        discReq.hpaiCtrl().ipPortNumber(0);
+    }
+#endif
+    return sendToTunnel(t, true, discReq.data(), discReq.totalLength());
 }
 
 // Close one open channel on the device's own initiative (web button, console, before a restart).
@@ -914,6 +958,14 @@ bool IpTunnelServer::evictOldestGroupFrame(KnxIpTunnelConnection* t, bool indica
 // Build the datagram DIRECTLY into the FIFO tail slot (caller checked that one is free) and pump.
 void IpTunnelServer::enqueueTunnelFrame(KnxIpTunnelConnection* t, uint16_t svc, const uint8_t* body, uint16_t bodyLen, bool isGroup)
 {
+#ifdef KNX_TCP
+    if (t->TcpSlot != KnxIpTunnelConnection::NoTcp)
+    {
+        (void)isGroup;
+        sendTcpDirect(t, svc, body, bodyLen);
+        return;
+    }
+#endif
     const uint16_t totalLen = bodyLen + LEN_CH + LEN_KNXIP_HEADER;
 
     // No per-frame new[] and no intermediate copy (was: KnxIpTunnelingRequest new[] then memcpy into the slot).
@@ -945,6 +997,14 @@ void IpTunnelServer::enqueueTunnelFrame(KnxIpTunnelConnection* t, uint16_t svc, 
 // L_Data.ind with the spill list); with nothing to give up the frame spills, or without spill list the connection ends.
 void IpTunnelServer::enqueueDatagramToTunnel(KnxIpTunnelConnection* t, uint16_t svc, const uint8_t* body, uint16_t bodyLen, bool isGroup)
 {
+#ifdef KNX_TCP
+    if (t->TcpSlot != KnxIpTunnelConnection::NoTcp)
+    {
+        (void)isGroup;
+        sendTcpDirect(t, svc, body, bodyLen);
+        return;
+    }
+#endif
 #ifdef KNX_TUNNEL_SPILL
     // behind spilled frames it waits too, so the order per tunnel holds
     if (t->_spilled != 0 || t->_txCount == KNX_TUNNEL_RESEND_DEPTH)
@@ -1189,7 +1249,7 @@ void IpTunnelServer::pumpTunnel(KnxIpTunnelConnection* t)
     // Counted when the datagram leaves; a failed send stays armed for the request timer and _headSent keeps it one delivery.
     // A head that never leaves counts in PID 72 at the teardown (recordTunnelSession()).
     t->_headSent = false;
-    if (sendCounted(t->IpAddress, t->PortData, t->_txBuf[h], t->_txLen[h]))
+    if (sendToTunnel(t, false, t->_txBuf[h], t->_txLen[h]))
     {
         bumpTo(t->StatToClient); // the head goes out once here; its repeats are counted as StatResend
         t->_headSent = true;
@@ -1211,7 +1271,7 @@ void IpTunnelServer::repeatOrDisconnect(KnxIpTunnelConnection* t)
         return;
     }
 
-    if (sendCounted(t->IpAddress, t->PortData, t->_txBuf[t->_txHead], t->_txLen[t->_txHead]))
+    if (sendToTunnel(t, false, t->_txBuf[t->_txHead], t->_txLen[t->_txHead]))
     {
         if (t->_headSent)
             bumpTo(t->StatResend); // a real repetition: the frame was already out
@@ -1244,7 +1304,7 @@ void IpTunnelServer::handleTunnelAck(uint8_t* buffer, uint16_t length, uint32_t 
     for (int i = 0; i < KNX_TUNNELING + KNX_TUNNELING_DEVMGMT; i++)
         // The endpoint is compared as in every sibling handler: without it any host on the LAN could
         // acknowledge another client's frame by guessing the channel id and the sequence number.
-        if (tunnels[i].ChannelId == ch && tunnels[i]._armed && tunnels[i]._seq == seq && fromTunnelPeer(&tunnels[i], src_addr))
+        if (tunnels[i].ChannelId == ch && tunnels[i]._armed && tunnels[i]._seq == seq && peerData(&tunnels[i], src_addr))
         {
             if (ack.connectionHeader().status() == E_NO_ERROR)
             {
@@ -1316,10 +1376,35 @@ bool IpTunnelServer::fromTunnelPeer(const KnxIpTunnelConnection* tun, uint32_t s
 
 // Control requests come from the client: its declared control IP or the CONNECT_REQUEST's UDP source.
 // IP only: the client may change its control port between requests (03_08_02 8.6.3.3 p.51).
+#ifdef KNX_TCP
+// 03_08_02 8.6.2.1 p.49: the only valid IPV4_TCP HPAI is route back, address and port zero (Figure 34 p.50)
+static bool tcpRouteBack(IpHostProtocolAddressInformation& h)
+{
+    return h.code() == IPV4_TCP && h.ipAddress() == 0 && h.ipPortNumber() == 0;
+}
+#endif
+
 static bool fromCtrlPeer(const KnxIpTunnelConnection* tun, uint32_t src_addr)
 {
     return tun != nullptr && (tun->IpCtrl == src_addr || tun->IpConnSrc == src_addr);
 }
+
+#ifdef KNX_TCP
+bool IpTunnelServer::peerData(const KnxIpTunnelConnection* tun, uint32_t src_addr) const
+{
+    return sameTransport(tun) && fromTunnelPeer(tun, src_addr);
+}
+
+bool IpTunnelServer::peerCtrl(const KnxIpTunnelConnection* tun, uint32_t src_addr) const
+{
+    return sameTransport(tun) && fromCtrlPeer(tun, src_addr);
+}
+#else
+bool IpTunnelServer::peerCtrl(const KnxIpTunnelConnection* tun, uint32_t src_addr) const
+{
+    return fromCtrlPeer(tun, src_addr);
+}
+#endif
 
 // 03_08_02 6.2 p.15: a protocol version change on an established connection shuts it down. Only a
 // datagram naming a channel, and only from the endpoint owning it - otherwise eight forged octets from any
@@ -1376,7 +1461,7 @@ bool IpTunnelServer::shutdownOnProtocolVersionChange(uint8_t* buffer, uint16_t l
         if (tunnels[i].ChannelId != channelId)
             continue;
 
-        if (!(ctrlService ? fromCtrlPeer(&tunnels[i], src_addr) : fromTunnelPeer(&tunnels[i], src_addr)))
+        if (!(ctrlService ? peerCtrl(&tunnels[i], src_addr) : peerData(&tunnels[i], src_addr)))
             return false;
 
         return closeTunnel(channelId, END_VERSION);
@@ -1386,7 +1471,7 @@ bool IpTunnelServer::shutdownOnProtocolVersionChange(uint8_t* buffer, uint16_t l
     const int bmIdx = busMonSlotByChannel(channelId);
     if (bmIdx >= 0)
     {
-        if (!(ctrlService ? fromCtrlPeer(&_busMonTunnel[bmIdx], src_addr) : fromTunnelPeer(&_busMonTunnel[bmIdx], src_addr)))
+        if (!(ctrlService ? peerCtrl(&_busMonTunnel[bmIdx], src_addr) : peerData(&_busMonTunnel[bmIdx], src_addr)))
             return false;
 
         return closeTunnel(channelId, END_VERSION);
@@ -1471,6 +1556,10 @@ bool IpTunnelServer::HandleIpFrame(uint8_t* buffer, uint16_t length, uint32_t& s
 #endif
 
         case DeviceConfigurationAck: {
+#ifdef KNX_TCP
+            if (_rxTcpSlot != KnxIpTunnelConnection::NoTcp)
+                break; // 03_08_03 p.7: a DEVICE_CONFIGURATION_ACK received over TCP is ignored
+#endif
 #ifdef KNX_TUNNEL_RESEND
             handleTunnelAck(buffer, length, src_addr); // pop the acked head on a devmgmt channel + pump the next
 #endif
@@ -1478,6 +1567,10 @@ bool IpTunnelServer::HandleIpFrame(uint8_t* buffer, uint16_t length, uint32_t& s
         }
 
         case TunnelingAck: {
+#ifdef KNX_TCP
+            if (_rxTcpSlot != KnxIpTunnelConnection::NoTcp)
+                break; // 03_08_04 2.6.2 p.10: a TUNNELLING_ACK received over TCP is ignored
+#endif
 #ifdef KNX_TUNNEL_RESEND
             handleTunnelAck(buffer, length, src_addr); // pop the acked head on a data tunnel + pump the next
 #endif
@@ -1510,7 +1603,15 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
     // off-spec. Accepting one used to hand a TCP client a UDP CONNECT_RESPONSE it never hears, while the
     // slot and its additional individual address stayed committed for the full 120 s heartbeat timeout.
     // The SEARCH_REQUEST path already does exactly this (ip_data_link_layer.cpp).
+#ifdef KNX_TCP
+    // Over TCP both HPAIs must be TCP route back (03_08_02 8.6.2.1 p.49, 8.4.3.4.3 p.46; 08_TSSK 2.5.21); over UDP
+    // a TCP HPAI has no connection to route back to (8.6.2.2 p.50; 08_TSSK 2.5.22). Either way: discarded silently.
+    const bool tcp = _rxTcpSlot != KnxIpTunnelConnection::NoTcp;
+    if (tcp ? !(tcpRouteBack(connRequest.hpaiCtrl()) && tcpRouteBack(connRequest.hpaiData()))
+            : (connRequest.hpaiCtrl().code() != IPV4_UDP || connRequest.hpaiData().code() != IPV4_UDP))
+#else
     if (connRequest.hpaiCtrl().code() != IPV4_UDP || connRequest.hpaiData().code() != IPV4_UDP)
+#endif
     {
 #ifdef KNX_LOG_TUNNELING
         println("Connect Request with a non-UDP HPAI host protocol code -> discarded");
@@ -1576,7 +1677,7 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
         println("Only Tunnel/DeviceMgmt Connection ist supported!");
 #endif
         KnxIpConnectResponse connRes(0x00, E_CONNECTION_TYPE);
-        sendCounted(rIp, rPort, connRes.data(), connRes.totalLength());
+        reply(rIp, rPort, connRes.data(), connRes.totalLength());
         return;
     }
 
@@ -1604,6 +1705,15 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
         // build-flag opt-in and routing is physically paused (chip passive) for the busmon session only.
         if (connRequest.cri().layer() == 0x80)
         {
+#ifdef KNX_TCP
+            if (tcp)
+            {
+                // no busmonitor over TCP yet: refused with E_TUNNELLING_LAYER (plan decision E15)
+                KnxIpConnectResponse connRes(0x00, E_TUNNELING_LAYER);
+                reply(rIp, rPort, connRes.data(), connRes.totalLength());
+                return;
+            }
+#endif
             HandleBusMonitorConnect(connRequest, src_addr, src_port);
             return;
         }
@@ -1616,7 +1726,7 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
         // E_CONNECTION_OPTION for every unsupported layer: 03_08_04 Figure 6 p.27, 4.b with NOTE 21 p.28 and
         // 08_TSSH 5.1.3-5.1.5 p.64-67; the text of 4.a p.28 and Table 11 p.26 name E_TUNNELLING_LAYER instead.
         KnxIpConnectResponse connRes(0x00, E_CONNECTION_OPTION);
-        sendCounted(rIp, rPort, connRes.data(), connRes.totalLength());
+        reply(rIp, rPort, connRes.data(), connRes.totalLength());
         return;
     }
 
@@ -1636,7 +1746,7 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
         println("IP tunnel connect rejected: HW busmonitor active (bus TX paused) - close the KNX Busmonitor to program via this interface");
         recordRejectedConnect(rIp, TUN_DATA, END_REJ_BUSY, 0);
         KnxIpConnectResponse connRes(0x00, E_NO_MORE_CONNECTIONS);
-        sendCounted(rIp, rPort, connRes.data(), connRes.totalLength());
+        reply(rIp, rPort, connRes.data(), connRes.totalLength());
         return;
     }
 #endif
@@ -1997,7 +2107,7 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
         recordRejectedConnect(rIp, connRequest.cri().type() == DEVICE_MGMT_CONNECTION ? TUN_CONFIG : TUN_DATA,
                               dmTransportBusy ? END_REJ_TRANSPORT : END_REJ_BUSY, refusal);
         KnxIpConnectResponse connRes(0x00, refusal);
-        sendCounted(rIp, rPort, connRes.data(), connRes.totalLength());
+        reply(rIp, rPort, connRes.data(), connRes.totalLength());
         return;
     }
 
@@ -2036,6 +2146,16 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
     tun->PortCtrl = connRequest.hpaiCtrl().ipPortNumber() ? connRequest.hpaiCtrl().ipPortNumber() : srcPort;
     tun->IpCtrl = srcIP; // the CONNECT_RESPONSE target below
     tun->IpConnSrc = src_addr;
+#ifdef KNX_TCP
+    if (tcp)
+    {
+        // the channel belongs to this TCP connection (03_08_02 8.4.3.5 p.46); the peer IP stays for diagnostics
+        tun->TcpSlot = _rxTcpSlot;
+        tun->TcpId = _rxTcpId;
+        tun->PortData = 0;
+        tun->PortCtrl = 0;
+    }
+#endif
 
     tun->connectStart = millis(); // start of this session (for the wall-clock stamp and the row key)
     tun->ConnectUptimeS = _uptimeS; // wrap-safe base for the duration
@@ -2104,11 +2224,15 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
         connRes.controlEndpoint().ipAddress(0);
         connRes.controlEndpoint().ipPortNumber(0);
     }
+#ifdef KNX_TCP
+    if (tcp)
+        connRes.controlEndpoint().code(IPV4_TCP); // route back of the same type (03_08_02 8.4.3.4.3 p.46): 08 02 00000000 0000
+#endif
     // 03_08_02 7.8.2 p.38 wants the client's control endpoint; srcIP/srcPort are exactly that, already
     // resolved for route-back.
     // A failed send is counted, the slot is kept: a W5500 driver can report a failure for a frame that still
     // left; the heartbeat timeout frees an unused slot.
-    if (!sendCounted(srcIP, srcPort, connRes.data(), connRes.totalLength()))
+    if (!reply(srcIP, srcPort, connRes.data(), connRes.totalLength()))
     {
         if (_counters != nullptr)
             _counters->incrementConnectResponseSendFailed();
@@ -2119,9 +2243,13 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
 void IpTunnelServer::HandleConnectionStateRequest(uint8_t* buffer, uint16_t length, uint32_t src_addr, uint16_t src_port)
 {
     KnxIpStateRequest stateRequest(buffer, length);
-    // 03_08_02 8.6.2.2 p.50: a TCP route back over UDP has no connection to route back to, and 8.6.2.1 p.49 allows no
-    // other TCP HPAI; on this UDP-only server any HPAI but IPV4_UDP is invalid and the frame is discarded.
+    // 03_08_02 8.6.2.1 p.49: over TCP only the TCP route-back HPAI is valid; 8.6.2.2 p.50: over UDP a TCP HPAI has no
+    // connection to route back to, so any HPAI but IPV4_UDP is invalid there. An invalid HPAI discards the frame.
+#ifdef KNX_TCP
+    if (_rxTcpSlot != KnxIpTunnelConnection::NoTcp ? !tcpRouteBack(stateRequest.hpaiCtrl()) : stateRequest.hpaiCtrl().code() != IPV4_UDP)
+#else
     if (stateRequest.hpaiCtrl().code() != IPV4_UDP)
+#endif
         return;
 
     KnxIpTunnelConnection* tun = nullptr;
@@ -2146,10 +2274,10 @@ void IpTunnelServer::HandleConnectionStateRequest(uint8_t* buffer, uint16_t leng
 
     // Foreign source IP: E_CONNECTION_ID as for an unknown channel, but to the UDP source, never to the
     // request HPAI (else any host could send the owner a channel error), and without a heartbeat refresh.
-    if (tun != nullptr && !fromCtrlPeer(tun, src_addr))
+    if (tun != nullptr && !peerCtrl(tun, src_addr))
     {
         KnxIpStateResponse stateRes(stateRequest.channelId(), E_CONNECTION_ID);
-        sendCounted(src_addr, src_port, stateRes.data(), stateRes.totalLength());
+        reply(src_addr, src_port, stateRes.data(), stateRes.totalLength());
         return;
     }
 
@@ -2164,7 +2292,7 @@ void IpTunnelServer::HandleConnectionStateRequest(uint8_t* buffer, uint16_t leng
         // Route-back (03_08_02 8.6.2.2): a zeroed control HPAI means "answer where this came from". Without
         // this the reply went to 0.0.0.0:0 and only the RP2040/ESP32 platform's own last-sender substitution
         // rescued it -- a platform that does not do that (EspPlatform) dropped the reply.
-        sendCounted(stateRequest.hpaiCtrl().ipAddress() ? stateRequest.hpaiCtrl().ipAddress() : src_addr,
+        reply(stateRequest.hpaiCtrl().ipAddress() ? stateRequest.hpaiCtrl().ipAddress() : src_addr,
                     stateRequest.hpaiCtrl().ipPortNumber() ? stateRequest.hpaiCtrl().ipPortNumber() : src_port,
                     stateRes.data(), stateRes.totalLength());
         return;
@@ -2185,15 +2313,18 @@ void IpTunnelServer::HandleConnectionStateRequest(uint8_t* buffer, uint16_t leng
     // Route-back (03_08_02 8.6.2.2 p.49): HPAI 0.0.0.0:0 -> reply to the IP and port of the received packet.
     uint32_t rIp = stateRequest.hpaiCtrl().ipAddress() ? stateRequest.hpaiCtrl().ipAddress() : src_addr;
     uint16_t rPort = stateRequest.hpaiCtrl().ipPortNumber() ? stateRequest.hpaiCtrl().ipPortNumber() : src_port;
-    sendCounted(rIp, rPort, stateRes.data(), stateRes.totalLength());
+    reply(rIp, rPort, stateRes.data(), stateRes.totalLength());
 }
 
 void IpTunnelServer::HandleDisconnectRequest(uint8_t* buffer, uint16_t length, uint32_t src_addr, uint16_t src_port)
 {
     KnxIpDisconnectRequest discReq(buffer, length);
-    // 03_08_02 8.6.2.2 p.50: a TCP route back over UDP has no connection to route back to, and 8.6.2.1 p.49 allows no
-    // other TCP HPAI; on this UDP-only server any HPAI but IPV4_UDP is invalid and the frame is discarded.
+    // 03_08_02 8.6.2.1 p.49, 8.6.2.2 p.50: as for CONNECTIONSTATE_REQUEST
+#ifdef KNX_TCP
+    if (_rxTcpSlot != KnxIpTunnelConnection::NoTcp ? !tcpRouteBack(discReq.hpaiCtrl()) : discReq.hpaiCtrl().code() != IPV4_UDP)
+#else
     if (discReq.hpaiCtrl().code() != IPV4_UDP)
+#endif
         return;
 
 #ifdef KNX_LOG_TUNNELING
@@ -2217,11 +2348,11 @@ void IpTunnelServer::HandleDisconnectRequest(uint8_t* buffer, uint16_t length, u
     if (bmDisc >= 0)
     {
         // Foreign source IP: answered like an unknown channel, to the UDP source; the session stays.
-        if (!fromCtrlPeer(&_busMonTunnel[bmDisc], src_addr))
+        if (!peerCtrl(&_busMonTunnel[bmDisc], src_addr))
         {
             println("disconnect request from a foreign source address -> answered as unknown channel");
             KnxIpDisconnectResponse discRes(discReq.channelId(), E_CONNECTION_ID);
-            sendCounted(src_addr, src_port, discRes.data(), discRes.totalLength());
+            reply(src_addr, src_port, discRes.data(), discRes.totalLength());
             return;
         }
         // Busmon tunnel closed by ETS -> this slot ends; monitor mode is left when the LAST one goes.
@@ -2229,7 +2360,7 @@ void IpTunnelServer::HandleDisconnectRequest(uint8_t* buffer, uint16_t length, u
         // Route-back (03_08_02 8.6.2.2 p.49): HPAI 0.0.0.0:0 -> reply to the IP and port of the received packet.
         uint32_t rIp = discReq.hpaiCtrl().ipAddress() ? discReq.hpaiCtrl().ipAddress() : src_addr;
         uint16_t rPort = discReq.hpaiCtrl().ipPortNumber() ? discReq.hpaiCtrl().ipPortNumber() : src_port;
-        sendCounted(rIp, rPort, discRes.data(), discRes.totalLength());
+        reply(rIp, rPort, discRes.data(), discRes.totalLength());
         busMonitorTeardown((uint8_t)bmDisc, END_CLOSED);
         return;
     }
@@ -2243,7 +2374,7 @@ void IpTunnelServer::HandleDisconnectRequest(uint8_t* buffer, uint16_t length, u
 #endif
         // Echo the requested (unknown) channel id back in the error, not 0 (03_08_04 §7.8.4 / TSSH 3.6.2).
         KnxIpDisconnectResponse discRes(discReq.channelId(), E_CONNECTION_ID);
-        sendCounted(discReq.hpaiCtrl().ipAddress() ? discReq.hpaiCtrl().ipAddress() : src_addr,
+        reply(discReq.hpaiCtrl().ipAddress() ? discReq.hpaiCtrl().ipAddress() : src_addr,
                     discReq.hpaiCtrl().ipPortNumber() ? discReq.hpaiCtrl().ipPortNumber() : src_port,
                     discRes.data(), discRes.totalLength());
         return;
@@ -2251,11 +2382,11 @@ void IpTunnelServer::HandleDisconnectRequest(uint8_t* buffer, uint16_t length, u
 
     // A forged DISCONNECT on a swept channel id would end someone else's session: answered like an unknown
     // channel, to the UDP source, and the session stays. Checked against the client's control IP or connect source.
-    if (!fromCtrlPeer(tun, src_addr))
+    if (!peerCtrl(tun, src_addr))
     {
         println("disconnect request from a foreign source address -> answered as unknown channel");
         KnxIpDisconnectResponse discRes(discReq.channelId(), E_CONNECTION_ID);
-        sendCounted(src_addr, src_port, discRes.data(), discRes.totalLength());
+        reply(src_addr, src_port, discRes.data(), discRes.totalLength());
         return;
     }
 
@@ -2263,7 +2394,7 @@ void IpTunnelServer::HandleDisconnectRequest(uint8_t* buffer, uint16_t length, u
     // Route-back (03_08_02 8.6.2.2 p.49): HPAI 0.0.0.0:0 -> reply to the IP and port of the received packet.
     uint32_t rIp = discReq.hpaiCtrl().ipAddress() ? discReq.hpaiCtrl().ipAddress() : src_addr;
     uint16_t rPort = discReq.hpaiCtrl().ipPortNumber() ? discReq.hpaiCtrl().ipPortNumber() : src_port;
-    sendCounted(rIp, rPort, discRes.data(), discRes.totalLength());
+    reply(rIp, rPort, discRes.data(), discRes.totalLength());
     recordTunnelSession(tun->IpAddress, tun->IndividualAddress, tun->IsConfig ? TUN_CONFIG : TUN_DATA, tun->connectStart, END_CLOSED, 0, tun);
     tun->Reset();
 }
@@ -2296,12 +2427,22 @@ void IpTunnelServer::HandleDeviceConfigurationRequest(uint8_t* buffer, uint16_t 
     // Compare the client endpoint the CONNECT_REQUEST announced (IP only; control and data may use
     // different source ports), so a swept channel id cannot act on someone else's session.
     // Ignored like an unknown channel id, 03_08_02 5.5 p.14.
-    if (!fromTunnelPeer(tun, src_addr))
+    if (!peerData(tun, src_addr))
     {
         println("tunnel frame from a foreign source address -> ignored");
         return;
     }
 
+#ifdef KNX_TCP
+    if (tun->TcpSlot != KnxIpTunnelConnection::NoTcp)
+    {
+        // 03_08_03 p.7, 03_08_02 8.4.3.4.1 p.46: over TCP no sequence check and no DEVICE_CONFIGURATION_ACK
+        tun->lastHeartbeat = millis();
+        bumpTo(tun->StatFromClient);
+        _cemiServer.frameReceived(confReq.frame(), tun->ChannelId);
+        return;
+    }
+#endif
     // KNX 03_08_03 Management p.7 + 03_08_02 Core §5.3.4/§5.4: evaluate the sequence counter exactly like the
     // tunnelling path. A duplicate (client retransmit after a lost ACK) must be re-ACK'd but NOT re-processed --
     // otherwise an M_PropWrite (e.g. ETS writing the IP config) runs twice; an unexpected sequence must be
@@ -2316,7 +2457,7 @@ void IpTunnelServer::HandleDeviceConfigurationRequest(uint8_t* buffer, uint16_t 
         dupAck.connectionHeader().channelId(tun->ChannelId);
         dupAck.connectionHeader().sequenceCounter(sequence);
         dupAck.connectionHeader().status(E_NO_ERROR);
-        sendCounted(tun->IpAddress, tun->PortData, dupAck.data(), dupAck.totalLength());
+        sendToTunnel(tun, false, dupAck.data(), dupAck.totalLength());
         return;
     }
     else if ((uint8_t)(sequence - 1) != tun->SequenceCounter_R)
@@ -2332,7 +2473,7 @@ void IpTunnelServer::HandleDeviceConfigurationRequest(uint8_t* buffer, uint16_t 
     tunnAck.connectionHeader().channelId(tun->ChannelId);
     tunnAck.connectionHeader().sequenceCounter(sequence);
     tunnAck.connectionHeader().status(E_NO_ERROR);
-    sendCounted(tun->IpAddress, tun->PortData, tunnAck.data(), tunnAck.totalLength());
+    sendToTunnel(tun, false, tunnAck.data(), tunnAck.totalLength());
 
     tun->SequenceCounter_R = sequence;
     tun->lastHeartbeat = millis();
@@ -2378,12 +2519,20 @@ KnxIpTunnelConnection* IpTunnelServer::acceptTunnelDatagram(uint8_t* buffer, uin
     // Compare the client endpoint the CONNECT_REQUEST announced (IP only; control and data may use
     // different source ports), so a swept channel id cannot act on someone else's session.
     // Ignored like an unknown channel id, 03_08_02 5.5 p.14.
-    if (!fromTunnelPeer(tun, src_addr))
+    if (!peerData(tun, src_addr))
     {
         println("tunnel frame from a foreign source address -> ignored");
         return nullptr;
     }
 
+#ifdef KNX_TCP
+    if (tun->TcpSlot != KnxIpTunnelConnection::NoTcp)
+    {
+        // 03_08_04 2.6.2 p.10: sequence counter not evaluated, no TUNNELLING_ACK; a feature service likewise (3.1 NOTE 1 p.11)
+        tun->lastHeartbeat = millis();
+        return tun;
+    }
+#endif
     uint8_t sequence = ch.sequenceCounter();
     if (sequence == tun->SequenceCounter_R)
     {
@@ -2398,7 +2547,7 @@ KnxIpTunnelConnection* IpTunnelServer::acceptTunnelDatagram(uint8_t* buffer, uin
         tunnAck.connectionHeader().channelId(tun->ChannelId);
         tunnAck.connectionHeader().sequenceCounter(ch.sequenceCounter());
         tunnAck.connectionHeader().status(E_NO_ERROR);
-        sendCounted(tun->IpAddress, tun->PortData, tunnAck.data(), tunnAck.totalLength());
+        sendToTunnel(tun, false, tunnAck.data(), tunnAck.totalLength());
         return nullptr;
     }
     else if ((uint8_t)(sequence - 1) != tun->SequenceCounter_R)
@@ -2433,7 +2582,7 @@ KnxIpTunnelConnection* IpTunnelServer::acceptTunnelDatagram(uint8_t* buffer, uin
     tunnAck.connectionHeader().channelId(tun->ChannelId);
     tunnAck.connectionHeader().sequenceCounter(ch.sequenceCounter());
     tunnAck.connectionHeader().status(E_NO_ERROR);
-    sendCounted(tun->IpAddress, tun->PortData, tunnAck.data(), tunnAck.totalLength());
+    sendToTunnel(tun, false, tunnAck.data(), tunnAck.totalLength());
 
     tun->SequenceCounter_R = ch.sequenceCounter();
     tun->lastHeartbeat = millis(); // KNX 03_08_02 Core §5.4 p.14: any correctly received frame retriggers the 120s timer
@@ -2491,7 +2640,7 @@ void IpTunnelServer::HandleBusMonitorConnect(KnxIpConnectRequest& connRequest, u
     if (bmSlot < 0)
     {
         KnxIpConnectResponse connRes(0x00, _hwBusMon == nullptr ? E_CONNECTION_OPTION : E_NO_MORE_CONNECTIONS); // as HandleConnectRequest
-        sendCounted(srcIP, srcPort, connRes.data(), connRes.totalLength()); // route-back (srcIP/srcPort resolved at fn top)
+        reply(srcIP, srcPort, connRes.data(), connRes.totalLength()); // route-back (srcIP/srcPort resolved at fn top)
         return;
     }
     const bool firstBusMon = (busMonitorCount() == 0);
@@ -2500,7 +2649,7 @@ void IpTunnelServer::HandleBusMonitorConnect(KnxIpConnectRequest& connRequest, u
     if (firstBusMon && _busMonExitPending)
     {
         KnxIpConnectResponse connResExit(0x00, E_NO_MORE_CONNECTIONS);
-        sendCounted(srcIP, srcPort, connResExit.data(), connResExit.totalLength());
+        reply(srcIP, srcPort, connResExit.data(), connResExit.totalLength());
         return;
     }
 
@@ -2516,7 +2665,7 @@ void IpTunnelServer::HandleBusMonitorConnect(KnxIpConnectRequest& connRequest, u
 
         println("HW-Busmon: data/config tunnel open -> refusing the busmonitor connect");
         KnxIpConnectResponse connResBusy(0x00, E_NO_MORE_CONNECTIONS);
-        sendCounted(srcIP, srcPort, connResBusy.data(), connResBusy.totalLength());
+        reply(srcIP, srcPort, connResBusy.data(), connResBusy.totalLength());
         return;
     }
 #endif
@@ -2531,7 +2680,7 @@ void IpTunnelServer::HandleBusMonitorConnect(KnxIpConnectRequest& connRequest, u
         // 03_08_04 5.4.3.3.3 p.30: no connection to the TP1 medium is E_KNX_CONNECTION, not a lack of capacity.
         const bool busDown = _knxBusState != nullptr && !_knxBusState->knxBusOperational();
         KnxIpConnectResponse connRes(0x00, busDown ? E_KNX_CONNECTION : E_NO_MORE_CONNECTIONS);
-        sendCounted(srcIP, srcPort, connRes.data(), connRes.totalLength());
+        reply(srcIP, srcPort, connRes.data(), connRes.totalLength());
         return;
     }
 
@@ -2588,7 +2737,7 @@ void IpTunnelServer::HandleBusMonitorConnect(KnxIpConnectRequest& connRequest, u
     }
     // 03_08_02 7.8.2 p.38: to the client's control endpoint, not the data address stored above.
     // Counted like the data/management path, the slot is kept for the same reason.
-    if (!sendCounted(srcIP, srcPort, connRes.data(), connRes.totalLength()))
+    if (!reply(srcIP, srcPort, connRes.data(), connRes.totalLength()))
     {
         if (_counters != nullptr)
             _counters->incrementConnectResponseSendFailed();
@@ -2722,6 +2871,71 @@ void IpTunnelServer::busMonitorFrame(uint8_t* lpdu, uint16_t len, uint8_t status
             // not that, and claiming it would tell the client the bus was incomplete when it was not.
             bumpTo(_busMonTunnel[bm].StatTxDrop);
         }
+    }
+}
+#endif
+
+#ifdef KNX_TCP
+bool IpTunnelServer::HandleTcpFrame(uint8_t* buffer, uint16_t length, uint8_t slot, uint32_t id, uint32_t remoteIp)
+{
+    _rxTcpSlot = slot;
+    _rxTcpId = id;
+    uint32_t addr = remoteIp;
+    uint16_t port = 0;
+    const bool taken = HandleIpFrame(buffer, length, addr, port);
+    _rxTcpSlot = KnxIpTunnelConnection::NoTcp;
+    _rxTcpId = 0;
+    return taken;
+}
+
+bool IpTunnelServer::hasTcpChannel(uint8_t slot, uint32_t id) const
+{
+    for (int i = 0; i < KNX_TUNNELING + KNX_TUNNELING_DEVMGMT; i++)
+        if (tunnels[i].ChannelId != 0 && tunnels[i].TcpSlot == slot && tunnels[i].TcpId == id)
+            return true;
+    return false;
+}
+
+uint8_t IpTunnelServer::dropTcpChannels(uint8_t slot, uint32_t id)
+{
+    uint8_t n = 0;
+    for (int i = 0; i < KNX_TUNNELING + KNX_TUNNELING_DEVMGMT; i++)
+        if (tunnels[i].ChannelId != 0 && tunnels[i].TcpSlot == slot && tunnels[i].TcpId == id)
+        {
+            // closed implicitly with the TCP connection, not reported to the client (03_08_02 8.4.3.5 p.46)
+            recordTunnelSession(tunnels[i].IpAddress, tunnels[i].IndividualAddress, tunnels[i].IsConfig ? TUN_CONFIG : TUN_DATA,
+                                tunnels[i].connectStart, END_CLOSED, 0, &tunnels[i]);
+            tunnels[i].Reset();
+            n++;
+        }
+    return n;
+}
+
+void IpTunnelServer::sendTcpDirect(KnxIpTunnelConnection* t, uint16_t svc, const uint8_t* body, uint16_t bodyLen)
+{
+    uint8_t buf[KNX_TCP_FRAME_CAP];
+    const uint16_t totalLen = bodyLen + LEN_CH + LEN_KNXIP_HEADER;
+    if (bodyLen > sizeof(buf) - LEN_CH - LEN_KNXIP_HEADER)
+    {
+        bumpTo(t->StatTxDrop);
+        return;
+    }
+    buf[0] = LEN_KNXIP_HEADER;
+    buf[1] = KnxIp1_0;
+    pushWord(svc, buf + 2);
+    pushWord(totalLen, buf + 4);
+    buf[6] = LEN_CH;
+    buf[7] = t->ChannelId;
+    buf[8] = t->SequenceCounter_S++; // kept counting; 03_08_02 8.4.3.4.1 p.46 allows 0, the receiver does not evaluate it
+    buf[9] = 0;
+    memcpy(buf + LEN_KNXIP_HEADER + LEN_CH, body, bodyLen);
+    if (sendToTunnel(t, false, buf, totalLen))
+        bumpTo(t->StatToClient);
+    else
+    {
+        bumpTo(t->StatTxDrop);
+        if (svc == TunnelingRequest)
+            countTunnelLoss(*t);
     }
 }
 #endif

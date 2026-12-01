@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "save_restore.h"
+#include "knx_tcp_config.h"
 
 #include "TPUart/Interface/Abstract.h"
 
@@ -99,6 +100,64 @@ class Platform
 
     //unicast socket
     virtual bool sendBytesUniCast(uint32_t addr, uint16_t port, uint8_t* buffer, uint16_t len);
+
+#ifdef KNX_TCP
+    // KNXnet/IP over TCP (03_08_02 Core 8.4.3). The defaults keep TCP off; TCP is optional (Core 8.4.1 p.43).
+    /** @brief Listener on port (the control endpoint port, Core 8.6.3.3 p.51); false: no listener. */
+    virtual bool setupTcpServer(uint16_t port) { (void)port; return false; }
+    /** @brief Closes every connection and stops accepting; the listener may stay bound for the next setupTcpServer(). */
+    virtual void closeTcpServer() {}
+    /** @brief Once per loop pass: accept, move received octets into the rings, notice a closed peer. */
+    virtual void loopTcpServer() {}
+    /** @brief One whole KNXnet/IP frame on the connection in slot; false: nothing left the device. */
+    virtual bool sendBytesTcp(uint8_t slot, const uint8_t* buffer, uint16_t len) { (void)slot; (void)buffer; (void)len; return false; }
+    /** @brief Closes the connection in slot (FIN); the slot stays reserved until tcpSlotRelease(). */
+    virtual void closeTcp(uint8_t slot) { tcpSlotClosed(slot); }
+
+    /** @brief Generation of the connection in slot; 0: slot free. Tells two connections on one slot apart. */
+    uint32_t tcpConnectionId(uint8_t slot) const;
+    /** @brief Peer address of the connection in slot, in the order readBytesMultiCast() reports a source; 0 while free. */
+    uint32_t tcpRemoteIp(uint8_t slot) const;
+    /** @brief Octets waiting in the ring of slot. */
+    uint16_t tcpAvailable(uint8_t slot) const;
+    /** @brief Copies up to len waiting octets without consuming them; returns the count. */
+    uint16_t tcpPeek(uint8_t slot, uint8_t* buffer, uint16_t len) const;
+    /** @brief Consumes up to len waiting octets; returns the count. */
+    uint16_t tcpConsume(uint8_t slot, uint16_t len);
+    /** @brief The consumer is done with the closed connection in slot: a new connection may take it. No-op while open. */
+    void tcpSlotRelease(uint8_t slot);
+
+  protected:
+    /** @brief A free slot for a new connection from remoteIp, or -1 (then the connection is refused, Core 8.4.3.1 p.44). */
+    int tcpSlotOpen(uint32_t remoteIp);
+    /** @brief Room left in the ring of slot. */
+    uint16_t tcpFreeSpace(uint8_t slot) const;
+    /** @brief Producer side: copies what fits of data into the ring of slot; returns the count taken. */
+    uint16_t tcpPush(uint8_t slot, const uint8_t* data, uint16_t len);
+    /** @brief The connection in slot is gone; the slot is taken again only after tcpSlotRelease(). */
+    void tcpSlotClosed(uint8_t slot);
+    /** @brief Platform handle of the connection in slot (tcp_pcb*, client object). */
+    void* tcpHandle(uint8_t slot) const;
+    void tcpHandle(uint8_t slot, void* handle);
+
+  private:
+    // Single producer (network callback or loopTcpServer) and single consumer (the KNX loop): head moves only on the
+    // producer side, tail only on the consumer side.
+    struct TcpSlot
+    {
+        volatile uint32_t id = 0;
+        volatile bool reserved = false; // from open until the consumer released the closed connection
+        uint32_t remoteIp = 0;
+        volatile uint16_t head = 0;
+        volatile uint16_t tail = 0;
+        void* handle = nullptr;
+        uint8_t ring[KNX_TCP_RX_RING];
+    };
+    TcpSlot _tcpSlots[KNX_TCP_CONNECTIONS];
+    uint32_t _tcpNextId = 1;
+
+  public:
+#endif
 
     // SPI
     virtual void setupSpi();

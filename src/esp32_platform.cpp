@@ -455,4 +455,119 @@ void Esp32Platform::commitToEeprom()
     EEPROM.commit();
 }
 
+#if defined(USE_IP) && defined(KNX_TCP)
+#include <errno.h>
+#include <lwip/sockets.h>
+
+bool Esp32Platform::setupTcpServer(uint16_t port)
+{
+    if (_tcpServer == nullptr)
+    {
+        _tcpServer = new WiFiServer(port);
+        _tcpServer->begin();
+        if (!*_tcpServer) // socket, bind or listen failed
+        {
+            delete _tcpServer;
+            _tcpServer = nullptr;
+            return false;
+        }
+        _tcpServer->setNoDelay(true);
+    }
+    return true;
+}
+
+void Esp32Platform::closeTcpServer()
+{
+    for (uint8_t i = 0; i < KNX_TCP_CONNECTIONS; i++)
+        closeTcp(i);
+    if (_tcpServer != nullptr)
+    {
+        _tcpServer->end();
+        delete _tcpServer;
+        _tcpServer = nullptr;
+    }
+}
+
+void Esp32Platform::closeTcp(uint8_t slot)
+{
+    WiFiClient* c = (WiFiClient*)tcpHandle(slot);
+    if (c != nullptr)
+    {
+        c->stop();
+        delete c;
+    }
+    tcpSlotClosed(slot);
+}
+
+void Esp32Platform::loopTcpServer()
+{
+    if (_tcpServer == nullptr)
+        return;
+    while (_tcpServer->hasClient())
+    {
+        WiFiClient incoming = _tcpServer->accept();
+        const int slot = tcpSlotOpen(htonl((uint32_t)incoming.remoteIP()));
+        if (slot < 0)
+        {
+            incoming.stop(); // no free slot: not accepted, no KNXnet/IP answer (Core 8.4.3.1 p.44)
+            continue;
+        }
+        WiFiClient* c = new WiFiClient(incoming);
+        c->setNoDelay(true);
+        tcpHandle((uint8_t)slot, c);
+    }
+    for (uint8_t i = 0; i < KNX_TCP_CONNECTIONS; i++)
+    {
+        WiFiClient* c = (WiFiClient*)tcpHandle(i);
+        if (c == nullptr)
+            continue;
+        // only what fits into the ring is read; the rest stays in the socket for the next pass
+        uint8_t buf[256];
+        int avail = c->available();
+        uint16_t room = tcpFreeSpace(i);
+        while (avail > 0 && room > 0)
+        {
+            const int want = avail < (int)sizeof(buf) ? avail : (int)sizeof(buf);
+            const int n = c->read(buf, want < room ? want : room);
+            if (n <= 0)
+                break;
+            tcpPush(i, buf, (uint16_t)n);
+            avail -= n;
+            room -= (uint16_t)n;
+        }
+        // peer closed its side or the connection broke, nothing left to read: close (Core 8.4.3.3 p.45). Asked on the
+        // socket: WiFiClient::connected() still reports a half-closed connection (recv() = 0) as connected.
+        if (c->available() == 0)
+        {
+            uint8_t b;
+            const int r = c->fd() < 0 ? 0 : recv(c->fd(), &b, 1, MSG_PEEK | MSG_DONTWAIT);
+            if (r == 0 || (r < 0 && errno != EWOULDBLOCK && errno != EAGAIN && errno != ENOENT))
+                closeTcp(i);
+        }
+    }
+}
+
+bool Esp32Platform::sendBytesTcp(uint8_t slot, const uint8_t* buffer, uint16_t len)
+{
+    // never waits: WiFiClient::write() retries up to 10 x 1 s on a full send buffer. A socket is writable here only
+    // with more than TCP_SNDLOWAT free (lwIP), more than any frame; without room the frame is not sent, as on RP2040.
+    WiFiClient* c = (WiFiClient*)tcpHandle(slot);
+    const int fd = c == nullptr ? -1 : c->fd();
+    if (fd < 0)
+        return false;
+    fd_set w;
+    FD_ZERO(&w);
+    FD_SET(fd, &w);
+    struct timeval tv = {0, 0};
+    if (select(fd + 1, nullptr, &w, nullptr, &tv) != 1)
+        return false;
+    const int n = send(fd, buffer, len, MSG_DONTWAIT);
+    if (n == (int)len)
+        return true;
+    if (n > 0)
+        closeTcp(slot); // part of a frame left: the stream is out of step
+    return false;
+}
+#endif
+
 #endif

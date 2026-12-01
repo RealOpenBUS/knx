@@ -5,6 +5,10 @@
 
 
 #include <WiFiUdp.h>
+#ifdef KNX_TCP
+#include <WiFiServer.h>
+#include <WiFiClient.h>
+#endif
 
 struct udp_pcb;
 
@@ -53,6 +57,14 @@ public:
     bool routingBusyPending() override;
     uint32_t routingBusyReceivedAt(uint32_t fallback) override;
     bool multicastRxStats(MulticastRxStats& stats) override;
+#ifdef KNX_TCP
+    // KNXnet/IP over TCP (03_08_02 Core 8.4.3): WiFiServer/WiFiClient, polled from loopTcpServer()
+    bool setupTcpServer(uint16_t port) override;
+    void closeTcpServer() override;
+    void loopTcpServer() override;
+    bool sendBytesTcp(uint8_t slot, const uint8_t* buffer, uint16_t len) override;
+    void closeTcp(uint8_t slot) override;
+#endif
 #endif
 
     //memory
@@ -75,6 +87,9 @@ private:
     uint32_t _lastReadTick = 0;     // xTaskGetTickCount() of the last readBytesMultiCast() or setupMultiCast()
     uint8_t _lastDstClass = 0;      // destination class of the datagram last read
     WiFiUDP _udpSbc;
+#ifdef KNX_TCP
+    WiFiServer* _tcpServer = nullptr;
+#endif
 #endif
     uint8_t _mcastTtl = 16; // PID 67 default; applied per send
     // int8_t _rxPin = -1; 

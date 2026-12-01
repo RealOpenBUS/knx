@@ -40,6 +40,11 @@ class IpDataLinkLayer : public DataLinkLayer
                     DataLinkLayerCallbacks* dllcb = nullptr);
 
     void loop();
+#ifdef KNX_TCP
+    /** @brief TCP side of the control endpoint (03_08_02 Core 8.4.3): frames out of each connection's octet stream.
+     *         Called beside loop(), not from it, so its frame buffer is not on the stack together with loop()'s. */
+    void loopTcp();
+#endif
     void enabled(bool value);
     bool enabled() const;
 
@@ -91,6 +96,27 @@ class IpDataLinkLayer : public DataLinkLayer
     uint32_t _joinedGroup = 0; // 03_08_03 2.5.17: PID 66 becomes active on reset, not at runtime
     KnxIpCounters* _counters = nullptr;
     bool sendUniCastCounted(uint32_t addr, uint16_t port, uint8_t* buffer, uint16_t len); // a KNX message: PID 74 or 72
+#ifdef KNX_TCP
+    struct TcpFrameState
+    {
+        uint32_t id = 0;        // Platform::tcpConnectionId() this state belongs to; 0: no connection
+        uint32_t lastRxMs = 0;  // millis() of the last received octet (03_08_02 Core 8.4.3.3 p.45)
+        uint32_t skip = 0;      // body octets of an oversized frame still to discard (up to 65529)
+        uint16_t lastAvail = 0; // ring fill after the previous pass: more now means octets arrived
+    };
+    TcpFrameState _tcpFs[KNX_TCP_CONNECTIONS];
+    bool _tcpListening = false;
+    uint32_t _tcpSetupMs = 0; // millis() of the last setupTcpServer(); a failed one is tried again
+    static constexpr uint32_t kTcpSetupRetryMs = 1000;
+    int16_t _replyTcpSlot = -1; // >= 0 while a frame from that TCP connection is handled: replies go back on it
+    void tcpStart();
+    void tcpStop();
+    void tcpSyncSlot(uint8_t slot, uint32_t now);
+    void dispatchTcpFrame(uint8_t* frame, uint16_t length, uint8_t slot, uint32_t id);
+    void closeTcpConnection(uint8_t slot);
+    void dropTcpInner(uint8_t slot, uint32_t id);
+    bool tcpInnerActive(uint8_t slot, uint32_t id);
+#endif
     bool sendControlUniCast(uint32_t addr, uint16_t port, uint8_t* buffer, uint16_t len); // PID 74 only
     bool _enabled = false;
     bool _rxRoutingIndications = true;

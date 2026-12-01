@@ -16,6 +16,10 @@ void KnxIpTunnelConnection::Reset()
     PortCtrl = 0;
     IpCtrl = 0;
     IpConnSrc = 0;
+#ifdef KNX_TCP
+    TcpSlot = NoTcp;
+    TcpId = 0;
+#endif
     lastHeartbeat = 0;
     SequenceCounter_S = 0;
     SequenceCounter_R = 255;

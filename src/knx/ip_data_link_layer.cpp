@@ -643,6 +643,15 @@ void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t 
 {
     KnxIpSearchRequestExtended searchRequest(buffer, length);
     if (!searchRequest.valid) return;
+#ifdef KNX_TCP
+    // To the control endpoint over TCP (03_08_02 7.6.3.1 p.33; 08_TSSK 2.5.11): only the TCP route-back HPAI (8.6.2.1 p.49)
+    if (_replyTcpSlot >= 0)
+    {
+        if (searchRequest.hpai().code() != IPV4_TCP || searchRequest.hpai().ipAddress() != 0 || searchRequest.hpai().ipPortNumber() != 0)
+            return;
+    }
+    else
+#endif
     if (searchRequest.hpai().code() != IPV4_UDP) return;
 
     if(searchRequest.srpByProgMode)
@@ -1022,6 +1031,12 @@ bool IpDataLinkLayer::networkChanged(bool afterOutage)
     flushTxQueue();
 #endif
     _enabled = joinMultiCast(); // the socket is gone if this failed; enabled() must not claim otherwise
+#ifdef KNX_TCP
+    // the listener was bound to the interface that went away: rebuilt with the endpoint, its connections are gone
+    tcpStop();
+    if (_enabled)
+        tcpStart();
+#endif
     return _enabled;
 }
 
@@ -1042,6 +1057,10 @@ void IpDataLinkLayer::enabled(bool value)
         _ttl = ttl;
         _platform.multicastTtl(ttl);
         _enabled = joinMultiCast();        // no endpoint, no enabled(): enabled() must not report a lie
+#ifdef KNX_TCP
+        if (_enabled)
+            tcpStart();
+#endif
         return;
     }
 
@@ -1052,6 +1071,9 @@ void IpDataLinkLayer::enabled(bool value)
         enableSystemBroadcast(false);
         _platform.closeMultiCast();
         _enabled = false;
+#ifdef KNX_TCP
+        tcpStop();
+#endif
 #ifdef KNX_IS_ROUTER
         flushTxQueue();
 #endif
@@ -1085,7 +1107,13 @@ bool IpDataLinkLayer::sendUniCastCounted(uint32_t addr, uint16_t port, uint8_t* 
 // A control datagram (SEARCH responses) is no KNX message: PID 74 when it leaves, never PID 72 (03_08_05 2.3.4).
 bool IpDataLinkLayer::sendControlUniCast(uint32_t addr, uint16_t port, uint8_t* buffer, uint16_t len)
 {
+#ifdef KNX_TCP
+    // 03_08_02 8.4.1 p.43: the answer to a request received over TCP goes back on that connection
+    const bool sent = _replyTcpSlot >= 0 ? _platform.sendBytesTcp((uint8_t)_replyTcpSlot, buffer, len)
+                                         : _platform.sendBytesUniCast(addr, port, buffer, len);
+#else
     const bool sent = _platform.sendBytesUniCast(addr, port, buffer, len);
+#endif
     if (sent && _counters != nullptr)
         _counters->incrementTransmitToIp();
     return sent;
@@ -1204,4 +1232,223 @@ void IpDataLinkLayer::sendLimitRecord(uint32_t now)
     if (_sendCount < kSendLimit)
         _sendCount++;
 }
+#ifdef KNX_TCP
+void IpDataLinkLayer::tcpStart()
+{
+    for (uint8_t i = 0; i < KNX_TCP_CONNECTIONS; i++)
+        _tcpFs[i] = TcpFrameState();
+    // the control endpoint takes UDP and TCP on the same port (03_08_02 8.6.3.3 p.51)
+    _tcpListening = _platform.setupTcpServer(KNXIP_MULTICAST_PORT);
+    _tcpSetupMs = millis();
+}
+
+void IpDataLinkLayer::tcpStop()
+{
+    if (_tcpListening)
+        _platform.closeTcpServer();
+    _tcpListening = false;
+    for (uint8_t i = 0; i < KNX_TCP_CONNECTIONS; i++)
+    {
+        if (_tcpFs[i].id != 0)
+            dropTcpInner(i, _tcpFs[i].id);
+        _tcpFs[i] = TcpFrameState();
+        _platform.tcpSlotRelease(i);
+    }
+}
+
+void IpDataLinkLayer::dropTcpInner(uint8_t slot, uint32_t id)
+{
+    // closing a TCP connection closes every connection inside it (03_08_02 8.4.3.5 p.46)
+#ifdef KNX_TUNNELING
+    _ipTunnelServer.dropTcpChannels(slot, id);
+#else
+    (void)slot;
+    (void)id;
+#endif
+}
+
+bool IpDataLinkLayer::tcpInnerActive(uint8_t slot, uint32_t id)
+{
+#ifdef KNX_TUNNELING
+    return _ipTunnelServer.hasTcpChannel(slot, id);
+#else
+    (void)slot;
+    (void)id;
+    return false;
+#endif
+}
+
+void IpDataLinkLayer::closeTcpConnection(uint8_t slot)
+{
+    if (_tcpFs[slot].id != 0)
+        dropTcpInner(slot, _tcpFs[slot].id);
+    _tcpFs[slot] = TcpFrameState();
+    _platform.closeTcp(slot);
+}
+
+void IpDataLinkLayer::tcpSyncSlot(uint8_t slot, uint32_t now)
+{
+    TcpFrameState& fs = _tcpFs[slot];
+    const uint32_t id = _platform.tcpConnectionId(slot);
+    if (id != fs.id)
+    {
+        if (fs.id != 0)
+            dropTcpInner(slot, fs.id); // the previous connection in this slot is gone, maybe closed from a network callback
+        fs = TcpFrameState();
+        fs.id = id;
+        fs.lastRxMs = now; // an idle connection times out 10 s after it was set up (08_TSSK 2.5.17)
+    }
+    if (id == 0)
+        _platform.tcpSlotRelease(slot); // its inner state is gone: a new connection may take the slot
+}
+
+void IpDataLinkLayer::loopTcp()
+{
+    if (!_enabled)
+        return;
+    const uint32_t now = millis();
+    if (!_tcpListening)
+    {
+        if ((uint32_t)(now - _tcpSetupMs) < kTcpSetupRetryMs)
+            return;
+        _tcpListening = _platform.setupTcpServer(KNXIP_MULTICAST_PORT);
+        _tcpSetupMs = now;
+        if (!_tcpListening)
+            return;
+    }
+    _platform.loopTcpServer();
+    for (uint8_t slot = 0; slot < KNX_TCP_CONNECTIONS; slot++)
+        tcpSyncSlot(slot, now);
+    uint8_t frame[KNX_TCP_FRAME_CAP];
+
+    for (uint8_t slot = 0; slot < KNX_TCP_CONNECTIONS; slot++)
+    {
+        TcpFrameState& fs = _tcpFs[slot];
+        const uint32_t id = fs.id;
+        if (id == 0)
+            continue;
+
+        uint32_t consumed = 0;
+        uint16_t avail = _platform.tcpAvailable(slot);
+        uint8_t frames = 0;
+        bool closed = false;
+        // 03_08_02 Core 8.4.3.3 p.45: frames are recovered from the octet stream by their header
+        while (!closed)
+        {
+            // rest of an oversized frame: skipped, the connection stays (up to 65535 octets)
+            if (fs.skip > 0)
+            {
+                const uint16_t n = _platform.tcpConsume(slot, fs.skip < avail ? (uint16_t)fs.skip : avail);
+                fs.skip -= n;
+                consumed += n;
+                avail -= n;
+                if (fs.skip > 0)
+                    break;
+            }
+            if (avail < KNXIP_HEADER_LEN || frames >= kRxPerLoop)
+                break; // wait for the rest; a partial frame is no error
+            uint8_t hdr[KNXIP_HEADER_LEN];
+            // a slot closed from a network callback is not taken again before tcpSyncSlot(): the id tells
+            if (_platform.tcpPeek(slot, hdr, sizeof(hdr)) != sizeof(hdr) || _platform.tcpConnectionId(slot) != id)
+            {
+                closed = true;
+                break;
+            }
+            const uint16_t total = getWord(hdr + 4);
+            if (hdr[0] != KNXIP_HEADER_LEN || hdr[1] != KNXIP_PROTOCOL_VERSION || total < KNXIP_HEADER_LEN)
+            {
+                closeTcpConnection(slot); // header not well-formed: close the TCP connection
+                closed = true;
+                break;
+            }
+            if (total > KNX_TCP_FRAME_CAP)
+            {
+                _platform.tcpConsume(slot, KNXIP_HEADER_LEN); // longer than the receive buffer: skip the body
+                fs.skip = total - KNXIP_HEADER_LEN;
+                consumed += KNXIP_HEADER_LEN;
+                avail -= KNXIP_HEADER_LEN;
+                continue;
+            }
+            if (avail < total)
+                break;
+            if (_platform.tcpPeek(slot, frame, total) != total || _platform.tcpConnectionId(slot) != id)
+            {
+                closed = true;
+                break;
+            }
+            _platform.tcpConsume(slot, total);
+            consumed += total;
+            frames++;
+            dispatchTcpFrame(frame, total, slot, id);
+            if (fs.id != id || _platform.tcpConnectionId(slot) != id)
+            {
+                closed = true; // closed while the frame was handled: tcpSyncSlot() drops what was inside it
+                break;
+            }
+            avail = _platform.tcpAvailable(slot);
+        }
+        if (closed)
+            continue;
+
+        // Receive timeout (8.4.3.2a p.44, 8.4.3.3 p.45): restarted by every received octet; none while an inner
+        // connection is active. Octets arrived when some were consumed or the ring holds more than after the last pass.
+        const uint16_t left = _platform.tcpAvailable(slot);
+        if (consumed > 0 || left > fs.lastAvail)
+            fs.lastRxMs = now;
+        fs.lastAvail = left;
+        if (tcpInnerActive(slot, id))
+            fs.lastRxMs = now; // the 10 s start over when the last inner connection ends (08_TSSK 2.5.17)
+        else if ((uint32_t)(now - fs.lastRxMs) >= KNX_TCP_IDLE_MS)
+            closeTcpConnection(slot);
+    }
+}
+
+void IpDataLinkLayer::dispatchTcpFrame(uint8_t* frame, uint16_t length, uint8_t slot, uint32_t id)
+{
+#ifdef KNX_ACTIVITYCALLBACK
+    if (_dllcb)
+        _dllcb->activity((_netIndex << KNX_ACTIVITYCALLBACK_NET) | (KNX_ACTIVITYCALLBACK_DIR_RECV << KNX_ACTIVITYCALLBACK_DIR));
+#endif
+    _replyTcpSlot = slot;
+    switch ((KnxIpServiceType)getWord(frame + 2))
+    {
+        case DescriptionRequest:
+        {
+            // 03_08_02 7.7.2 p.36: answered on this connection, which stays open; 8.6.2.1 p.49: TCP route back only
+            if (length < KNXIP_HEADER_LEN + LEN_IPHPAI)
+                break;
+            KnxIpDescriptionRequest descReq(frame, length);
+            if (descReq.hpaiCtrl().code() != IPV4_TCP || descReq.hpaiCtrl().ipAddress() != 0 || descReq.hpaiCtrl().ipPortNumber() != 0)
+                break;
+            KnxIpDescriptionResponse descRes(_ipParameters, _deviceObject);
+            sendControlUniCast(0, 0, descRes.data(), descRes.totalLength());
+            break;
+        }
+#if KNX_SERVICE_FAMILY_CORE >= 2
+        case SearchRequestExt:
+            // to the control endpoint over UDP or TCP (03_08_02 7.6.3.1 p.33)
+            if (length >= KNXIP_HEADER_LEN + LEN_IPHPAI)
+                loopHandleSearchRequestExtended(frame, length, 0, 0);
+            break;
+#endif
+        // Discovery is UDP only (7.6.1 p.31, 8.6.3.2 p.50); routing is multicast (8.4.1 p.43). Skipped, the
+        // connection stays open (8.4.3.3 p.45), like every service not handled here.
+        case SearchRequest:
+        case RoutingIndication:
+        case RoutingSystemBroadcast:
+        case RoutingLostMessage:
+        case RoutingBusy:
+            break;
+        default:
+#ifdef KNX_TUNNELING
+            _ipTunnelServer.HandleTcpFrame(frame, length, slot, id, _platform.tcpRemoteIp(slot));
+#else
+            (void)id;
+#endif
+            break;
+    }
+    _replyTcpSlot = -1;
+}
+#endif
+
 #endif

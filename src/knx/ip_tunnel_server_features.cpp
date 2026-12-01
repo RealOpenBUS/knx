@@ -229,7 +229,7 @@ void IpTunnelServer::sendTunnelDatagram(KnxIpTunnelConnection* t, uint8_t* datag
     datagram[LEN_KNXIP_HEADER + 1] = t->ChannelId;
     datagram[LEN_KNXIP_HEADER + 2] = t->SequenceCounter_S++;
     // no FIFO in this build: a failed send is a permanent loss
-    if (sendCounted(t->IpAddress, t->PortData, datagram, length))
+    if (sendToTunnel(t, false, datagram, length))
         bumpTo(t->StatToClient);
     else
         bumpTo(t->StatTxDrop); // not a KNX telegram: no count in PID 72

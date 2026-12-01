@@ -108,6 +108,18 @@ class IpTunnelServer
      */
     static bool fromTunnelPeer(const KnxIpTunnelConnection* tun, uint32_t src_addr);
     bool HandleIpFrame(uint8_t* buffer, uint16_t length, uint32_t& src_addr, uint16_t& src_port);
+#ifdef KNX_TCP
+    /**
+     * @brief A frame received on the TCP connection in slot (generation id, peer remoteIp in host order).
+     * Replies go back on that connection; channels opened here belong to it (03_08_02 Core 8.4.3.5 p.46).
+     * @return false: a service the tunnel server does not take; the caller skips it.
+     */
+    bool HandleTcpFrame(uint8_t* buffer, uint16_t length, uint8_t slot, uint32_t id, uint32_t remoteIp);
+    /** @brief Any channel open on the TCP connection (slot, id)? */
+    bool hasTcpChannel(uint8_t slot, uint32_t id) const;
+    /** @brief The TCP connection (slot, id) is gone: its channels end without a frame (Core 8.4.3.5 p.46); returns the count. */
+    uint8_t dropTcpChannels(uint8_t slot, uint32_t id);
+#endif
 
     // Read-only tunnel introspection for diagnostics/UI (display widget, group objects).
     // "Data" tunnels only: the first KNX_TUNNELING slots; device-management connections are excluded.
@@ -411,6 +423,31 @@ class IpTunnelServer
     // Funnel for every datagram this server emits: PID 74 (PID_MSG_TRANSMIT_TO_IP) counts each one that leaves
     // (03_08_03 2.5.25). A failure is no PID 72 loss here: a control datagram is no KNX message, the FIFO head is resent.
     bool sendCounted(uint32_t addr, uint16_t port, uint8_t* buffer, uint16_t len);
+#ifdef KNX_TCP
+    // Answer to the request being handled: over its TCP connection, else sendCounted(addr, port).
+    bool reply(uint32_t addr, uint16_t port, uint8_t* buffer, uint16_t len);
+    // To channel t: its data endpoint (ctrl false) or its control endpoint (ctrl true), over its TCP connection if it has one.
+    bool sendToTunnel(const KnxIpTunnelConnection* t, bool ctrl, uint8_t* buffer, uint16_t len);
+    // fromTunnelPeer()/control-peer check plus: the channel rides on the transport the request came over.
+    bool peerData(const KnxIpTunnelConnection* tun, uint32_t src_addr) const;
+    bool peerCtrl(const KnxIpTunnelConnection* tun, uint32_t src_addr) const;
+    bool sameTransport(const KnxIpTunnelConnection* tun) const;
+#else
+    // Without TCP every answer and channel is UDP: the plain sends and peer checks, inline.
+    bool reply(uint32_t addr, uint16_t port, uint8_t* buffer, uint16_t len) { return sendCounted(addr, port, buffer, len); }
+    bool sendToTunnel(const KnxIpTunnelConnection* t, bool ctrl, uint8_t* buffer, uint16_t len)
+    {
+        return ctrl ? sendCounted(t->IpCtrl, t->PortCtrl, buffer, len) : sendCounted(t->IpAddress, t->PortData, buffer, len);
+    }
+    bool peerData(const KnxIpTunnelConnection* tun, uint32_t src_addr) const { return fromTunnelPeer(tun, src_addr); }
+    bool peerCtrl(const KnxIpTunnelConnection* tun, uint32_t src_addr) const;
+#endif
+#ifdef KNX_TCP
+    uint8_t _rxTcpSlot = KnxIpTunnelConnection::NoTcp; // transport of the request being handled; NoTcp: UDP
+    uint32_t _rxTcpId = 0;
+    // TCP channels have no send FIFO: no acknowledge comes back (03_08_04 2.6.2 p.10); the datagram goes out at once.
+    void sendTcpDirect(KnxIpTunnelConnection* t, uint16_t svc, const uint8_t* body, uint16_t bodyLen);
+#endif
     // A busmonitor frame: sendCounted(), and a failure counts in PID 72.
     bool sendMessageCounted(uint32_t addr, uint16_t port, uint8_t* buffer, uint16_t len);
     // PID 72 and lostToIp: n KNX messages finally lost on the way to IP (03_08_03 2.5.23 p.15).

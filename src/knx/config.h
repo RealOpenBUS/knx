@@ -95,6 +95,11 @@
 #ifdef USE_IP
 #define KNX_HAS_IP
 #endif
+
+#include "knx_tcp_config.h"
+#if defined(KNX_TCP) && !defined(USE_IP)
+#error "KNX_TCP needs an IP medium (USE_IP)"
+#endif
 #ifdef USE_RF
 #define KNX_HAS_RF
 #endif

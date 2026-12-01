@@ -616,4 +616,180 @@ bool RP2040ArduinoPlatform::sendBytesUniCast(uint32_t addr, uint16_t port, uint8
 }
 #endif
 
+#if defined(KNX_TCP) && defined(KNX_RP2040_HAVE_IGMP)
+#include <lwip/tcp.h>
+
+// What the peer may send and the KNX loop has not consumed is at most the receive window, so a ring that holds TCP_WND
+// octets takes every received pbuf whole at once: no pbuf is kept, none is refused, lwIP heap and pool are not held.
+static_assert(KNX_TCP_RX_RING - 1 >= TCP_WND, "KNX_TCP_RX_RING must hold the TCP receive window (TCP_WND)");
+
+RP2040ArduinoPlatform* RP2040ArduinoPlatform::_tcpOwner = nullptr;
+
+bool RP2040ArduinoPlatform::setupTcpServer(uint16_t port)
+{
+    LWIPMutex lock;
+    if (_tcpListen == nullptr)
+    {
+        struct tcp_pcb* pcb = tcp_new();
+        if (pcb == nullptr)
+            return false;
+        if (tcp_bind(pcb, IP_ADDR_ANY, port) != ERR_OK)
+        {
+            tcp_close(pcb);
+            return false;
+        }
+        struct tcp_pcb* listen = tcp_listen(pcb); // frees pcb on success
+        if (listen == nullptr)
+        {
+            tcp_close(pcb);
+            return false;
+        }
+        _tcpOwner = this;
+        _tcpListen = listen;
+        tcp_arg(listen, this);
+        tcp_accept(listen, tcpOnAccept);
+    }
+    _tcpAccepting = true;
+    return true;
+}
+
+void RP2040ArduinoPlatform::closeTcpServer()
+{
+    LWIPMutex lock;
+    for (uint8_t i = 0; i < KNX_TCP_CONNECTIONS; i++)
+        tcpRelease(i);
+    // the listener stays bound to ANY: closed and bound again it would get ERR_USE while the closed connections
+    // linger on the port (FIN_WAIT, TIME_WAIT 2 MSL); accept refuses until setupTcpServer()
+    _tcpAccepting = false;
+}
+
+void RP2040ArduinoPlatform::tcpRelease(uint8_t slot)
+{
+    struct tcp_pcb* pcb = (struct tcp_pcb*)tcpHandle(slot);
+    if (pcb != nullptr)
+    {
+        // callbacks off before the close: events of a pcb in TIME_WAIT must not reach a slot used again
+        tcp_arg(pcb, nullptr);
+        tcp_recv(pcb, nullptr);
+        tcp_err(pcb, nullptr);
+        // the octets in the ring are given up with the connection: with the window not full again tcp_close() would
+        // send RST and drop a queued answer instead of FIN (lwIP tcp.c tcp_close_shutdown)
+        if (_tcpUnrecved[slot] > 0)
+            tcp_recved(pcb, _tcpUnrecved[slot]);
+        if (tcp_close(pcb) != ERR_OK)
+            tcp_abort(pcb);
+    }
+    _tcpUnrecved[slot] = 0;
+    tcpSlotClosed(slot);
+}
+
+void RP2040ArduinoPlatform::closeTcp(uint8_t slot)
+{
+    LWIPMutex lock;
+    tcpRelease(slot);
+}
+
+bool RP2040ArduinoPlatform::sendBytesTcp(uint8_t slot, const uint8_t* buffer, uint16_t len)
+{
+    LWIPMutex lock;
+    struct tcp_pcb* pcb = (struct tcp_pcb*)tcpHandle(slot);
+    if (pcb == nullptr || tcp_sndbuf(pcb) < len)
+        return false;
+    if (tcp_write(pcb, buffer, len, TCP_WRITE_FLAG_COPY) != ERR_OK)
+        return false;
+    tcp_output(pcb);
+    return true;
+}
+
+void RP2040ArduinoPlatform::loopTcpServer()
+{
+    // the receive window opens by what the KNX loop consumed from the ring since the last pass
+    for (uint8_t i = 0; i < KNX_TCP_CONNECTIONS; i++)
+    {
+        if (_tcpUnrecved[i] == 0 || tcpAvailable(i) >= _tcpUnrecved[i]) // read without the lock: at worst one pass late
+            continue;
+        LWIPMutex lock;
+        struct tcp_pcb* pcb = (struct tcp_pcb*)tcpHandle(i);
+        const uint16_t inRing = tcpAvailable(i);
+        if (pcb != nullptr && inRing < _tcpUnrecved[i])
+        {
+            tcp_recved(pcb, _tcpUnrecved[i] - inRing);
+            _tcpUnrecved[i] = inRing;
+        }
+    }
+}
+
+err_t RP2040ArduinoPlatform::tcpOnAccept(void* arg, struct tcp_pcb* pcb, err_t err)
+{
+    RP2040ArduinoPlatform* self = (RP2040ArduinoPlatform*)arg;
+    if (err != ERR_OK || pcb == nullptr || self == nullptr)
+        return ERR_VAL;
+    const int slot = self->_tcpAccepting ? self->tcpSlotOpen(lwip_htonl(ip4_addr_get_u32(ip_2_ip4(&pcb->remote_ip)))) : -1;
+    if (slot < 0)
+    {
+        tcp_abort(pcb); // no free slot or not accepting: the connection is not created, no KNXnet/IP answer (Core 8.4.3.1 p.44)
+        return ERR_ABRT;
+    }
+    self->tcpHandle((uint8_t)slot, pcb);
+    self->_tcpUnrecved[slot] = 0;
+    tcp_arg(pcb, (void*)(uintptr_t)slot);
+    tcp_recv(pcb, tcpOnRecv);
+    tcp_err(pcb, tcpOnErr);
+    tcp_nagle_disable(pcb);
+    return ERR_OK;
+}
+
+err_t RP2040ArduinoPlatform::tcpOnRecv(void* arg, struct tcp_pcb* pcb, struct pbuf* p, err_t err)
+{
+    RP2040ArduinoPlatform* self = _tcpOwner;
+    const uint8_t slot = (uint8_t)(uintptr_t)arg;
+    if (self == nullptr || self->tcpHandle(slot) != pcb)
+    {
+        if (p != nullptr)
+            pbuf_free(p);
+        tcp_abort(pcb);
+        return ERR_ABRT;
+    }
+    if (p == nullptr || err != ERR_OK)
+    {
+        if (p != nullptr)
+            pbuf_free(p);
+        self->tcpRelease(slot); // FIN: half-closed, closed at once (Core 8.4.3.3 p.45)
+        return ERR_OK;
+    }
+    uint16_t took = 0;
+    for (struct pbuf* q = p; q != nullptr; q = q->next)
+        took += self->tcpPush(slot, (const uint8_t*)q->payload, q->len);
+    const bool whole = took == p->tot_len;
+    pbuf_free(p);
+    if (!whole)
+    {
+        // more than the free ring: not reachable from the peer while the ring holds TCP_WND, lwIP trims every segment to
+        // rcv_wnd (tcp_in.c tcp_receive, "other end overran receive window"); the stream would lose octets, so it ends
+        tcp_arg(pcb, nullptr);
+        tcp_recv(pcb, nullptr);
+        tcp_err(pcb, nullptr);
+        tcp_abort(pcb);
+        self->tcpHandle(slot, nullptr);
+        self->_tcpUnrecved[slot] = 0;
+        self->tcpSlotClosed(slot);
+        return ERR_ABRT;
+    }
+    self->_tcpUnrecved[slot] += took;
+    return ERR_OK;
+}
+
+void RP2040ArduinoPlatform::tcpOnErr(void* arg, err_t err)
+{
+    (void)err;
+    RP2040ArduinoPlatform* self = _tcpOwner;
+    if (self == nullptr)
+        return;
+    const uint8_t slot = (uint8_t)(uintptr_t)arg;
+    self->tcpHandle(slot, nullptr); // lwIP has freed the pcb already
+    self->_tcpUnrecved[slot] = 0;
+    self->tcpSlotClosed(slot);
+}
+#endif
+
 #endif

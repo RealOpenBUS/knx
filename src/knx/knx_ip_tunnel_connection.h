@@ -15,6 +15,11 @@ class KnxIpTunnelConnection
     uint16_t PortCtrl = 0;
     uint32_t IpCtrl = 0; // control endpoint IP: where the CONNECT_RESPONSE went (control HPAI, or UDP source if 0)
     uint32_t IpConnSrc = 0; // UDP source of the CONNECT_REQUEST; a control request from it also counts as the client's
+#ifdef KNX_TCP
+    static constexpr uint8_t NoTcp = 0xFF;
+    uint8_t TcpSlot = NoTcp; // platform slot of the TCP connection that carries the channel; NoTcp: UDP
+    uint32_t TcpId = 0;      // generation of that connection (Platform::tcpConnectionId); 0 on UDP
+#endif
     uint8_t SequenceCounter_S = 0;
     uint8_t SequenceCounter_R = 255;
 #ifdef KNX_TUNNEL_SPILL

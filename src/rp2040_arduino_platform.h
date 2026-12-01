@@ -35,6 +35,11 @@
 // The KNXnet/IP socket exists only with an IP transport; KNX_NETIF above is set for TP-only builds as well.
 #if defined(KNX_IP_LAN) || defined(KNX_IP_WIFI)
 #define KNX_RP2040_HAVE_IGMP
+#ifdef KNX_TCP
+#include <lwip/err.h>
+struct tcp_pcb;
+struct pbuf;
+#endif
 #endif
 
 #if USE_KNX_DMA_UART == 1
@@ -147,6 +152,25 @@ public:
     public: uint32_t lastMulticastDestination() override;
     protected: IPAddress mcastaddrExtra;
     protected: uint8_t _lastDstClass = 0; // destination class of the datagram last read
+    #ifdef KNX_TCP
+    public:
+    // KNXnet/IP over TCP on raw lwIP (03_08_02 Core 8.4.3); octets go into the ring in the lwIP callback, the receive
+    // window opens again in loopTcpServer() by what the KNX loop consumed
+    bool setupTcpServer(uint16_t port) override;
+    void closeTcpServer() override;
+    void loopTcpServer() override;
+    bool sendBytesTcp(uint8_t slot, const uint8_t* buffer, uint16_t len) override;
+    void closeTcp(uint8_t slot) override;
+    protected:
+    static err_t tcpOnAccept(void* arg, struct tcp_pcb* pcb, err_t err);
+    static err_t tcpOnRecv(void* arg, struct tcp_pcb* pcb, struct pbuf* p, err_t err);
+    static void tcpOnErr(void* arg, err_t err);
+    void tcpRelease(uint8_t slot); // caller holds the lwIP lock or runs in an lwIP callback
+    struct tcp_pcb* _tcpListen = nullptr; // bound once, kept: a new bind to the port fails while old pcbs linger (SO_REUSE 0)
+    volatile bool _tcpAccepting = false;
+    volatile uint16_t _tcpUnrecved[KNX_TCP_CONNECTIONS] = {}; // octets put into the ring and not yet given back to the window
+    static RP2040ArduinoPlatform* _tcpOwner;
+    #endif
     #endif
     protected: pin_size_t _rxPin = UART_PIN_NOT_DEFINED; 
     protected: pin_size_t _txPin = UART_PIN_NOT_DEFINED;

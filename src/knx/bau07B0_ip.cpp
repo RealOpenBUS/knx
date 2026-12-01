@@ -155,6 +155,9 @@ void Bau07B0IP::softRestart()
 void Bau07B0IP::loop()
 {
     _ipLayer.loop();   // KNXnet/IP endpoint: pumps discovery + tunnel
+#ifdef KNX_TCP
+    _ipLayer.loopTcp(); // KNXnet/IP over TCP (03_08_02 8.4.3)
+#endif
     _tpLayer.loop();   // bus
     BauSystemBDevice::loop();
     _ipTunnelServer.loop();

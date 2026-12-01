@@ -486,3 +486,125 @@ FlashCallbackCommit Platform::callbackFlashCommit()
    return _callbackFlashCommit;
 }
 #endif
+
+#ifdef KNX_TCP
+#include <atomic>
+#include <string.h>
+
+uint32_t Platform::tcpConnectionId(uint8_t slot) const
+{
+    return slot < KNX_TCP_CONNECTIONS ? _tcpSlots[slot].id : 0;
+}
+
+uint32_t Platform::tcpRemoteIp(uint8_t slot) const
+{
+    return slot < KNX_TCP_CONNECTIONS && _tcpSlots[slot].id != 0 ? _tcpSlots[slot].remoteIp : 0;
+}
+
+uint16_t Platform::tcpAvailable(uint8_t slot) const
+{
+    if (slot >= KNX_TCP_CONNECTIONS)
+        return 0;
+    const uint16_t head = _tcpSlots[slot].head;
+    const uint16_t tail = _tcpSlots[slot].tail;
+    return head >= tail ? head - tail : (uint16_t)(KNX_TCP_RX_RING - tail + head);
+}
+
+uint16_t Platform::tcpFreeSpace(uint8_t slot) const
+{
+    if (slot >= KNX_TCP_CONNECTIONS)
+        return 0;
+    return (uint16_t)(KNX_TCP_RX_RING - 1 - tcpAvailable(slot)); // one cell stays empty: head == tail means empty
+}
+
+uint16_t Platform::tcpPeek(uint8_t slot, uint8_t* buffer, uint16_t len) const
+{
+    const uint16_t avail = tcpAvailable(slot); // 0 for a slot out of range
+    const uint16_t n = len < avail ? len : avail;
+    if (n == 0)
+        return 0;
+    uint16_t tail = _tcpSlots[slot].tail;
+    for (uint16_t i = 0; i < n; i++)
+    {
+        buffer[i] = _tcpSlots[slot].ring[tail];
+        tail = (uint16_t)(tail + 1 == KNX_TCP_RX_RING ? 0 : tail + 1);
+    }
+    return n;
+}
+
+uint16_t Platform::tcpConsume(uint8_t slot, uint16_t len)
+{
+    const uint16_t avail = tcpAvailable(slot);
+    const uint16_t n = len < avail ? len : avail;
+    if (n == 0)
+        return 0;
+    std::atomic_signal_fence(std::memory_order_seq_cst); // reads of the ring before the tail moves
+    _tcpSlots[slot].tail = (uint16_t)((_tcpSlots[slot].tail + n) % KNX_TCP_RX_RING);
+    return n;
+}
+
+uint16_t Platform::tcpPush(uint8_t slot, const uint8_t* data, uint16_t len)
+{
+    if (slot >= KNX_TCP_CONNECTIONS || _tcpSlots[slot].id == 0)
+        return 0;
+    const uint16_t room = tcpFreeSpace(slot);
+    const uint16_t n = len < room ? len : room;
+    uint16_t head = _tcpSlots[slot].head;
+    for (uint16_t i = 0; i < n; i++)
+    {
+        _tcpSlots[slot].ring[head] = data[i];
+        head = (uint16_t)(head + 1 == KNX_TCP_RX_RING ? 0 : head + 1);
+    }
+    std::atomic_signal_fence(std::memory_order_seq_cst); // ring writes before the head moves
+    _tcpSlots[slot].head = head;
+    return n;
+}
+
+int Platform::tcpSlotOpen(uint32_t remoteIp)
+{
+    for (uint8_t i = 0; i < KNX_TCP_CONNECTIONS; i++)
+        if (!_tcpSlots[i].reserved)
+        {
+            _tcpSlots[i].reserved = true;
+            _tcpSlots[i].head = 0;
+            _tcpSlots[i].tail = 0;
+            _tcpSlots[i].remoteIp = remoteIp;
+            _tcpSlots[i].handle = nullptr;
+            if (_tcpNextId == 0)
+                _tcpNextId = 1;
+            std::atomic_signal_fence(std::memory_order_seq_cst);
+            _tcpSlots[i].id = _tcpNextId++;
+            return i;
+        }
+    return -1;
+}
+
+void Platform::tcpSlotClosed(uint8_t slot)
+{
+    if (slot >= KNX_TCP_CONNECTIONS)
+        return;
+    _tcpSlots[slot].id = 0;
+    std::atomic_signal_fence(std::memory_order_seq_cst);
+    _tcpSlots[slot].handle = nullptr;
+    _tcpSlots[slot].remoteIp = 0;
+    _tcpSlots[slot].head = 0;
+    _tcpSlots[slot].tail = 0;
+}
+
+void Platform::tcpSlotRelease(uint8_t slot)
+{
+    if (slot < KNX_TCP_CONNECTIONS && _tcpSlots[slot].id == 0)
+        _tcpSlots[slot].reserved = false;
+}
+
+void* Platform::tcpHandle(uint8_t slot) const
+{
+    return slot < KNX_TCP_CONNECTIONS ? _tcpSlots[slot].handle : nullptr;
+}
+
+void Platform::tcpHandle(uint8_t slot, void* handle)
+{
+    if (slot < KNX_TCP_CONNECTIONS)
+        _tcpSlots[slot].handle = handle;
+}
+#endif
