@@ -413,12 +413,17 @@ class IpTunnelServer
     bool _timeInit = false;
 
     // Cached copy of PID_ADDITIONAL_INDIVIDUAL_ADDRESSES for isConfiguredTunnelPa(). 32 bytes so the TP
-    // acknowledge path never walks the property store. Refreshed from loop() once a second, which is far
-    // faster than an ETS download can change the list and then run an address-in-use check.
+    // acknowledge path never walks the property store. Refreshed from loop() once a second and at the end of
+    // the loop pass in which PID 53 was written.
     uint16_t _tunnelPaPool[KNX_TUNNELING] = {0};
     uint8_t _tunnelPaPoolCount = 0;
     uint32_t _tunnelPaPoolMs = 0;
     void refreshTunnelPaPool();
+    // T_Connect to a PID 53 entry no tunnel held; sendIdleDisconnect() decides in loop(), outside the receive path.
+    // One entry: a second T_Connect before the next loop() pass replaces the first.
+    uint16_t _idleDisconnectFrom = 0;
+    uint16_t _idleDisconnectTo = 0;
+    void sendIdleDisconnect();
     // conn carries the per-session counters into the history entry; nullptr for a refused connect.
     void copyCounters(TunnelEvent& e, const KnxIpTunnelConnection& c) const;
     void recordTunnelSession(uint32_t ip, uint16_t pa, uint8_t type, unsigned long startMillis, uint8_t reason,

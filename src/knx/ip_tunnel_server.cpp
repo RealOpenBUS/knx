@@ -4,6 +4,7 @@
 #include "ip_tunnel_server.h"
 
 #include "cemi_server.h"
+#include "data_link_layer.h"
 #include "knx_ip_config_request.h"
 #include "knx_ip_connect_request.h"
 #include "knx_ip_connect_response.h"
@@ -496,12 +497,16 @@ void IpTunnelServer::loop()
     const uint32_t nowMs = millis();
     if (!_timeInit) { _lastMs = nowMs; _timeInit = true; }
 
-    // Keep the acknowledge-path copy of the tunnelling addresses current (see isConfiguredTunnelPa).
-    if (!_tunnelPaPoolMs || (uint32_t)(nowMs - _tunnelPaPoolMs) >= 1000)
+    // Keep the acknowledge-path copy of the tunnelling addresses current (see isConfiguredTunnelPa): once a
+    // second and at the end of a loop pass that wrote PID 53; TP frames of that pass still saw the old copy.
+    const bool written = _ipParameters.takeTunnelAddressesWritten();
+    if (written || !_tunnelPaPoolMs || (uint32_t)(nowMs - _tunnelPaPoolMs) >= 1000)
     {
         _tunnelPaPoolMs = nowMs;
         refreshTunnelPaPool();
     }
+    if (_idleDisconnectFrom != 0)
+        sendIdleDisconnect();
     _msAcc += (uint32_t)(nowMs - _lastMs);
     _lastMs = nowMs;
     while (_msAcc >= 1000) { _msAcc -= 1000; _uptimeS++; }
@@ -730,6 +735,14 @@ void IpTunnelServer::dataIndicationToTunnel(CemiFrame& frame)
 
     if (tun == nullptr)
     {
+        // 03_08_04 2.2.2 p.7: a T_Connect to a PID 53 entry no tunnel holds is queued for a T_Disconnect from that
+        // entry (sendIdleDisconnect)
+        const uint16_t dst = frame.destinationAddress();
+        if (frame.tpdu().type() == Connect && dst != _deviceObject.individualAddress() && isConfiguredTunnelPa(dst))
+        {
+            _idleDisconnectFrom = dst;
+            _idleDisconnectTo = frame.sourceAddress();
+        }
 #ifdef KNX_LOG_TUNNELING
         print("Found no Tunnel for IA: ");
         println(frame.destinationAddress(), 16);
@@ -738,6 +751,32 @@ void IpTunnelServer::dataIndicationToTunnel(CemiFrame& frame)
     }
 
     sendFrameToTunnel(tun, frame);
+}
+
+void IpTunnelServer::sendIdleDisconnect()
+{
+    const uint16_t from = _idleDisconnectFrom;
+    _idleDisconnectFrom = 0;
+    DataLinkLayer* dll = _cemiServer.dataLinkLayer();
+    // none for a list the interface filled itself (ETS may have given its addresses to devices of the line), for an
+    // address a tunnel holds (opened since, or the T_Connect came from it), or one a PID 53 write of the same pass
+    // removed: the copy is fresh here, the hook may have read the old one
+    if (dll == nullptr || _ipParameters.tunnelAddressesFilled() || isTunnelAddress(from) || !isConfiguredTunnelPa(from))
+        return;
+
+    // sent as a tunnel's L_Data.req: to the checker's tunnel, else on TP and/or routed by the checker's address
+    CemiFrame frame(0);
+    frame.messageCode(L_data_req);
+    frame.frameType(StandardFrame);
+    frame.repetition(RepetitionAllowed);
+    frame.priority(SystemPriority);
+    frame.ack(AckRequested);
+    frame.addressType(IndividualAddress);
+    frame.hopCount(6);
+    frame.sourceAddress(from);
+    frame.destinationAddress(_idleDisconnectTo);
+    frame.tpdu().type(Disconnect);
+    dll->dataRequestFromTunnel(frame);
 }
 
 void IpTunnelServer::sendFrameToTunnel(KnxIpTunnelConnection* tunnel, CemiFrame& frame)

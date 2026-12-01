@@ -206,8 +206,8 @@ TPAckType Bau07B0IP::isAckRequired(uint16_t address, bool isGrpAddr)
     // transmitted: an earlier attempt fabricated a T_Disconnect here and the un-acked TX became a
     // Protocol-Error on the NCN.
     // SCOPE: isTunnelAddress() matches the addresses of OPEN connections, so this defends those and NOT the
-    // configured-but-unconnected ones the clause is really about. Closing that half needs the pool cached
-    // off the TP hot path, plus a T_Disconnect for the connection-oriented check (03_05_02 2.19).
+    // configured-but-unconnected ones the clause is really about; those are acknowledged below, and a T_Connect to
+    // an ETS-written one gets a T_Disconnect from IpTunnelServer.
     if (_ipTunnelServer.isTunnelAddress(address))
         return TPAckType::AckReqAck;
 #else

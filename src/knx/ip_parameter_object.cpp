@@ -524,6 +524,8 @@ void IpParameterObject::writeProperty(PropertyID id, uint16_t start, uint8_t* da
 #endif
     InterfaceObject::writeProperty(id, start, data, count);
 #ifdef KNX_TUNNELING
+    if (id == PID_ADDITIONAL_INDIVIDUAL_ADDRESSES)
+        _tunnelAddressesWritten = true;
     // a refused write (count 0) leaves the list empty: fill it again at once instead of at the next refresh
     if (replacesFilled && count == 0)
         fillTunnelAddresses();
@@ -585,6 +587,7 @@ void IpParameterObject::masterReset(EraseCode eraseCode, uint8_t channel)
 #ifdef KNX_TUNNELING
     clearProperty(property(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES));
     _tunnelAddressesFilled = false;
+    _tunnelAddressesWritten = true;
     clearProperty(property(PID_CUSTOM_RESERVED_TUNNELS_CTRL));
     clearProperty(property(PID_CUSTOM_RESERVED_TUNNELS_IP));
 #endif

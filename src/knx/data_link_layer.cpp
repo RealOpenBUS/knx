@@ -210,11 +210,11 @@ void DataLinkLayer::frameReceived(CemiFrame& frame)
 #endif
 #endif
 
-    // NOTE: additional-IA defence (KNX 03_08_04 §2.2.2) is NOT done here. An earlier attempt fabricated a
-    // T_Disconnect sourced from the tunnel IA at this layer; on HW that produced "TP Error: Protocol-Error"
-    // because its destination is an IP-side address checker, not a TP device, so the transmitted L_Data got
-    // no L2-ACK (the NCN surfaces every un-acked TX as a Protocol-Error). The correct, frame-free defence is
-    // to L2-ACK the reserved IA in Bau07B0IP::isAckRequired (behind KNX_TUNNEL_IA_DEFENCE) -- no TX at all.
+    // NOTE: additional-IA defence (KNX 03_08_04 §2.2.2) is NOT done here. An earlier attempt put a T_Disconnect
+    // on TP from this layer; for a checker on IP it got no L2-ACK (the NCN reports every un-acked TX as a
+    // Protocol-Error). The BAU's isAckRequired() acknowledges the PID 53 entries; for a T_Connect to an ETS-written one
+    // IpTunnelServer sends the T_Disconnect as a tunnel frame: a checker on a tunnel gets it there (off TP with
+    // KNX_TUNNELING_NO_TUNNEL_PA_ON_TP).
 
     // print("Frame received destination: ");
     // print(destination, 16);

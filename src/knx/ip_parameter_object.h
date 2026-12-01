@@ -51,6 +51,7 @@ class IpParameterObject : public InterfaceObject
 #ifdef KNX_IS_ROUTER
     /** @brief A router tunnels only once ETS has set PID 53 (03_08_04 2.2.2 p.7): nothing to fill. */
     void fillTunnelAddresses() {}
+    bool tunnelAddressesFilled() const { return false; }
 #else
     /**
      * @brief A device whose PID 53 holds no element gets one address per tunnel in its own line, skipping its own
@@ -58,12 +59,22 @@ class IpParameterObject : public InterfaceObject
      * A filled list is made again when the own IA changed since.
      */
     void fillTunnelAddresses();
+    /** @brief PID 53 holds only the addresses of fillTunnelAddresses(), none written from outside. */
+    bool tunnelAddressesFilled() const { return _tunnelAddressesFilled; }
 #endif
+    /** @brief True once after a write to PID 53 or its master reset: copies of the list are stale. */
+    bool takeTunnelAddressesWritten()
+    {
+        const bool written = _tunnelAddressesWritten;
+        _tunnelAddressesWritten = false;
+        return written;
+    }
   private:
     bool _tunnelAddressesFilled = false; // PID 53 holds only the addresses of fillTunnelAddresses(); never on a router
 #ifndef KNX_IS_ROUTER
     uint16_t _tunnelAddressesIa = 0; // own IA the filled list was made for
 #endif
+    bool _tunnelAddressesWritten = false;
   public:
 #endif
 
