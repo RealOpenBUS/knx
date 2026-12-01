@@ -41,6 +41,9 @@ class BauSystemBDevice : public BauSystemB
     void updateGroupObject(GroupObject& go, uint8_t* data, uint8_t length);
 
     void doMasterReset(EraseCode eraseCode, uint8_t channel) override;
+#ifdef USE_DATASECURE
+    bool securityModeEnabled() override;
+#endif
 
     AddressTableObject _addrTable;
     AssociationTableObject _assocTable;

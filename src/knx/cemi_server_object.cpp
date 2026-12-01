@@ -82,5 +82,23 @@ void CemiServerObject::clearSupportedMediaTypes()
     property(PID_MEDIUM_AVAILABILITY)->write((uint16_t) 0);
 }
 
+#ifdef KNX_ACCESS_POLICY
+AccessPolicy CemiServerObject::accessPolicy(PropertyID id) const
+{
+    // AN193 2.2.4.6 p.13, Object Type 8; every other property 3FF/0CC
+    switch (id)
+    {
+        case PID_MEDIUM_TYPE:
+        case PID_COMM_MODE:
+        case PID_MEDIUM_AVAILABILITY:
+        case PID_CLIENT_SNA:
+        case PID_CLIENT_DEVICE_ADDRESS:
+        case PID_MAX_INTERFACE_APDU_LENGTH:
+            return Policy::Info;
+        default:
+            return Policy::Default;
+    }
+}
 #endif
 
+#endif

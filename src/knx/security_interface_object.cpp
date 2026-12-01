@@ -563,5 +563,34 @@ DataSecurity SecurityInterfaceObject::getGroupObjectSecurity(uint16_t index)
     return DataSecurity::None;
 }
 
+#ifdef KNX_ACCESS_POLICY
+AccessPolicy SecurityInterfaceObject::accessPolicy(PropertyID id) const
+{
+    // 03_05_01 6.3 p.326-348 and AN193 p.16, Object Type 17
+    switch (id)
+    {
+        case PID_LOAD_STATE_CONTROL:
+        case PID_SECURITY_MODE:
+        case PID_ROLE_TABLE: // AN193 p.16 only
+            return Policy::SecCtrl;
+        case PID_P2P_KEY_TABLE:
+        case PID_GRP_KEY_TABLE:
+        case PID_SECURITY_INDIVIDUAL_ADDRESS_TABLE:
+        case PID_SECURITY_REPORT_CONTROL:
+        case PID_SEQUENCE_NUMBER_SENDING:
+        case PID_ZONE_KEY_TABLE:
+        case PID_GO_SECURITY_FLAGS:
+        case PID_TOOL_SEQUENCE_NUMBER_SENDING: // not standardised, as PID_SEQUENCE_NUMBER_SENDING
+            return Policy::ToolOnly;
+        case PID_SECURITY_FAILURES_LOG:
+        case PID_SECURITY_REPORT:
+            return Policy::Log;
+        case PID_TOOL_KEY:
+            return Policy::ToolWrite;
+        default:
+            return Policy::Default;
+    }
+}
 #endif
 
+#endif

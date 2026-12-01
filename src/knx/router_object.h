@@ -42,6 +42,9 @@ public:
 
   bool isRfSbcRoutingEnabled();
   bool isIpSbcRoutingEnabled();
+#ifdef KNX_ACCESS_POLICY
+  AccessPolicy accessPolicy(PropertyID id) const override;
+#endif
 
   // masterReset is inherited from TableObject: a factory reset clears the filter table via the tested
   // unload path; RouterObject adds no code-specific behaviour of its own.

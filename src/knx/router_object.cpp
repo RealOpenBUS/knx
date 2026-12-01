@@ -705,3 +705,13 @@ bool RouterObject::isGroupAddressInFilterTable(uint16_t groupAddress)
 
     return false;
 }
+
+#ifdef KNX_ACCESS_POLICY
+AccessPolicy RouterObject::accessPolicy(PropertyID id) const
+{
+    // AN193 2.2.4.6 p.12, Object Type 6; every other property 3FF/0CC
+    if (id == PID_MEDIUM_STATUS || id == PID_MAX_APDU_LENGTH_ROUTER)
+        return Policy::Info;
+    return Policy::Default;
+}
+#endif

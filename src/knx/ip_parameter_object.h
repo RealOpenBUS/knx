@@ -17,6 +17,9 @@ class IpParameterObject : public InterfaceObject
     // downloaded IP configuration; assignment method / capabilities / multicast keep their defaults and
     // the IP stack re-resolves. ETS re-writes the object on the next download.
     void masterReset(EraseCode eraseCode, uint8_t channel) override;
+#ifdef KNX_ACCESS_POLICY
+    AccessPolicy accessPolicy(PropertyID id) const override;
+#endif
 
     // Logs every write to the additional individual addresses as it arrives, with the accepted count
     // beside the requested one, so a wrong or rejected entry can be pinned on the writer.

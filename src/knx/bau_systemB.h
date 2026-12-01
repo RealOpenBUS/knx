@@ -109,8 +109,21 @@ class BauSystemB : protected BusAccessUnit
     // 03_06_03 4.1.7.4.5 demands.
     bool functionPropertyLocal(bool isCommand, ObjectType objectType, uint8_t objectInstance, uint8_t propertyId,
                                uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength);
+#ifdef KNX_ACCESS_POLICY
+    /** @brief Access Policy check of a property by object type and instance (cEMI server); true if either is absent. */
+    bool propertyAccessPermitted(ObjectType objectType, uint8_t objectInstance, uint8_t propertyId, AccessType type,
+                                 const SecurityControl& secCtrl);
+#endif
 
   protected:
+#ifdef KNX_ACCESS_POLICY
+    /** @brief Security Mode (03_05_01 6.3.5); false without a Security Interface Object. */
+    virtual bool securityModeEnabled();
+    /** @brief isPermitted() for the client of a received service under the current Security Mode. */
+    bool accessPermitted(const AccessPolicy& policy, const SecurityControl& secCtrl, AccessType type);
+    /** @brief Access Policy check of a property; true for an absent object or property, the normal error handling answers those. */
+    bool propertyAccessPermitted(InterfaceObject* obj, uint8_t propertyId, AccessType type, const SecurityControl& secCtrl);
+#endif
     virtual ApplicationLayer& applicationLayer() = 0;
     virtual InterfaceObject* getInterfaceObject(uint8_t idx);
     virtual InterfaceObject* getInterfaceObject(ObjectType objectType, uint16_t objectInstance) = 0;

@@ -12,6 +12,9 @@ public:
   SecurityInterfaceObject();
 
   void masterReset(EraseCode eraseCode, uint8_t channel) override;
+#ifdef KNX_ACCESS_POLICY
+  AccessPolicy accessPolicy(PropertyID id) const override;
+#endif
 
   bool isSecurityModeEnabled();
 

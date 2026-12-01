@@ -92,6 +92,50 @@ DeviceObject& BauSystemB::deviceObject()
     return _deviceObj;
 }
 
+#ifdef KNX_ACCESS_POLICY
+bool BauSystemB::securityModeEnabled()
+{
+    return false;
+}
+
+bool BauSystemB::accessPermitted(const AccessPolicy& policy, const SecurityControl& secCtrl, AccessType type)
+{
+    if (isPermitted(policy, securityModeEnabled(), secCtrl, type))
+        return true;
+    println("access denied by the access policy");
+    return false;
+}
+
+bool BauSystemB::propertyAccessPermitted(InterfaceObject* obj, uint8_t propertyId, AccessType type, const SecurityControl& secCtrl)
+{
+    if (obj == nullptr || obj->property((PropertyID)propertyId) == nullptr)
+        return true;
+    return accessPermitted(obj->accessPolicy((PropertyID)propertyId), secCtrl, type);
+}
+
+bool BauSystemB::propertyAccessPermitted(ObjectType objectType, uint8_t objectInstance, uint8_t propertyId, AccessType type,
+                                         const SecurityControl& secCtrl)
+{
+    return propertyAccessPermitted(getInterfaceObject(objectType, objectInstance), propertyId, type, secCtrl);
+}
+
+/**
+ * @brief A_PropertyDescription_Read only with read or write permission (AN193 2.2.4.4 p.7); else the fields of 2.2.1 p.3
+ *        are 0 and the index is the requested one (TSSJ 3.8.8.5 p.115), not the position of the property.
+ */
+static void descriptionAccess(bool permitted, uint8_t requestedIndex, uint8_t& index, bool& writeEnable, uint8_t& type,
+                              uint16_t& numberOfElements, uint8_t& access)
+{
+    if (permitted)
+        return;
+    index = requestedIndex;
+    writeEnable = false;
+    type = 0;
+    numberOfElements = 0;
+    access = 0;
+}
+#endif
+
 uint8_t BauSystemB::checkmasterResetValidity(EraseCode eraseCode, uint8_t channel)
 {
     static constexpr uint8_t successCode = 0x00;
@@ -130,6 +174,15 @@ uint8_t BauSystemB::checkmasterResetValidity(EraseCode eraseCode, uint8_t channe
 
 void BauSystemB::deviceDescriptorReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t descriptorType)
 {
+#ifdef KNX_ACCESS_POLICY
+    // AN193 2.2.4.5 p.7-8: 3FF/0CC; without permission type 0 is answered FFFFh, any other type 3Fh without data
+    if (!accessPermitted(Policy::Default, secCtrl, AccessType::Read))
+    {
+        uint8_t denied[2] = {0xFF, 0xFF};
+        applicationLayer().deviceDescriptorReadResponse(AckRequested, priority, hopType, asap, secCtrl, descriptorType == 0 ? 0 : 0x3f, denied);
+        return;
+    }
+#endif
     if (descriptorType != 0)
         descriptorType = 0x3f;
     
@@ -140,6 +193,15 @@ void BauSystemB::deviceDescriptorReadIndication(Priority priority, HopCountType 
 void BauSystemB::memoryRouterWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number,
                                              uint16_t memoryAddress, uint8_t *data)
 {
+#ifdef KNX_ACCESS_POLICY
+    // memory areas 3FF/0CC (AN193 p.10-13): a refused write stores nothing, verify mode answers 0 octets
+    if (!accessPermitted(Policy::Default, secCtrl, AccessType::Write))
+    {
+        if (_deviceObj.verifyMode())
+            memoryRouterReadIndication(priority, hopType, asap, secCtrl, 0, memoryAddress, nullptr);
+        return;
+    }
+#endif
     print("Writing memory at: ");
     print(memoryAddress, HEX);
     print(" length: ");
@@ -167,6 +229,13 @@ void BauSystemB::memoryRoutingTableReadIndication(Priority priority, HopCountTyp
 }
 void BauSystemB::memoryRoutingTableReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number, uint16_t memoryAddress)
 {
+#ifdef KNX_ACCESS_POLICY
+    if (!accessPermitted(Policy::Default, secCtrl, AccessType::Read))
+    {
+        memoryRoutingTableReadIndication(priority, hopType, asap, secCtrl, 0, memoryAddress, nullptr);
+        return;
+    }
+#endif
     uint8_t* p = _memory.toAbsoluteChecked(memoryAddress, number);
     if (p == nullptr) number = 0; // OOB read guard: keep the response within NVM
     memoryRoutingTableReadIndication(priority, hopType, asap, secCtrl, number, memoryAddress, p);
@@ -174,6 +243,15 @@ void BauSystemB::memoryRoutingTableReadIndication(Priority priority, HopCountTyp
 
 void BauSystemB::memoryRoutingTableWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number, uint16_t memoryAddress, uint8_t *data)
 {
+#ifdef KNX_ACCESS_POLICY
+    // memory areas 3FF/0CC (AN193 p.10-13): a refused write stores nothing, verify mode answers 0 octets
+    if (!accessPermitted(Policy::Default, secCtrl, AccessType::Write))
+    {
+        if (_deviceObj.verifyMode())
+            memoryRoutingTableReadIndication(priority, hopType, asap, secCtrl, 0, memoryAddress, nullptr);
+        return;
+    }
+#endif
     print("Writing memory at: ");
     print(memoryAddress, HEX);
     print(" length: ");
@@ -190,6 +268,15 @@ void BauSystemB::memoryRoutingTableWriteIndication(Priority priority, HopCountTy
 void BauSystemB::memoryWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number,
     uint16_t memoryAddress, uint8_t * data)
 {
+#ifdef KNX_ACCESS_POLICY
+    // memory areas 3FF/0CC (AN193 p.10-13): a refused write stores nothing, verify mode answers 0 octets
+    if (!accessPermitted(Policy::Default, secCtrl, AccessType::Write))
+    {
+        if (_deviceObj.verifyMode())
+            memoryReadIndication(priority, hopType, asap, secCtrl, 0, memoryAddress, nullptr);
+        return;
+    }
+#endif
     // Verify mode answers with the accepted data, not a read-back: on flash the block is still in the sector
     // buffer and the flash mapping holds the old content. writeMemory() drops a write outside the NVM: no data.
     const bool stored = _memory.toAbsoluteChecked(memoryAddress, number) != nullptr;
@@ -207,6 +294,13 @@ void BauSystemB::memoryReadIndication(Priority priority, HopCountType hopType, u
 void BauSystemB::memoryReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number,
     uint16_t memoryAddress)
 {
+#ifdef KNX_ACCESS_POLICY
+    if (!accessPermitted(Policy::Default, secCtrl, AccessType::Read))
+    {
+        applicationLayer().memoryReadResponse(AckRequested, priority, hopType, asap, secCtrl, 0, memoryAddress, nullptr);
+        return;
+    }
+#endif
     flushBeforeRead();
     uint8_t* p = _memory.toAbsoluteChecked(memoryAddress, number);
     if (p == nullptr) number = 0; // OOB read guard: keep the response within NVM
@@ -215,6 +309,14 @@ void BauSystemB::memoryReadIndication(Priority priority, HopCountType hopType, u
 
 void BauSystemB::memoryExtWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number, uint32_t memoryAddress, uint8_t * data)
 {
+#ifdef KNX_ACCESS_POLICY
+    // E_ACCESS_DENIED (03_03_07 p.100)
+    if (!accessPermitted(Policy::Default, secCtrl, AccessType::Write))
+    {
+        applicationLayer().memoryExtWriteResponse(AckRequested, priority, hopType, asap, secCtrl, ReturnCodes::AccessDenied, 0, memoryAddress, nullptr);
+        return;
+    }
+#endif
     // Bound the range first; a rejected write is answered AddressVoid with zero elements.
     uint8_t* p = _memory.toAbsoluteChecked(memoryAddress, number);
     if (p == nullptr)
@@ -229,6 +331,14 @@ void BauSystemB::memoryExtWriteIndication(Priority priority, HopCountType hopTyp
 
 void BauSystemB::memoryExtReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number, uint32_t memoryAddress)
 {
+#ifdef KNX_ACCESS_POLICY
+    // E_ACCESS_DENIED without data (03_03_07 p.105)
+    if (!accessPermitted(Policy::Default, secCtrl, AccessType::Read))
+    {
+        applicationLayer().memoryExtReadResponse(AckRequested, priority, hopType, asap, secCtrl, ReturnCodes::AccessDenied, 0, memoryAddress, nullptr);
+        return;
+    }
+#endif
     // The response carries the data at APDU offset 5, so 5 + number has to fit MAX_APDU_OCTET_COUNT. The
     // builder clamps for memory safety, which answered a short read as Success; F4h says it does not fit.
     if ((uint16_t)number + 5 > MAX_APDU_OCTET_COUNT)
@@ -253,6 +363,16 @@ void BauSystemB::doMasterReset(EraseCode eraseCode, uint8_t channel)
 
 void BauSystemB::restartRequestIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, RestartType restartType, EraseCode eraseCode, uint8_t channel)
 {
+#ifdef KNX_ACCESS_POLICY
+    // 03_04_01 Table 8 p.43. Refused: a master reset is answered 01h Access Denied, checked before the erase code
+    // (03_05_02 p.88 (2)); a basic restart has no response and is ignored.
+    if (!accessPermitted(restartPolicy(restartType, (uint8_t)eraseCode), secCtrl, AccessType::Write))
+    {
+        if (restartType == RestartType::MasterReset)
+            applicationLayer().restartResponse(AckRequested, priority, hopType, secCtrl, 0x01, 0, asap);
+        return;
+    }
+#endif
     if (restartType == RestartType::BasicRestart)
     {
         println("Basic restart requested");
@@ -307,6 +427,13 @@ void BauSystemB::authorizeIndication(Priority priority, HopCountType hopType, ui
 
 void BauSystemB::userMemoryReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number, uint32_t memoryAddress)
 {
+#ifdef KNX_ACCESS_POLICY
+    if (!accessPermitted(Policy::Default, secCtrl, AccessType::Read))
+    {
+        applicationLayer().userMemoryReadResponse(AckRequested, priority, hopType, asap, secCtrl, 0, memoryAddress, nullptr);
+        return;
+    }
+#endif
     flushBeforeRead();
     uint8_t* p = _memory.toAbsoluteChecked(memoryAddress, number);
     if (p == nullptr) number = 0; // OOB read guard: keep the response within NVM
@@ -315,6 +442,14 @@ void BauSystemB::userMemoryReadIndication(Priority priority, HopCountType hopTyp
 
 void BauSystemB::userMemoryWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number, uint32_t memoryAddress, uint8_t* data)
 {
+#ifdef KNX_ACCESS_POLICY
+    if (!accessPermitted(Policy::Default, secCtrl, AccessType::Write))
+    {
+        if (_deviceObj.verifyMode())
+            applicationLayer().userMemoryReadResponse(AckRequested, priority, hopType, asap, secCtrl, 0, memoryAddress, nullptr);
+        return;
+    }
+#endif
     // Verify mode answers with the stored data, as memoryWriteIndication() does.
     const bool stored = _memory.toAbsoluteChecked(memoryAddress, number) != nullptr;
     _memory.writeMemory(memoryAddress, number, data);
@@ -332,8 +467,16 @@ void BauSystemB::propertyDescriptionReadIndication(Priority priority, HopCountTy
     uint16_t numberOfElements = 0;
     uint8_t access = 0;
     InterfaceObject* obj = getInterfaceObject(objectIndex);
+#ifdef KNX_ACCESS_POLICY
+    const uint8_t requestedIndex = propertyIndex;
+#endif
     if (obj)
         obj->readPropertyDescription(pid, propertyIndex, writeEnable, type, numberOfElements, access);
+#ifdef KNX_ACCESS_POLICY
+    // checked on the PID resolved above, so a read by index is covered as well
+    descriptionAccess(propertyAccessPermitted(obj, pid, AccessType::Read, secCtrl) || propertyAccessPermitted(obj, pid, AccessType::Write, secCtrl),
+                      requestedIndex, propertyIndex, writeEnable, type, numberOfElements, access);
+#endif
 
     applicationLayer().propertyDescriptionReadResponse(AckRequested, priority, hopType, asap, secCtrl, objectIndex, pid, propertyIndex,
         writeEnable, type, numberOfElements, access);
@@ -361,6 +504,10 @@ void BauSystemB::propertyExtDescriptionReadIndication(Priority priority, HopCoun
     InterfaceObject* obj = getInterfaceObject((ObjectType)objectType, objectInstance);
     if (obj)
         obj->readPropertyDescription(pid, pidx, writeEnable, type, numberOfElements, access);
+#ifdef KNX_ACCESS_POLICY
+    descriptionAccess(propertyAccessPermitted(obj, pid, AccessType::Read, secCtrl) || propertyAccessPermitted(obj, pid, AccessType::Write, secCtrl),
+                      (uint8_t)propertyIndex, pidx, writeEnable, type, numberOfElements, access);
+#endif
 
     // Return the RESOLVED pid/index (readPropertyDescription resolves them in place, like the non-ext handler):
     // echoing the client's propertyId/propertyIndex made by-index reads report pid=0 -> ETS could not enumerate PIDs.
@@ -373,6 +520,11 @@ void BauSystemB::propertyValueWriteIndication(Priority priority, HopCountType ho
 {
     bool written = false;
     InterfaceObject* obj = getInterfaceObject(objectIndex);
+#ifdef KNX_ACCESS_POLICY
+    // without write permission answered as any problem below: nr_of_elem 0 (03_04_01 6.2.2.1.4 EXAMPLE 7 p.38)
+    if (!propertyAccessPermitted(obj, propertyId, AccessType::Write, secCtrl))
+        obj = nullptr;
+#endif
     if(obj)
     {
         // Memory-safety guard (see propertyValueExtWriteIndication): numberOfElements is attacker-controlled and
@@ -410,6 +562,15 @@ void BauSystemB::propertyValueExtWriteIndication(Priority priority, HopCountType
     uint8_t returnCode = ReturnCodes::Success;
 
     InterfaceObject* obj = getInterfaceObject(objectType, objectInstance);
+#ifdef KNX_ACCESS_POLICY
+    if (!propertyAccessPermitted(obj, propertyId, AccessType::Write, secCtrl))
+    {
+        if (confirmed)
+            applicationLayer().propertyValueExtWriteConResponse(AckRequested, priority, hopType, asap, secCtrl, objectType, objectInstance, propertyId,
+                                                                numberOfElements, startIndex, ReturnCodes::AccessDenied);
+        return;
+    }
+#endif
     if(obj)
     {
         // Memory-safety: numberOfElements is attacker-controlled; DataProperty::write() clamps it only against
@@ -460,6 +621,11 @@ void BauSystemB::propertyValueReadIndication(Priority priority, HopCountType hop
 #endif
 
     InterfaceObject* obj = getInterfaceObject(objectIndex);
+#ifdef KNX_ACCESS_POLICY
+    // without read permission: nr_of_elem 0 and no data (03_04_01 6.2.2.1.4 EXAMPLE 7 p.38)
+    if (!propertyAccessPermitted(obj, propertyId, AccessType::Read, secCtrl))
+        obj = nullptr;
+#endif
     if (obj)
     {
         uint8_t elementSize = obj->propertySize((PropertyID)propertyId);
@@ -499,6 +665,16 @@ void BauSystemB::propertyValueExtReadIndication(Priority priority, HopCountType 
     uint8_t size = 0;
     uint8_t elementCount = numberOfElements;
     InterfaceObject* obj = getInterfaceObject(objectType, objectInstance);
+#ifdef KNX_ACCESS_POLICY
+    // nr_of_elem 0 and the one octet error code E_ACCESS_DENIED (03_03_07 3.4.5.1 p.68)
+    if (!propertyAccessPermitted(obj, propertyId, AccessType::Read, secCtrl))
+    {
+        uint8_t denied = ReturnCodes::AccessDenied;
+        applicationLayer().propertyValueExtReadResponse(AckRequested, priority, hopType, asap, secCtrl, objectType, objectInstance, propertyId, 0,
+                                                        startIndex, &denied, 1);
+        return;
+    }
+#endif
     if (obj)
     {
         uint8_t elementSize = obj->propertySize((PropertyID)propertyId);
@@ -559,6 +735,24 @@ void BauSystemB::functionPropertyCommandIndication(Priority priority, HopCountTy
     uint8_t resultData[kFunctionPropertyResultBufferMaxSize] = {0};
     uint8_t resultLength = kFunctionPropertyResultMax; // tell the callee what the response can carry
 
+#ifdef KNX_ACCESS_POLICY
+    // Data level (03_04_01 6.2.2.1.4 p.37): a function property under its own policy, the application callback under
+    // 3FF/0CC (6.2.6.3.7 p.44). Return codes are function specific (03_03_07 3.4.7.3 p.88): E_ACCESS_DENIED, no data.
+    // An existing property that is no function keeps its answer without return code (p.88); a callback reached for it
+    // is not checked. A request for no property and no callback stays silent.
+    {
+        InterfaceObject* target = getInterfaceObject(objectIndex);
+        Property* targetProp = target != nullptr ? target->property((PropertyID)propertyId) : nullptr;
+        const bool function = targetProp != nullptr && targetProp->Type() == PDT_FUNCTION;
+        if ((function || (targetProp == nullptr && _functionProperty != 0)) &&
+            !accessPermitted(function ? target->accessPolicy((PropertyID)propertyId) : Policy::Default, secCtrl, AccessType::Write))
+        {
+            resultData[0] = ReturnCodes::AccessDenied;
+            applicationLayer().functionPropertyStateResponse(AckRequested, priority, hopType, asap, secCtrl, objectIndex, propertyId, resultData, 1);
+            return;
+        }
+    }
+#endif
     bool handled = false;
 
     InterfaceObject* obj = getInterfaceObject(objectIndex);
@@ -606,6 +800,24 @@ void BauSystemB::functionPropertyStateIndication(Priority priority, HopCountType
     uint8_t resultData[kFunctionPropertyResultBufferMaxSize] = {0};
     uint8_t resultLength = kFunctionPropertyResultMax; // tell the callee what the response can carry
 
+#ifdef KNX_ACCESS_POLICY
+    // Data level (03_04_01 6.2.2.1.4 p.37): a function property under its own policy, the application callback under
+    // 3FF/0CC (6.2.6.3.7 p.44). Return codes are function specific (03_03_07 3.4.7.3 p.88): E_ACCESS_DENIED, no data.
+    // An existing property that is no function keeps its answer without return code (p.88); a callback reached for it
+    // is not checked. A request for no property and no callback stays silent.
+    {
+        InterfaceObject* target = getInterfaceObject(objectIndex);
+        Property* targetProp = target != nullptr ? target->property((PropertyID)propertyId) : nullptr;
+        const bool function = targetProp != nullptr && targetProp->Type() == PDT_FUNCTION;
+        if ((function || (targetProp == nullptr && _functionPropertyState != 0)) &&
+            !accessPermitted(function ? target->accessPolicy((PropertyID)propertyId) : Policy::Default, secCtrl, AccessType::Read))
+        {
+            resultData[0] = ReturnCodes::AccessDenied;
+            applicationLayer().functionPropertyStateResponse(AckRequested, priority, hopType, asap, secCtrl, objectIndex, propertyId, resultData, 1);
+            return;
+        }
+    }
+#endif
     // Was initialised to true, so the "only answer if handled" check below never suppressed anything and
     // a response was built with the untouched resultLength. The command twin above initialises it false.
     bool handled = false;
@@ -653,6 +865,15 @@ void BauSystemB::functionPropertyExtCommandIndication(Priority priority, HopCoun
                                                       uint8_t propertyId, uint8_t* data, uint8_t length)
 {
     if (length == 0) return; // the reserved input octet data[0] must be present; drop a truncated ext function-property command
+#ifdef KNX_ACCESS_POLICY
+    // E_ACCESS_DENIED without data (03_03_07 3.4.8.3 p.93); an absent object or property keeps its error below
+    if (!propertyAccessPermitted(getInterfaceObject(objectType, objectInstance), propertyId, AccessType::Write, secCtrl))
+    {
+        uint8_t denied = ReturnCodes::AccessDenied;
+        applicationLayer().functionPropertyExtStateResponse(AckRequested, priority, hopType, asap, secCtrl, objectType, objectInstance, propertyId, &denied, 1);
+        return;
+    }
+#endif
     uint8_t resultData[kFunctionPropertyResultBufferMaxSize] = {0};
     uint8_t resultLength = 1; // we always have to include the return code at least
 
@@ -718,6 +939,15 @@ void BauSystemB::functionPropertyExtStateIndication(Priority priority, HopCountT
                                                     uint8_t propertyId, uint8_t* data, uint8_t length)
 {
     if (length == 0) return; // the reserved input octet data[0] must be present; drop a truncated ext function-property state read
+#ifdef KNX_ACCESS_POLICY
+    // E_ACCESS_DENIED without data (03_03_07 3.4.8.3 p.93); an absent object or property keeps its error below
+    if (!propertyAccessPermitted(getInterfaceObject(objectType, objectInstance), propertyId, AccessType::Read, secCtrl))
+    {
+        uint8_t denied = ReturnCodes::AccessDenied;
+        applicationLayer().functionPropertyExtStateResponse(AckRequested, priority, hopType, asap, secCtrl, objectType, objectInstance, propertyId, &denied, 1);
+        return;
+    }
+#endif
     uint8_t resultData[kFunctionPropertyResultBufferMaxSize] = {0};
     // Like the ExtCommand twin: start at the return code alone. The error paths below set only
     // resultData[0] and never touch resultLength, and 03_03_07 3.4.8.3 p.93 says such a response carries
@@ -780,6 +1010,11 @@ void BauSystemB::individualAddressReadIndication(HopCountType hopType, const Sec
 
 void BauSystemB::individualAddressWriteIndication(HopCountType hopType, const SecurityControl &secCtrl, uint16_t newaddress)
 {
+#ifdef KNX_ACCESS_POLICY
+    // 3FF/00C at service level (AN193 2.2.3 p.3): refused is ignored, no negative confirmation (03_04_01 p.38)
+    if (!accessPermitted(Policy::ToolOnSec, secCtrl, AccessType::Write))
+        return;
+#endif
     if (_deviceObj.progMode())
         _deviceObj.individualAddress(newaddress);
 }
@@ -787,6 +1022,11 @@ void BauSystemB::individualAddressWriteIndication(HopCountType hopType, const Se
 void BauSystemB::individualAddressSerialNumberWriteIndication(Priority priority, HopCountType hopType, const SecurityControl &secCtrl, uint16_t newIndividualAddress,
                                                           uint8_t* knxSerialNumber)
 {
+#ifdef KNX_ACCESS_POLICY
+    // 3FF/00C at service level (AN193 2.2.3 p.5): refused is ignored
+    if (!accessPermitted(Policy::ToolOnSec, secCtrl, AccessType::Write))
+        return;
+#endif
     // If the received serial number matches our serial number
     // then store the received new individual address in the device object
     if (!memcmp(knxSerialNumber, _deviceObj.propertyData(PID_SERIAL_NUMBER), 6))

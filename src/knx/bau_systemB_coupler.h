@@ -28,6 +28,9 @@ class BauSystemBCoupler : public BauSystemB
     void answerAsIpSbc(bool on) override { _netLayer.answerAsIpSbc(on); }
 
     void doMasterReset(EraseCode eraseCode, uint8_t channel) override;
+#ifdef USE_DATASECURE
+    bool securityModeEnabled() override;
+#endif
 
     Platform& _platform;
 

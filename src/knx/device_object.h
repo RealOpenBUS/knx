@@ -40,6 +40,9 @@ public:
     // Master Reset (03_05_02 3.7.1.2): ResetIA and a factory reset WITH IA restore the individual address
     // to the medium default; factory-reset-without-IA and every other code leave it.
     void masterReset(EraseCode eraseCode, uint8_t channel) override;
+#ifdef KNX_ACCESS_POLICY
+    AccessPolicy accessPolicy(PropertyID id) const override;
+#endif
 
     uint16_t individualAddress();
     void individualAddress(uint16_t value);

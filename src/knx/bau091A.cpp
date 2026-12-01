@@ -319,13 +319,18 @@ void Bau091A::softRestart()
 }
 
 // 03_02_06 4.3.5.3.4: the device with this serial number takes the 4 octet domain address as its routing multicast address.
-// There is no Security Mode here that would make it ignore the frame; applied at once, the client retries for 60 s.
+// Applied at once, the client retries for 60 s.
 void Bau091A::domainAddressSerialNumberWriteIpIndication(Priority priority, HopCountType hopType, const SecurityControl &secCtrl, const uint8_t* ipDoA,
                                                          const uint8_t* knxSerialNumber)
 {
     // PID 11 and PID 66 always exist here: DeviceObject and IpParameterObject (KNX_IS_ROUTER) create them as DataProperty.
     if (memcmp(knxSerialNumber, _deviceObj.propertyData(PID_SERIAL_NUMBER), 6) != 0)
         return;
+#ifdef KNX_ACCESS_POLICY
+    // 4 octet DoA 3FF/00C (AN193 2.2.4.1 p.6): with Security Mode on only the Tool Key A+C; the service has no response
+    if (!accessPermitted(Policy::ToolOnSec, secCtrl, AccessType::Write))
+        return;
+#endif
     if (ipDoA[0] < 224 || ipDoA[0] > 239 || (ipDoA[0] == 224 && ipDoA[1] == 0 && ipDoA[2] == 0))
         return; // not a usable multicast address: as IpDataLinkLayer::enabled(), 224.0.0.0/24 is refused by lwIP
     const uint32_t group = ((uint32_t)ipDoA[0] << 24) | ((uint32_t)ipDoA[1] << 16) | ((uint32_t)ipDoA[2] << 8) | ipDoA[3];

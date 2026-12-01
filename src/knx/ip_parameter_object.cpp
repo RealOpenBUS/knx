@@ -593,4 +593,14 @@ void IpParameterObject::masterReset(EraseCode eraseCode, uint8_t channel)
 #endif
 }
 
+#ifdef KNX_ACCESS_POLICY
+AccessPolicy IpParameterObject::accessPolicy(PropertyID id) const
+{
+    // AN193 2.2.4.6 p.13-14, Object Type 11; every other property 3FF/0CC
+    if (id == PID_TUNNELLING_ADDRESSES)
+        return Policy::SecCtrl;
+    return Policy::Default;
+}
+#endif
+
 #endif

@@ -371,3 +371,10 @@
 #error MASK_VERSION must be defined! See config.h for possible values!
 #endif
 
+// Access Policies (03_04_01 6.2, AN193), outside NO_KNX_CONFIG: the BAU and the objects declare their hooks with it.
+// Without both every client is plain with Security Mode off; the only policy refusing that client (PID 79 write,
+// 15F/04C) applies to a property that is read-only there.
+#if defined(USE_DATASECURE) || defined(KNX_IP_SECURE)
+#define KNX_ACCESS_POLICY
+#endif
+

@@ -719,3 +719,23 @@ uint8_t DeviceObject::defaultHopCount()
     prop->read(value);
     return (value >> 4) & 0x07;
 }
+
+#ifdef KNX_ACCESS_POLICY
+AccessPolicy DeviceObject::accessPolicy(PropertyID id) const
+{
+    // AN193 2.2.4.6 p.8-10, Object Type 0; every other property 3FF/0CC
+    switch ((uint8_t)id)
+    {
+        case PID_MAX_APDU_LENGTH:
+            return Policy::Info;
+        case PID_SUBNET_ADDR:
+        case PID_DEVICE_ADDR:
+        case 59: // PID_PB_CONFIG
+        case 70: // PID_DOMAIN_ADDRESS
+        case 82: // PID_RF_DOMAIN_ADDRESS
+            return Policy::ToolOnSec;
+        default:
+            return Policy::Default;
+    }
+}
+#endif

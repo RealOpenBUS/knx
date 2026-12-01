@@ -5,6 +5,7 @@
 #include "save_restore.h"
 #include "knx_types.h"
 #include "bits.h"
+#include "access_policy.h"
 
 /** Capacity of PID_IO_LIST: the longest object list of a BAU (07B0 IP with Data Secure and cEMI server). */
 #ifndef KNX_MAX_INTERFACE_OBJECTS
@@ -170,6 +171,15 @@ class InterfaceObject : public SaveRestore
     // every interface object shall implement this
     // However, for the time being we provide an empty default implementation
     virtual void masterReset(EraseCode eraseCode, uint8_t channel);
+
+#ifdef KNX_ACCESS_POLICY
+    /** @brief Access Policy of a property (AN193 2.2.4.6); 3FF/0CC unless the object lists another for it. */
+    virtual AccessPolicy accessPolicy(PropertyID id) const
+    {
+        (void)id;
+        return Policy::Default;
+    }
+#endif
 
     /**
      * Gets property with PropertyID id if it exists and nullptr otherwise.

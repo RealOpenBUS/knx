@@ -175,6 +175,13 @@ bool BauSystemBDevice::configured()
     return _configured;
 }
 
+#ifdef USE_DATASECURE
+bool BauSystemBDevice::securityModeEnabled()
+{
+    return _secIfObj.isSecurityModeEnabled();
+}
+#endif
+
 void BauSystemBDevice::doMasterReset(EraseCode eraseCode, uint8_t channel)
 {
     BauSystemB::doMasterReset(eraseCode, channel);

@@ -58,6 +58,13 @@ bool BauSystemBCoupler::configured()
     return _configured;
 }
 
+#ifdef USE_DATASECURE
+bool BauSystemBCoupler::securityModeEnabled()
+{
+    return _secIfObj.isSecurityModeEnabled();
+}
+#endif
+
 void BauSystemBCoupler::doMasterReset(EraseCode eraseCode, uint8_t channel)
 {
     BauSystemB::doMasterReset(eraseCode, channel);

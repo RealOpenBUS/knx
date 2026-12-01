@@ -18,6 +18,11 @@
 // M_PropWrite.con: no error. 00h is Unspecified Error (03_06_03 Table 14 p.108), so the marker lies outside the set.
 static constexpr uint8_t kNoError = 0xFF;
 
+#ifdef KNX_ACCESS_POLICY
+// cEMI M_Prop services carry no Data Security: the client is anonymous, plain and Unlisted (03_08_09 2.2.1.4.3 p.14)
+static const SecurityControl kAnonymous = {false, DataSecurity::None};
+#endif
+
 #ifndef KNX_TUNNELING
 CemiServer::CemiServer(BauSystemB& bau)
     : _bau(bau)
@@ -354,9 +359,27 @@ void CemiServer::handleMFuncProp(CemiFrame& frame, uint8_t channelId, bool isCom
     uint8_t resultData[kResultMax] = {0};
     uint8_t resultLength = kResultMax;
 
+#ifdef KNX_ACCESS_POLICY
+    // only a function property is refused; anything else keeps the answer without return code (4.1.7.4.5)
+    bool served;
+    const Property* fp = _bau.property((ObjectType)objectType, objectInstance, propertyId);
+    if (fp == nullptr || fp->Type() != PDT_FUNCTION ||
+        _bau.propertyAccessPermitted((ObjectType)objectType, objectInstance, propertyId, isCommand ? AccessType::Write : AccessType::Read,
+                                     kAnonymous))
+        served = _bau.functionPropertyLocal(isCommand, (ObjectType)objectType, objectInstance, propertyId,
+                                            &frame.data()[5], (uint8_t)(frame.dataLength() - 5), resultData, resultLength);
+    else
+    {
+        // E_ACCESS_DENIED without data, as BauSystemB answers a refused function property
+        resultData[0] = ReturnCodes::AccessDenied;
+        resultLength = 1;
+        served = true;
+    }
+#else
     const bool served = _bau.functionPropertyLocal(isCommand, (ObjectType)objectType, objectInstance, propertyId,
                                                    &frame.data()[5], (uint8_t)(frame.dataLength() - 5),
                                                    resultData, resultLength);
+#endif
 
     if (!served || resultLength == 0)
     {
@@ -445,7 +468,14 @@ void CemiServer::handleMPropRead(CemiFrame& frame, uint8_t channelId)
     const uint8_t requestedElements = numberOfElements;
     // propertyValueRead() allocates memory for the data! Needs to be deleted again!
     // NoE 0 accesses no element (NoE >= 1, 03_06_03 4.1.7.3.2 p.106): not read, answered negatively below.
+#ifdef KNX_ACCESS_POLICY
+    // Without read permission 00h, before the index check of 4.1.7.3.7.3 p.109: a 09h would tell the anonymous client
+    // the number of elements. That clause has no step for it, so the minimum rule of 4.1.7.3.7.1 p.108 applies.
+    const bool permitted = _bau.propertyAccessPermitted((ObjectType)objectType, objectInstance, propertyId, AccessType::Read, kAnonymous);
+    if (requestedElements != 0 && permitted)
+#else
     if (requestedElements != 0)
+#endif
         _bau.propertyValueRead((ObjectType)objectType, objectInstance, propertyId, numberOfElements, startIndex, &data, dataSize);
 
     // Patch result for device address in device object
@@ -512,7 +542,11 @@ void CemiServer::handleMPropRead(CemiFrame& frame, uint8_t channelId)
         // Prepare negative response
         uint8_t responseData[7 + 1];
         memcpy(responseData, frame.data(), 7); // the .req ends after SIx
+#ifdef KNX_ACCESS_POLICY
+        responseData[7] = permitted ? readErrorCode(objectType, objectInstance, propertyId, requestedElements, startIndex) : Unspecified_Error;
+#else
         responseData[7] = readErrorCode(objectType, objectInstance, propertyId, requestedElements, startIndex);
+#endif
         responseData[5] &= 0x0F; // NoE 0, start index as in the .req (03_06_03 4.1.7.3.3 p.106)
 
 #ifdef KNX_LOG_TUNNELING
@@ -607,6 +641,10 @@ void CemiServer::handleMPropWrite(CemiFrame& frame, uint8_t channelId)
     }
     else if (!prop->WriteEnable())
         errorCode = Read_Only; // write access to a read-only / write-protected property
+#ifdef KNX_ACCESS_POLICY
+    else if (!_bau.propertyAccessPermitted((ObjectType)objectType, objectInstance, propertyId, AccessType::Write, kAnonymous))
+        errorCode = Read_Only; // write protected for the anonymous client
+#endif
     // Element 0 takes the count as two octets; a data field shorter than the elements is a wrong datapoint length.
     else if (requestDataSize < (startIndex == 0 ? 2u : (uint32_t)numberOfElements * prop->ElementSize()))
         errorCode = Type_Conflict;
