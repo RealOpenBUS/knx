@@ -89,7 +89,7 @@ class IpTunnelServer
     bool isTunnelAddress(uint16_t addr);
     bool isSentToTunnel(uint16_t address, bool isGrpAddr);
     /**
-     * @brief True for an individual address ETS configured as a tunnelling address, connected or not.
+     * @brief True for an entry of PID 53 (ETS-written, or filled at boot on an interface), connected or not.
      * @details 03_08_04 2.2.2 p.7 asks the server to defend its additional individual addresses so an
      *          address-in-use check finds them occupied. Reads a cached copy of
      *          PID_ADDITIONAL_INDIVIDUAL_ADDRESSES: this runs on the TP acknowledge path, where a property

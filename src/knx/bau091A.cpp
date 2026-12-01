@@ -285,7 +285,8 @@ TPAckType Bau091A::isAckRequired(uint16_t address, bool isGrpAddr)
         }
 
 #ifdef KNX_TUNNELING
-        if(_ipTunnelServer.isSentToTunnel(address, isGrpAddr))
+        // PID 53 entries without an open tunnel are acknowledged too (03_08_04 2.2.2 p.7); cached KNX_TUNNELING scan
+        if(_ipTunnelServer.isSentToTunnel(address, isGrpAddr) || _ipTunnelServer.isConfiguredTunnelPa(address))
             ack = TPAckType::AckReqAck;
 #endif
 
