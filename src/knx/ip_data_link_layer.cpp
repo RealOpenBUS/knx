@@ -448,8 +448,8 @@ bool IpDataLinkLayer::loopReceive()
                 break;
             KnxIpRoutingIndication routingIndication(buffer, len);
             // validate the inbound multicast cEMI before forwarding it to TP -- a malformed/0-length routing
-            // frame from ETS would otherwise be pushed onto the bus as garbage. Order matters: totalLenght()!=0
-            // first, so the short-circuit keeps valid() from OOB-reading a zero-length frame.
+            // frame from ETS would otherwise be pushed onto the bus as garbage. valid() rejects a frame of up to
+            // eight octets without reading past it.
             if (routingIndication.frame().totalLenght() != 0 && routingIndication.frame().valid())
             {
 #ifdef KNX_IS_ROUTER
@@ -928,7 +928,7 @@ void IpDataLinkLayer::receivedSystemBroadcast(uint8_t* buffer, int len)
 
     KnxIpRoutingSystemBroadcast sbc(buffer, len);
 
-    // Order as on the routing path: a zero-length frame must not reach valid(), which would read past it.
+    // As on the routing path: valid() rejects a frame of up to eight octets without reading past it.
     if (sbc.frame().totalLenght() == 0 || !sbc.frame().valid())
         return;
 

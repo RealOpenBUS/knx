@@ -2615,10 +2615,9 @@ void IpTunnelServer::HandleTunnelingRequest(uint8_t* buffer, uint16_t length, ui
     // frame from an open tunnel (buggy or hostile client) would otherwise be parsed further down (OOB reads on
     // apduLength/addInfo) and could emit garbage onto TP. The datagram itself is already ACK'd above (transport
     // receipt per KNX 03_08_04 §2.6 p.9) and the R-counter advanced; we only drop the invalid L_Data payload.
-    // Order is load-bearing and mirrors the proven routing-indication gate (ip_data_link_layer.cpp): the
-    // totalLenght()!=0 test MUST short-circuit first, because valid()'s OOB bounds-check only self-bounds for
-    // _length!=0 -- on a zero-length cEMI valid() would itself OOB-read _data[_data[1]+8]. Validate BEFORE the
-    // source-address rewrite below so no cEMI field is read/written on an unvalidated frame.
+    // valid() rejects a cEMI of up to eight octets, zero included, without reading past it; the length test only
+    // skips the call. Validate BEFORE the source-address rewrite below so no cEMI field is read/written on an
+    // unvalidated frame.
     if (tunnReq.frame().totalLenght() == 0 || !tunnReq.frame().valid())
     {
 #ifdef KNX_LOG_TUNNELING

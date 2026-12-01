@@ -92,7 +92,7 @@ class CemiFrame
     NPDU _npdu;
     TPDU _tpdu;
     APDU _apdu;
-    uint16_t _length = 0; // only set if created from byte array
+    uint16_t _length = 0; // octets of the frame; valid() rejects up to eight
     bool _oversized = false; // apduLength > MAX_APDU_OCTET_COUNT was requested -> valid() is false, frame carries nothing
 
 #ifdef USE_RF

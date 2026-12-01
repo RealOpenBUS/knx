@@ -76,9 +76,12 @@ Control Field 1
 
 // Octet 1 is the additional-info length only for an L_Data/L_Busmon frame. In an M_Prop* frame it is
 // the sender-chosen high byte of the interface-object type, so deriving the NPDU/TPDU/APDU and ctrl1
-// offsets from it displaces every pointer past the buffer.
-static inline uint8_t cemiAddInfoLen(const uint8_t* data)
+// offsets from it displaces every pointer past the buffer. A frame shorter than two octets has no such
+// field, and reading it would read past the frame.
+static inline uint8_t cemiAddInfoLen(const uint8_t* data, uint16_t length)
 {
+    if (length < CEMI_HEADER_SIZE)
+        return 0;
     switch (data[0])
     {
         case L_data_req:
@@ -92,12 +95,12 @@ static inline uint8_t cemiAddInfoLen(const uint8_t* data)
 }
 
 CemiFrame::CemiFrame(uint8_t* data, uint16_t length)
-    : _npdu(data + cemiAddInfoLen(data) + NPDU_LPDU_DIFF, *this),
-      _tpdu(data + cemiAddInfoLen(data) + TPDU_LPDU_DIFF, *this),
-      _apdu(data + cemiAddInfoLen(data) + APDU_LPDU_DIFF, *this)
+    : _npdu(data + cemiAddInfoLen(data, length) + NPDU_LPDU_DIFF, *this),
+      _tpdu(data + cemiAddInfoLen(data, length) + TPDU_LPDU_DIFF, *this),
+      _apdu(data + cemiAddInfoLen(data, length) + APDU_LPDU_DIFF, *this)
 {
     _data = data;
-    _ctrl1 = data + cemiAddInfoLen(data) + CEMI_HEADER_SIZE;
+    _ctrl1 = data + cemiAddInfoLen(data, length) + CEMI_HEADER_SIZE;
     _length = length;
 }
 
@@ -445,14 +448,17 @@ bool CemiFrame::valid() const
     if (_oversized) // ctor could not carry the requested apduLength -> nothing was built
         return false;
 
+    // Up to the length octet nothing can be valid; checked first, so _data[1] is read only inside the frame.
+    if (_length <= NPDU_LPDU_DIFF)
+        return false;
     uint8_t addInfoLen = _data[1];
-    // For external frames (_length != 0), bound the addInfoLen-derived index against _length before
-    // dereferencing it -- otherwise valid() is itself the out-of-bounds read it is meant to guard.
-    if (_length != 0 && (uint16_t)(addInfoLen + NPDU_LPDU_DIFF) >= _length)
+    // Bound the addInfoLen-derived index against _length before dereferencing it -- otherwise valid() is
+    // itself the out-of-bounds read it is meant to guard.
+    if ((uint16_t)(addInfoLen + NPDU_LPDU_DIFF) >= _length)
         return false;
     uint8_t apduLen = _data[_data[1] + NPDU_LPDU_DIFF];
 
-    if (_length != 0 && _length != (addInfoLen + apduLen + NPDU_LPDU_DIFF + 2))
+    if (_length != (addInfoLen + apduLen + NPDU_LPDU_DIFF + 2))
     {
         print("length issue, length: ");
         print(_length);

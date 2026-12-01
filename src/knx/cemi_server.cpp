@@ -240,7 +240,7 @@ void CemiServer::handleLData(CemiFrame& frame)
 {
     // Same gate the tunnelling path applies before forwarding a client cEMI to TP. Scoped to L_data_req:
     // valid() tests the L_Data control fields and would reject every legitimate M_Prop/M_Reset frame.
-    // totalLenght() != 0 must short-circuit first -- valid() self-bounds only for a non-zero length.
+    // valid() rejects a frame of up to eight octets without reading octet 1; the length test only skips the call.
     if (frame.totalLenght() == 0 || !frame.valid())
     {
         println("cEMI server: dropping invalid L_data_req (not forwarded to the bus)");
@@ -647,8 +647,8 @@ void CemiServer::handleLocalTransport(CemiFrame& frame, uint8_t channelId, bool 
     if (_transportLayer == nullptr)
         return;
 
-    // Drop a malformed/short frame; the device-mgmt path does not pre-validate. totalLenght()==0 first --
-    // valid() only self-bounds for a non-empty frame.
+    // Drop a malformed/short frame; the device-mgmt path does not pre-validate. valid() rejects a frame of up to
+    // eight octets without reading past it.
     // octetCount 0 carries no APCI: the application layer would take an unwritten octet as one.
     if (frame.totalLenght() == 0 || !frame.valid() || frame.apdu().length() == 0)
         return;
