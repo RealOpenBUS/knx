@@ -52,6 +52,53 @@ class IpDataLinkLayer : public DataLinkLayer
     void loopTcp();
     /** @brief Closes every KNX TCP connection and the channels in them (A_Restart, M_Reset: 03_08_02 8.4.3.2d p.44); the listener stays. */
     void closeAllTcp();
+
+    /** @brief How a TCP connection the stack took up ended; index into TcpStats::ended. */
+    enum TcpEnd : uint8_t
+    {
+        TcpEndPeer = 0,     // closed below the stack: FIN or RST of the peer, network error, partial send (ESP32)
+        TcpEndIdle,         // no octet and no inner connection for KNX_TCP_IDLE_MS (03_08_02 8.4.3.2a p.44)
+        TcpEndInnerTimeout, // the last inner connection or session ended by a server timeout (8.4.3.2b p.44)
+        TcpEndHeader,       // header not well-formed (8.4.3.3 p.45)
+        TcpEndRestart,      // A_Restart or M_Reset (8.4.3.2d p.44)
+        TcpEndEndpoint,     // the IP endpoint went down or was rebuilt (disable, link change, failed group change); a
+                            // connection lwIP already aborted for a new own address counts as peer
+        TcpEndCount
+    };
+    static constexpr uint8_t TcpEndNone = 0xFF;
+    /** @brief Counters since start of the connections the KNX loop took up; accepted = open now + the sum of ended. */
+    struct TcpStats
+    {
+        uint32_t accepted = 0;
+        uint32_t ended[TcpEndCount] = {};
+    };
+    /** @brief One TCP slot: the connection in it, if any, and how the previous one ended. */
+    struct TcpConnInfo
+    {
+        uint32_t id = 0;         // Platform::tcpConnectionId(); 0: no connection
+        uint32_t remoteIp = 0;   // order of Platform::tcpRemoteIp()
+        uint16_t remotePort = 0; // 0: not reported by the platform
+        uint8_t channels = 0;    // tunnelling and device management connections inside
+        uint8_t sessions = 0;    // secure sessions inside, authenticated or not
+        bool idle = false;       // no inner connection or session: the idle timeout runs
+        uint32_t idleMs = 0;     // while idle: since the last octet, the accept or the end of the last inner connection
+        uint32_t openS = 0;      // seconds since the stack took it up
+        uint16_t waiting = 0;    // received octets not handled yet
+        uint32_t frames = 0;     // frames handled
+        uint32_t skipped = 0;    // frames over KNX_TCP_FRAME_CAP skipped
+        uint8_t lastEnd = TcpEndNone; // TcpEnd of the previous connection in this slot
+        uint32_t lastIp = 0;
+        uint16_t lastPort = 0;
+        uint32_t lastAgoS = 0;   // seconds since it ended
+        uint32_t lastDurS = 0;   // seconds it was open
+    };
+    /** @brief The listener takes connections. */
+    bool tcpListening() const { return _enabled && _tcpListening; }
+    /** @brief State of TCP slot (below KNX_TCP_CONNECTIONS) as the KNX loop last saw it; KNX loop only. */
+    void tcpConnection(uint8_t slot, TcpConnInfo& out) const;
+    const TcpStats& tcpStats() const { return _tcpStats; }
+    /** @brief Connections refused because every slot was taken. */
+    uint32_t tcpRefused() const { return _platform.tcpRefusedCount(); }
 #endif
 #ifdef KNX_TCP_SECURE
     /** @brief Device Authentication Code (PID 92) and password hashes (PID 93) for the secure sessions; no source, no session. */
@@ -121,8 +168,25 @@ class IpDataLinkLayer : public DataLinkLayer
         uint32_t lastRxMs = 0;  // millis() of the last received octet (03_08_02 Core 8.4.3.3 p.45)
         uint32_t skip = 0;      // body octets of an oversized frame still to discard (up to 65529)
         uint16_t lastAvail = 0; // ring fill after the previous pass: more now means octets arrived
+        uint16_t port = 0;      // peer, kept for the record of its end
+        uint32_t ip = 0;
+        uint32_t openS = 0;     // tcpNowS() when the connection was taken up
+        uint32_t frames = 0;    // frames handled
+        uint32_t skipped = 0;   // oversized frames skipped
     };
     TcpFrameState _tcpFs[KNX_TCP_CONNECTIONS];
+    struct TcpLast
+    {
+        uint32_t ip = 0;
+        uint32_t endS = 0;
+        uint32_t durS = 0;
+        uint16_t port = 0;
+        uint8_t end = TcpEndNone;
+    };
+    TcpLast _tcpLast[KNX_TCP_CONNECTIONS];
+    TcpStats _tcpStats;
+    uint32_t tcpNowS() const;
+    void tcpEnded(uint8_t slot, uint8_t why); // counts and records the end of the connection in _tcpFs[slot]; call before closing it
     bool _tcpListening = false;
     uint32_t _tcpSetupMs = 0; // millis() of the last setupTcpServer(); a failed one is tried again
     static constexpr uint32_t kTcpSetupRetryMs = 1000;
@@ -148,7 +212,7 @@ class IpDataLinkLayer : public DataLinkLayer
     static bool secTunnelSend(void* ctx, uint16_t sessionId, const uint8_t* frame, uint16_t len);
     KnxIpSecureSessions _secure{KnxIpSecureSessions::Callbacks{this, secSendTcp, secDac, secHash, secSerial, secDeliver, secClose, secTimedOut}};
 #endif
-    void closeTcpConnection(uint8_t slot);
+    void closeTcpConnection(uint8_t slot, uint8_t why);
     void dropTcpInner(uint8_t slot, uint32_t id);
     bool tcpInnerActive(uint8_t slot, uint32_t id);
 #endif

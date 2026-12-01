@@ -125,6 +125,8 @@ class IpTunnelServer
     bool takeTcpTimeout(uint8_t slot, uint32_t id);
     /** @brief Any channel open on the TCP connection (slot, id)? */
     bool hasTcpChannel(uint8_t slot, uint32_t id) const;
+    /** @brief Channels open on the TCP connection (slot, id), for diagnostics. */
+    uint8_t tcpChannels(uint8_t slot, uint32_t id) const;
     /** @brief The TCP connection (slot, id) is gone: its channels end without a frame (Core 8.4.3.5 p.46); returns the count. */
     uint8_t dropTcpChannels(uint8_t slot, uint32_t id);
 #endif
@@ -213,6 +215,9 @@ class IpTunnelServer
         uint16_t grpDrop = 0;
         uint8_t queuePeak = 0;
         uint8_t queueDepth = 0; // FIFO slots this build provides, so "1 / 3" needs no constant in the UI
+#ifdef KNX_TCP
+        uint8_t tcpSlot = KnxIpTunnelConnection::NoTcp; // TCP connection (platform slot) it ran over; NoTcp: UDP
+#endif
     };
     /**
      * @brief Reserved-tunnel configuration as ETS wrote it, for diagnostics only.

@@ -746,7 +746,7 @@ err_t RP2040ArduinoPlatform::tcpOnAccept(void* arg, struct tcp_pcb* pcb, err_t e
     RP2040ArduinoPlatform* self = (RP2040ArduinoPlatform*)arg;
     if (err != ERR_OK || pcb == nullptr || self == nullptr)
         return ERR_VAL;
-    const int slot = self->_tcpAccepting ? self->tcpSlotOpen(lwip_htonl(ip4_addr_get_u32(ip_2_ip4(&pcb->remote_ip)))) : -1;
+    const int slot = self->_tcpAccepting ? self->tcpSlotOpen(lwip_htonl(ip4_addr_get_u32(ip_2_ip4(&pcb->remote_ip))), pcb->remote_port) : -1;
     if (slot < 0)
     {
         tcp_abort(pcb); // no free slot or not accepting: the connection is not created, no KNXnet/IP answer (Core 8.4.3.1 p.44)

@@ -339,6 +339,9 @@ uint8_t IpTunnelServer::activeTunnels(TunnelEvent* out, uint8_t maxOut) const
         out[n].slot = (i < KNX_TUNNELING) ? (uint8_t)i : 0xFF;
         out[n].resSlot = (i < KNX_TUNNELING) ? tunnels[i].ReservedSlot : 0xFF;
         out[n].chId = ch; // the re-read value, so a row never carries a channel from the next session
+#ifdef KNX_TCP
+        out[n].tcpSlot = tunnels[i].TcpSlot;
+#endif
         copyCounters(out[n], tunnels[i]);
         if (readChannelId(tunnels[i].ChannelId) != ch) continue; // torn: teardown ran during the copy
         n++;
@@ -359,6 +362,9 @@ uint8_t IpTunnelServer::activeTunnels(TunnelEvent* out, uint8_t maxOut) const
         out[n].slot = 0xFF; // the busmonitor has no reservable slot
         out[n].resSlot = 0xFF;
         out[n].chId = bmCh;
+#ifdef KNX_TCP
+        out[n].tcpSlot = _busMonTunnel[bm].TcpSlot;
+#endif
         copyCounters(out[n], _busMonTunnel[bm]);
         out[n].queueDepth = 0; // the busmonitor has no send FIFO -- its frames go out fire-and-forget
         if (readChannelId(_busMonTunnel[bm].ChannelId) != bmCh) continue; // torn: teardown ran during the copy
@@ -397,6 +403,9 @@ void IpTunnelServer::recordTunnelSession(uint32_t ip, uint16_t pa, uint8_t type,
 #endif
     }
     e.hbMillis = 0; // a finished session has no idle time
+#ifdef KNX_TCP
+    e.tcpSlot = conn != nullptr ? conn->TcpSlot : _rxTcpSlot; // a refused connect: the transport of its request
+#endif
     e.ip = ip;
     e.pa = pa;
     e.type = type;
@@ -426,7 +435,13 @@ void IpTunnelServer::recordRejectedConnect(uint32_t ip, uint8_t type, uint8_t re
     if (_historyCount > 0)
     {
         TunnelEvent& last = _history[(uint8_t)((_historyHead + TUNNEL_HISTORY_SIZE - 1) % TUNNEL_HISTORY_SIZE)];
+#ifdef KNX_TCP
+        // a refusal over TCP is not folded into one over UDP, so the row keeps its transport
+        if (last.ip == ip && last.reason == reason && last.detail == detail && last.type == type &&
+            (last.tcpSlot == KnxIpTunnelConnection::NoTcp) == (_rxTcpSlot == KnxIpTunnelConnection::NoTcp))
+#else
         if (last.ip == ip && last.reason == reason && last.detail == detail && last.type == type)
+#endif
         {
             // In-place edit of a live entry -- same seqlock as a fresh one, or a reader mid-copy
             // gets the old timestamp with the new one.
@@ -2973,6 +2988,15 @@ bool IpTunnelServer::hasTcpChannel(uint8_t slot, uint32_t id) const
         if (tunnels[i].ChannelId != 0 && tunnels[i].TcpSlot == slot && tunnels[i].TcpId == id)
             return true;
     return false;
+}
+
+uint8_t IpTunnelServer::tcpChannels(uint8_t slot, uint32_t id) const
+{
+    uint8_t n = 0;
+    for (int i = 0; i < KNX_TUNNELING + KNX_TUNNELING_DEVMGMT; i++)
+        if (tunnels[i].ChannelId != 0 && tunnels[i].TcpSlot == slot && tunnels[i].TcpId == id)
+            n++;
+    return n;
 }
 
 uint8_t IpTunnelServer::dropTcpChannels(uint8_t slot, uint32_t id)

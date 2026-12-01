@@ -91,6 +91,17 @@ bool KnxIpSecureSessions::active(uint8_t tcpConnection) const
     return false;
 }
 
+#ifdef KNX_TCP
+uint8_t KnxIpSecureSessions::sessionsOn(uint8_t tcpConnection) const
+{
+    uint8_t n = 0;
+    for (auto& s : _sessions)
+        if (s.state != Idle && s.tcpConnection == tcpConnection)
+            n++;
+    return n;
+}
+
+#endif
 uint8_t KnxIpSecureSessions::openSessions() const
 {
     uint8_t n = 0;

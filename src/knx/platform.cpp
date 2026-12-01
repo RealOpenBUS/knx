@@ -501,6 +501,11 @@ uint32_t Platform::tcpRemoteIp(uint8_t slot) const
     return slot < KNX_TCP_CONNECTIONS && _tcpSlots[slot].id != 0 ? _tcpSlots[slot].remoteIp : 0;
 }
 
+uint16_t Platform::tcpRemotePort(uint8_t slot) const
+{
+    return slot < KNX_TCP_CONNECTIONS && _tcpSlots[slot].id != 0 ? _tcpSlots[slot].remotePort : 0;
+}
+
 uint16_t Platform::tcpAvailable(uint8_t slot) const
 {
     if (slot >= KNX_TCP_CONNECTIONS)
@@ -560,7 +565,7 @@ uint16_t Platform::tcpPush(uint8_t slot, const uint8_t* data, uint16_t len)
     return n;
 }
 
-int Platform::tcpSlotOpen(uint32_t remoteIp)
+int Platform::tcpSlotOpen(uint32_t remoteIp, uint16_t remotePort)
 {
     for (uint8_t i = 0; i < KNX_TCP_CONNECTIONS; i++)
         if (!_tcpSlots[i].reserved)
@@ -569,6 +574,7 @@ int Platform::tcpSlotOpen(uint32_t remoteIp)
             _tcpSlots[i].head = 0;
             _tcpSlots[i].tail = 0;
             _tcpSlots[i].remoteIp = remoteIp;
+            _tcpSlots[i].remotePort = remotePort;
             _tcpSlots[i].handle = nullptr;
             if (_tcpNextId == 0)
                 _tcpNextId = 1;
@@ -576,6 +582,7 @@ int Platform::tcpSlotOpen(uint32_t remoteIp)
             _tcpSlots[i].id = _tcpNextId++;
             return i;
         }
+    _tcpRefused = _tcpRefused + 1;
     return -1;
 }
 
@@ -587,6 +594,7 @@ void Platform::tcpSlotClosed(uint8_t slot)
     std::atomic_signal_fence(std::memory_order_seq_cst);
     _tcpSlots[slot].handle = nullptr;
     _tcpSlots[slot].remoteIp = 0;
+    _tcpSlots[slot].remotePort = 0;
     _tcpSlots[slot].head = 0;
     _tcpSlots[slot].tail = 0;
 }

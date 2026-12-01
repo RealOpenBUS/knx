@@ -75,6 +75,10 @@ class KnxIpSecureSessions
     State state(uint16_t sessionId) const;
     /** @brief A session is open on tcpConnection, authenticated or not (03_08_02 Core 8.4.3.3 p.46 "active"). */
     bool active(uint8_t tcpConnection) const;
+#ifdef KNX_TCP
+    /** @brief Sessions open on tcpConnection, authenticated or not, for diagnostics. */
+    uint8_t sessionsOn(uint8_t tcpConnection) const;
+#endif
     uint8_t openSessions() const;
 
     /** @brief Source of the server's ECDH private value; default: knxRandom(). Host cases set a fixed one. */

@@ -128,6 +128,10 @@ class Platform
     uint32_t tcpConnectionId(uint8_t slot) const;
     /** @brief Peer address of the connection in slot, in the order readBytesMultiCast() reports a source; 0 while free. */
     uint32_t tcpRemoteIp(uint8_t slot) const;
+    /** @brief Peer port of the connection in slot; 0 while free or when the platform does not report it. */
+    uint16_t tcpRemotePort(uint8_t slot) const;
+    /** @brief Connections refused because every slot was taken (Core 8.4.3.1 p.44), since start. */
+    uint32_t tcpRefusedCount() const { return _tcpRefused; }
     /** @brief Octets waiting in the ring of slot. */
     uint16_t tcpAvailable(uint8_t slot) const;
     /** @brief Copies up to len waiting octets without consuming them; returns the count. */
@@ -138,8 +142,8 @@ class Platform
     void tcpSlotRelease(uint8_t slot);
 
   protected:
-    /** @brief A free slot for a new connection from remoteIp, or -1 (then the connection is refused, Core 8.4.3.1 p.44). */
-    int tcpSlotOpen(uint32_t remoteIp);
+    /** @brief A free slot for a new connection from remoteIp:remotePort, or -1 (then the connection is refused, Core 8.4.3.1 p.44). */
+    int tcpSlotOpen(uint32_t remoteIp, uint16_t remotePort = 0);
     /** @brief Room left in the ring of slot. */
     uint16_t tcpFreeSpace(uint8_t slot) const;
     /** @brief Producer side: copies what fits of data into the ring of slot; returns the count taken. */
@@ -157,6 +161,7 @@ class Platform
     {
         volatile uint32_t id = 0;
         volatile bool reserved = false; // from open until the consumer released the closed connection
+        uint16_t remotePort = 0;
         uint32_t remoteIp = 0;
         volatile uint16_t head = 0;
         volatile uint16_t tail = 0;
@@ -165,6 +170,7 @@ class Platform
     };
     TcpSlot _tcpSlots[KNX_TCP_CONNECTIONS];
     uint32_t _tcpNextId = 1;
+    volatile uint32_t _tcpRefused = 0; // written by the producer side only
 
   public:
 #endif

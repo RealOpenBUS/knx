@@ -1246,7 +1246,69 @@ void IpDataLinkLayer::closeAllTcp()
 {
     for (uint8_t i = 0; i < KNX_TCP_CONNECTIONS; i++)
         if (_platform.tcpConnectionId(i) != 0)
-            closeTcpConnection(i);
+            closeTcpConnection(i, TcpEndRestart);
+}
+
+uint32_t IpDataLinkLayer::tcpNowS() const
+{
+#ifdef KNX_TUNNELING
+    return _ipTunnelServer.uptimeS(); // free of the millis() wrap
+#else
+    return millis() / 1000;
+#endif
+}
+
+void IpDataLinkLayer::tcpEnded(uint8_t slot, uint8_t why)
+{
+    const TcpFrameState& fs = _tcpFs[slot];
+    if (fs.id == 0 || why >= TcpEndCount)
+        return; // never taken up by the stack: neither accepted nor ended
+    if (_platform.tcpConnectionId(slot) != fs.id)
+        why = TcpEndPeer; // the platform closed it first, not yet seen by tcpSyncSlot()
+    _tcpStats.ended[why]++;
+    const uint32_t nowS = tcpNowS();
+    TcpLast& last = _tcpLast[slot];
+    last.ip = fs.ip;
+    last.port = fs.port;
+    last.endS = nowS;
+    last.durS = nowS - fs.openS;
+    last.end = why;
+}
+
+void IpDataLinkLayer::tcpConnection(uint8_t slot, TcpConnInfo& out) const
+{
+    out = TcpConnInfo();
+    if (slot >= KNX_TCP_CONNECTIONS)
+        return;
+    const uint32_t nowS = tcpNowS();
+    const TcpLast& last = _tcpLast[slot];
+    out.lastEnd = last.end;
+    if (last.end != TcpEndNone)
+    {
+        out.lastIp = last.ip;
+        out.lastPort = last.port;
+        out.lastAgoS = nowS - last.endS;
+        out.lastDurS = last.durS;
+    }
+    const TcpFrameState& fs = _tcpFs[slot];
+    if (fs.id == 0)
+        return;
+    out.id = fs.id;
+    out.remoteIp = fs.ip;
+    out.remotePort = fs.port;
+    out.openS = nowS - fs.openS;
+    out.waiting = _platform.tcpAvailable(slot);
+    out.frames = fs.frames;
+    out.skipped = fs.skipped;
+#ifdef KNX_TUNNELING
+    out.channels = _ipTunnelServer.tcpChannels(slot, fs.id);
+#endif
+#ifdef KNX_TCP_SECURE
+    out.sessions = _secure.sessionsOn(slot);
+#endif
+    out.idle = out.channels == 0 && out.sessions == 0; // as tcpInnerActive()
+    if (out.idle)
+        out.idleMs = millis() - fs.lastRxMs;
 }
 
 bool IpDataLinkLayer::tcpTimedOut(uint8_t slot, uint32_t id)
@@ -1275,6 +1337,8 @@ void IpDataLinkLayer::tcpStart()
 
 void IpDataLinkLayer::tcpStop()
 {
+    for (uint8_t i = 0; i < KNX_TCP_CONNECTIONS; i++)
+        tcpEnded(i, TcpEndEndpoint); // before the platform closes them: one already gone stays an end by the peer
     if (_tcpListening)
         _platform.closeTcpServer();
     _tcpListening = false;
@@ -1317,8 +1381,9 @@ bool IpDataLinkLayer::tcpInnerActive(uint8_t slot, uint32_t id)
 #endif
 }
 
-void IpDataLinkLayer::closeTcpConnection(uint8_t slot)
+void IpDataLinkLayer::closeTcpConnection(uint8_t slot, uint8_t why)
 {
+    tcpEnded(slot, why);
     if (_tcpFs[slot].id != 0)
         dropTcpInner(slot, _tcpFs[slot].id);
     _tcpFs[slot] = TcpFrameState();
@@ -1332,10 +1397,20 @@ void IpDataLinkLayer::tcpSyncSlot(uint8_t slot, uint32_t now)
     if (id != fs.id)
     {
         if (fs.id != 0)
+        {
+            tcpEnded(slot, TcpEndPeer);
             dropTcpInner(slot, fs.id); // the previous connection in this slot is gone, maybe closed from a network callback
+        }
         fs = TcpFrameState();
         fs.id = id;
         fs.lastRxMs = now; // an idle connection times out 10 s after it was set up (08_TSSK 2.5.17)
+        if (id != 0)
+        {
+            _tcpStats.accepted++;
+            fs.ip = _platform.tcpRemoteIp(slot);
+            fs.port = _platform.tcpRemotePort(slot);
+            fs.openS = tcpNowS();
+        }
     }
     if (id == 0)
         _platform.tcpSlotRelease(slot); // its inner state is gone: a new connection may take the slot
@@ -1399,7 +1474,7 @@ void IpDataLinkLayer::loopTcp()
             const uint16_t total = getWord(hdr + 4);
             if (hdr[0] != KNXIP_HEADER_LEN || hdr[1] != KNXIP_PROTOCOL_VERSION || total < KNXIP_HEADER_LEN)
             {
-                closeTcpConnection(slot); // header not well-formed: close the TCP connection
+                closeTcpConnection(slot, TcpEndHeader); // header not well-formed: close the TCP connection
                 closed = true;
                 break;
             }
@@ -1407,6 +1482,7 @@ void IpDataLinkLayer::loopTcp()
             {
                 _platform.tcpConsume(slot, KNXIP_HEADER_LEN); // longer than the receive buffer: skip the body
                 fs.skip = total - KNXIP_HEADER_LEN;
+                fs.skipped++;
                 consumed += KNXIP_HEADER_LEN;
                 avail -= KNXIP_HEADER_LEN;
                 continue;
@@ -1421,6 +1497,7 @@ void IpDataLinkLayer::loopTcp()
             _platform.tcpConsume(slot, total);
             consumed += total;
             frames++;
+            fs.frames++;
             dispatchTcpFrame(frame, total, slot, id);
             if (fs.id != id || _platform.tcpConnectionId(slot) != id)
             {
@@ -1441,13 +1518,13 @@ void IpDataLinkLayer::loopTcp()
         // the last inner connection or session ended by a server timeout: close at once (8.4.3.2b p.44, 8.4.3.3 p.45)
         if (tcpTimedOut(slot, id) && !tcpInnerActive(slot, id))
         {
-            closeTcpConnection(slot);
+            closeTcpConnection(slot, TcpEndInnerTimeout);
             continue;
         }
         if (tcpInnerActive(slot, id))
             fs.lastRxMs = now; // the 10 s start over when the last inner connection ends (08_TSSK 2.5.17)
         else if ((uint32_t)(now - fs.lastRxMs) >= KNX_TCP_IDLE_MS)
-            closeTcpConnection(slot);
+            closeTcpConnection(slot, TcpEndIdle);
     }
 }
 

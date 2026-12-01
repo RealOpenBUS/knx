@@ -545,7 +545,7 @@ void Esp32Platform::loopTcpServer()
     while (_tcpServer->hasClient())
     {
         WiFiClient incoming = _tcpServer->accept();
-        const int slot = tcpSlotOpen(htonl((uint32_t)incoming.remoteIP()));
+        const int slot = tcpSlotOpen(htonl((uint32_t)incoming.remoteIP()), incoming.remotePort());
         if (slot < 0)
         {
             incoming.stop(); // no free slot: not accepted, no KNXnet/IP answer (Core 8.4.3.1 p.44)
