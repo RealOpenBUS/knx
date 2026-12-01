@@ -18,6 +18,11 @@ public:
     Esp32Platform();
     Esp32Platform(TPUart::Interface::Abstract* interface);
 
+#ifdef KNX_PLATFORM_ENTROPY
+    // entropy collected in the constructor with the SAR ADC noise source, then esp_fill_random()
+    bool entropy(uint8_t* out, size_t len) override;
+#endif
+
     // ip stuff
     uint32_t currentIpAddress() override;
     // Joins the routing (and system setup) group on netif; IP4_ADDR_ANY4 joins only reach interfaces that
@@ -94,6 +99,12 @@ private:
     uint8_t _mcastTtl = 16; // PID 67 default; applied per send
     // int8_t _rxPin = -1; 
     // int8_t _txPin = -1;
+#ifdef KNX_PLATFORM_ENTROPY
+  private:
+    void collectStartupEntropy();
+    uint8_t _startupEntropy[64] = {0};
+    size_t _startupEntropyLeft = 0;
+#endif
 };
 
 #endif

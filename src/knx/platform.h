@@ -5,6 +5,11 @@
 #include "save_restore.h"
 #include "knx_tcp_config.h"
 
+// Platform entropy for the DRBG of the crypto facade (knx_random.h): only where a build can have the facade.
+#if defined(KNX_IP_SECURE) || defined(USE_DATASECURE) || defined(KNX_CRYPTO_BEARSSL)
+    #define KNX_PLATFORM_ENTROPY
+#endif
+
 #include "TPUart/Interface/Abstract.h"
 
 #ifndef KNX_FLASH_CALLBACK
@@ -60,6 +65,11 @@ class Platform
 
     // unique serial number
     virtual uint32_t uniqueSerialNumber();
+
+#ifdef KNX_PLATFORM_ENTROPY
+    /** @brief Fills out with len octets of hardware entropy for the DRBG (knx_random.h); false if the platform has none. */
+    virtual bool entropy(uint8_t* out, size_t len) { (void)out; (void)len; return false; }
+#endif
 
     // basic stuff
     virtual void restart() = 0;

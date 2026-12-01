@@ -5,6 +5,11 @@
 #include <EEPROM.h>
 
 #include "knx/bits.h"
+#ifdef KNX_PLATFORM_ENTROPY
+#include <esp_random.h>
+#include <bootloader_random.h>
+#include <string.h>
+#endif
 
 // #ifndef KNX_SERIAL
 //     #define KNX_SERIAL Serial1
@@ -21,11 +26,45 @@
 
 Esp32Platform::Esp32Platform()
 {
+#ifdef KNX_PLATFORM_ENTROPY
+    collectStartupEntropy();
+#endif
 }
 
 Esp32Platform::Esp32Platform(TPUart::Interface::Abstract* interface) : ArduinoPlatform(interface)
 {
+#ifdef KNX_PLATFORM_ENTROPY
+    collectStartupEntropy();
+#endif
 }
+
+#ifdef KNX_PLATFORM_ENTROPY
+void Esp32Platform::collectStartupEntropy()
+{
+    // esp_random() is true random only while Wi-Fi or BT run. The platform is built by the global KnxFacade, i.e.
+    // before setup(), RF and the ADC start; bootloader_random.h allows the SAR ADC noise source exactly then.
+    bootloader_random_enable();
+    esp_fill_random(_startupEntropy, sizeof(_startupEntropy));
+    bootloader_random_disable();
+    _startupEntropyLeft = sizeof(_startupEntropy);
+}
+
+bool Esp32Platform::entropy(uint8_t* out, size_t len)
+{
+    // Start-up octets first, each handed out once; after that esp_fill_random() (true random with RF on).
+    const size_t n = len < _startupEntropyLeft ? len : _startupEntropyLeft;
+    if (n > 0)
+    {
+        uint8_t* src = _startupEntropy + (_startupEntropyLeft - n);
+        memcpy(out, src, n);
+        memset(src, 0, n);
+        _startupEntropyLeft -= n;
+    }
+    if (len > n)
+        esp_fill_random(out + n, len - n);
+    return true;
+}
+#endif
 
 #ifdef KNX_IP_WIFI
 // Without a client link the device runs its own AP: report the AP address (device is the gateway, /24).

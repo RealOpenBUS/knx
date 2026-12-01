@@ -6,15 +6,16 @@
 /**
  * @brief Crypto primitives for KNX IP Secure: AES-128 forward cipher, SHA-256, X25519.
  * Backend: BearSSL on RP2040/RP2350 (core library) and on the host (KNX_CRYPTO_BEARSSL), mbedTLS on ESP32.
- * Built only with KNX_IP_SECURE: ESP32 keeps the .eh_frame even of unused functions (KEEP in sections.ld).
+ * Built only with KNX_IP_SECURE or USE_DATASECURE (Random/Challenge from the DRBG): ESP32 keeps the .eh_frame even
+ * of unused functions (KEEP in sections.ld).
  * Without it KNX_CRYPTO_AVAILABLE stays undefined and nothing is declared.
  */
 
-#if defined(KNX_CRYPTO_BEARSSL) || (defined(KNX_IP_SECURE) && defined(ARDUINO_ARCH_RP2040))
+#if defined(KNX_CRYPTO_BEARSSL) || ((defined(KNX_IP_SECURE) || defined(USE_DATASECURE)) && defined(ARDUINO_ARCH_RP2040))
     #define KNX_CRYPTO_AVAILABLE
     #define KNX_CRYPTO_BACKEND_BEARSSL
     #include <bearssl/bearssl.h>
-#elif defined(KNX_IP_SECURE) && defined(ARDUINO_ARCH_ESP32)
+#elif (defined(KNX_IP_SECURE) || defined(USE_DATASECURE)) && defined(ARDUINO_ARCH_ESP32)
     #define KNX_CRYPTO_AVAILABLE
     #define KNX_CRYPTO_BACKEND_MBEDTLS
     #include <mbedtls/aes.h>

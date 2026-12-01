@@ -36,6 +36,10 @@ For usage of KNX-IP you have to define either
 #include <hardware/flash.h>    // from Pico SDK
 #include <hardware/watchdog.h> // from Pico SDK
 #include <pico/unique_id.h>    // from Pico SDK
+#ifdef KNX_PLATFORM_ENTROPY
+#include <pico/rand.h>         // from Pico SDK: ROSC (RP2040) or TRNG (RP2350), timer and bus counter
+#endif
+#include <string.h>
 
 #define FLASHPTR ((uint8_t*)XIP_BASE + KNX_FLASH_OFFSET)
 
@@ -165,6 +169,24 @@ RP2040ArduinoPlatform::RP2040ArduinoPlatform(TPUart::Interface::Abstract* interf
     _memoryType = Flash;
 #endif
 }
+
+#ifdef KNX_PLATFORM_ENTROPY
+bool RP2040ArduinoPlatform::entropy(uint8_t* out, size_t len)
+{
+    // pico_rand hashes its sources into a 128-bit software PRNG state; its output is only the entropy input of the
+    // DRBG, never used directly. pico/rand.h: the ROSC source needs a running ROSC that does not clock the CPU.
+    while (len > 0)
+    {
+        rng_128_t r;
+        get_rand_128(&r);
+        const size_t n = len < sizeof(r.r) ? len : sizeof(r.r);
+        memcpy(out, r.r, n);
+        out += n;
+        len -= n;
+    }
+    return true;
+}
+#endif
 
 uint32_t RP2040ArduinoPlatform::uniqueSerialNumber()
 {

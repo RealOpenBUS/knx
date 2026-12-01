@@ -1,4 +1,5 @@
 #include "bau_systemB.h"
+#include "knx_random.h"
 #include "bits.h"
 #include <string.h>
 #include <stdio.h>
@@ -47,6 +48,9 @@ BauSystemB::BauSystemB(Platform& platform): _memory(platform, _deviceObj),
     _platform(platform)
 {
     _memory.addSaveRestore(&_appProgram);
+#ifdef KNX_CRYPTO_AVAILABLE
+    KnxRandom::platform(&platform);
+#endif
 }
 
 void BauSystemB::readMemory()

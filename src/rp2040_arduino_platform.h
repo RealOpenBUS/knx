@@ -70,6 +70,11 @@ public:
     // unique serial number
     uint32_t uniqueSerialNumber() override; 
 
+#ifdef KNX_PLATFORM_ENTROPY
+    // pico_rand as entropy input for the DRBG
+    bool entropy(uint8_t* out, size_t len) override;
+#endif
+
     void restart();
 
     #ifdef USE_RP2040_EEPROM_EMULATION

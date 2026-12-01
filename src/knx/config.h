@@ -340,6 +340,12 @@
 // Define via a compiler -D flag if required
 // #define USE_DATASECURE
 
+// Data Secure takes Random and Challenge from the HMAC_DRBG of the crypto facade (knx_random.h); knx_crypto.h
+// selects its backend for USE_DATASECURE as for KNX_IP_SECURE. Without a backend there is no random source.
+#if defined(USE_DATASECURE) && !(defined(KNX_CRYPTO_BEARSSL) || defined(ARDUINO_ARCH_RP2040) || defined(ARDUINO_ARCH_ESP32))
+    #error "USE_DATASECURE needs the crypto facade: BearSSL (RP2040/RP2350, host with KNX_CRYPTO_BEARSSL) or mbedTLS (ESP32)"
+#endif
+
 // option to have GroupObjects (KO in German) use 8 bytes mangement information RAM instead of 19 bytes
 // see knx-demo-small-go for example
 // this option might be also set via compiler flag -DSMALL_GROUPOBJECT if required
