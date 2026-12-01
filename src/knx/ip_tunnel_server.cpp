@@ -2119,6 +2119,10 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
 void IpTunnelServer::HandleConnectionStateRequest(uint8_t* buffer, uint16_t length, uint32_t src_addr, uint16_t src_port)
 {
     KnxIpStateRequest stateRequest(buffer, length);
+    // 03_08_02 8.6.2.2 p.50: a TCP route back over UDP has no connection to route back to, and 8.6.2.1 p.49 allows no
+    // other TCP HPAI; on this UDP-only server any HPAI but IPV4_UDP is invalid and the frame is discarded.
+    if (stateRequest.hpaiCtrl().code() != IPV4_UDP)
+        return;
 
     KnxIpTunnelConnection* tun = nullptr;
     for (int i = 0; i < KNX_TUNNELING + KNX_TUNNELING_DEVMGMT; i++)
@@ -2187,6 +2191,10 @@ void IpTunnelServer::HandleConnectionStateRequest(uint8_t* buffer, uint16_t leng
 void IpTunnelServer::HandleDisconnectRequest(uint8_t* buffer, uint16_t length, uint32_t src_addr, uint16_t src_port)
 {
     KnxIpDisconnectRequest discReq(buffer, length);
+    // 03_08_02 8.6.2.2 p.50: a TCP route back over UDP has no connection to route back to, and 8.6.2.1 p.49 allows no
+    // other TCP HPAI; on this UDP-only server any HPAI but IPV4_UDP is invalid and the frame is discarded.
+    if (discReq.hpaiCtrl().code() != IPV4_UDP)
+        return;
 
 #ifdef KNX_LOG_TUNNELING
     print(">>> Disconnect Channel ID: ");
