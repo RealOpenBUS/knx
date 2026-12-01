@@ -76,6 +76,8 @@ class CemiServer
 
     void handleLData(CemiFrame& frame);
     void handleMFuncProp(CemiFrame& frame, uint8_t channelId, bool isCommand);
+    /** @brief cEMI error code of a negative M_PropRead.con (03_06_03 4.1.7.3.7.3 p.109). */
+    uint8_t readErrorCode(uint16_t objectType, uint8_t objectInstance, uint8_t propertyId, uint8_t numberOfElements, uint16_t startIndex);
     void handleMPropRead(CemiFrame& frame, uint8_t channelId);
     void handleMPropWrite(CemiFrame& frame, uint8_t channelId);
     void handleMReset(CemiFrame& frame, uint8_t channelId);

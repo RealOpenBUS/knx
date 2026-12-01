@@ -10,9 +10,13 @@
 #include "bits.h"
 #include <stdio.h>
 #include "ip_tunnel_server.h"
+
 #ifdef KNX_CEMI_TRANSPORT_LAYER
 #include "transport_layer.h"
 #endif
+
+// M_PropWrite.con: no error. 00h is Unspecified Error (03_06_03 Table 14 p.108), so the marker lies outside the set.
+static constexpr uint8_t kNoError = 0xFF;
 
 #ifndef KNX_TUNNELING
 CemiServer::CemiServer(BauSystemB& bau)
@@ -152,6 +156,7 @@ static const char* cemiErrorName(uint8_t code)
 {
     switch (code)
     {
+        case Unspecified_Error:        return "unspecified";
         case Out_Of_Range:             return "value not allowed";
         case Out_Of_Max_Range:         return "value too high";
         case Out_Of_Min_Range:         return "value too low";
@@ -384,6 +389,28 @@ void CemiServer::handleMFuncProp(CemiFrame& frame, uint8_t channelId, bool isCom
 #endif
 }
 
+uint8_t CemiServer::readErrorCode(uint16_t objectType, uint8_t objectInstance, uint8_t propertyId, uint8_t numberOfElements,
+                                  uint16_t startIndex)
+{
+    // 03_06_03 4.1.7.3.7.3 p.109: 07h for a missing property (step 1), 09h for elements past the current count (step 2).
+    // A property that refuses a read inside its elements, e.g. a function property, gets 00h (4.1.7.3.7.1 p.108).
+    if (_bau.property((ObjectType)objectType, objectInstance, propertyId) == nullptr)
+        return Void_DP;
+    if (numberOfElements == 0)
+        return Prop_Index_Range_Error;
+
+    uint8_t one = 1;
+    uint8_t* count = nullptr;
+    uint32_t countSize = 0;
+    _bau.propertyValueRead((ObjectType)objectType, objectInstance, propertyId, one, 0, &count, countSize);
+    uint8_t error = Unspecified_Error;
+    if (one == 1 && count != nullptr && countSize >= 2 && startIndex + numberOfElements - 1 > getWord(count))
+        error = Prop_Index_Range_Error;
+    if (count)
+        delete[] count;
+    return error;
+}
+
 void CemiServer::handleMPropRead(CemiFrame& frame, uint8_t channelId)
 {
 #ifdef KNX_LOG_TUNNELING
@@ -415,8 +442,11 @@ void CemiServer::handleMPropRead(CemiFrame& frame, uint8_t channelId)
     print(startIndex, DEC);
 #endif
 
+    const uint8_t requestedElements = numberOfElements;
     // propertyValueRead() allocates memory for the data! Needs to be deleted again!
-    _bau.propertyValueRead((ObjectType)objectType, objectInstance, propertyId, numberOfElements, startIndex, &data, dataSize);
+    // NoE 0 accesses no element (NoE >= 1, 03_06_03 4.1.7.3.2 p.106): not read, answered negatively below.
+    if (requestedElements != 0)
+        _bau.propertyValueRead((ObjectType)objectType, objectInstance, propertyId, numberOfElements, startIndex, &data, dataSize);
 
     // Patch result for device address in device object
     // The cEMI server will hand out the device address + 1 to the cEMI client (e.g. ETS),
@@ -466,6 +496,8 @@ void CemiServer::handleMPropRead(CemiFrame& frame, uint8_t channelId)
         uint8_t responseData[7 + dataSize];
         memcpy(responseData, frame.data(), 7);
         memcpy(&responseData[7], data, dataSize); 
+        if (startIndex == 0)
+            responseData[5] = 0x10; // the element count is one element: NoE 1, SIx 0 (p.106; 03_03_07 3.4.4.1 p.64)
 
         CemiFrame responseFrame(responseData, sizeof(responseData));
         responseFrame.messageCode(M_PropRead_con);
@@ -479,8 +511,8 @@ void CemiServer::handleMPropRead(CemiFrame& frame, uint8_t channelId)
     {
         // Prepare negative response
         uint8_t responseData[7 + 1];
-        memcpy(responseData, frame.data(), sizeof(responseData));
-        responseData[7] = Void_DP; // Set cEMI error code
+        memcpy(responseData, frame.data(), 7); // the .req ends after SIx
+        responseData[7] = readErrorCode(objectType, objectInstance, propertyId, requestedElements, startIndex);
         responseData[5] &= 0x0F; // NoE 0, start index as in the .req (03_06_03 4.1.7.3.3 p.106)
 
 #ifdef KNX_LOG_TUNNELING
@@ -519,7 +551,7 @@ void CemiServer::handleMPropWrite(CemiFrame& frame, uint8_t channelId)
     uint16_t startIndex = frame.data()[6] | ((frame.data()[5]&0x0F)<<8);
     uint8_t* requestData = &frame.data()[7];
     uint32_t requestDataSize = frame.dataLength() - 7;
-    uint8_t errorCode = 0; // cEMI error code for the M_PropWrite.con; 0 = success (KNX 03_06_03 cEMI §4.1.7.3.7.3 p.109)
+    uint8_t errorCode = kNoError; // cEMI error code for the M_PropWrite.con (KNX 03_06_03 cEMI §4.1.7.3.7.3 p.109)
 
     print("ObjType: ");
     print(objectType, DEC);
@@ -534,10 +566,19 @@ void CemiServer::handleMPropWrite(CemiFrame& frame, uint8_t channelId)
 
     printHex(" -> data: ", requestData, requestDataSize);
 
-    // Patch request for device address in device object
-    if (((ObjectType) objectType == OT_DEVICE) &&
-                        (propertyId == PID_DEVICE_ADDR) &&
-                        (numberOfElements == 1))
+    // KNX 03_06_03 cEMI 4.1.7.3.7.3 p.109: the first failing step is reported -- 1 missing property, 2 index or
+    // count, 3 read only, 5 data length. A refusal of the write itself has no step of its own: 00h (4.1.7.3.7.1 p.108).
+    Property* prop = _bau.property((ObjectType)objectType, objectInstance, propertyId);
+    const bool deviceObject = (ObjectType)objectType == OT_DEVICE;
+    if (!prop)
+        errorCode = Void_DP;
+    // Element 0 is the element count, one element (03_04_01 4.3.2.3 p.17); above it the bound of DataProperty::write()
+    // and CallbackProperty::write().
+    else if (numberOfElements == 0 || (startIndex == 0 && numberOfElements != 1) ||
+             startIndex + numberOfElements > prop->MaxElements() + 1)
+        errorCode = Prop_Index_Range_Error;
+    // Patch request for device address in device object (one element, so NoE is 1 here)
+    else if (deviceObject && propertyId == PID_DEVICE_ADDR && startIndex != 0)
     {
         // The size check guards the dereference only, never the branch: ETS probes writability with a
         // 7-byte no-data request first, and the server does accept a real write here. Letting the probe
@@ -552,9 +593,7 @@ void CemiServer::handleMPropWrite(CemiFrame& frame, uint8_t channelId)
             println(_clientAddress, HEX);
         }
     }
-    else if (((ObjectType) objectType == OT_DEVICE) &&
-                        (propertyId == PID_SUBNET_ADDR) &&
-                        (numberOfElements == 1))
+    else if (deviceObject && propertyId == PID_SUBNET_ADDR && startIndex != 0)
     {
         // Same as above: the size check guards the dereference, not the branch.
         if (requestDataSize >= 1)
@@ -566,21 +605,19 @@ void CemiServer::handleMPropWrite(CemiFrame& frame, uint8_t channelId)
             println(_clientAddress, HEX);
         }
     }
+    else if (!prop->WriteEnable())
+        errorCode = Read_Only; // write access to a read-only / write-protected property
+    // Element 0 takes the count as two octets; a data field shorter than the elements is a wrong datapoint length.
+    else if (requestDataSize < (startIndex == 0 ? 2u : (uint32_t)numberOfElements * prop->ElementSize()))
+        errorCode = Type_Conflict;
     else
     {
-        // KNX 03_06_03 cEMI §4.1.7.3.7.3 p.109: report the actual write failure instead of a blanket
-        // positive con. The stack already signals index/count/type failures by setting numberOfElements=0
-        // (caught below); it does NOT reject write-protected properties, so check that here explicitly.
-        Property* prop = _bau.property((ObjectType)objectType, objectInstance, propertyId);
-        if (!prop)
-            errorCode = Void_DP; // property/object does not exist
-        else if (!prop->WriteEnable())
-            errorCode = Read_Only; // write access to a read-only / write-protected property
-        else
-            _bau.propertyValueWrite((ObjectType)objectType, objectInstance, propertyId, numberOfElements, startIndex, requestData, requestDataSize);
+        _bau.propertyValueWrite((ObjectType)objectType, objectInstance, propertyId, numberOfElements, startIndex, requestData, requestDataSize);
+        if (numberOfElements == 0)
+            errorCode = Unspecified_Error;
     }
 
-    if (errorCode == 0 && numberOfElements)
+    if (errorCode == kNoError)
     {
         // Prepare positive response
         uint8_t responseData[7];
@@ -602,8 +639,8 @@ void CemiServer::handleMPropWrite(CemiFrame& frame, uint8_t channelId)
     {
         // Prepare negative response
         uint8_t responseData[7 + 1];
-        memcpy(responseData, frame.data(), sizeof(responseData));
-        responseData[7] = errorCode ? errorCode : Illegal_Command; // specific cause if known, else generic
+        memcpy(responseData, frame.data(), 7); // a .req without data ends after SIx
+        responseData[7] = errorCode;
         responseData[5] &= 0x0F; // NoE 0, start index as in the .req (03_06_03 4.1.7.3.5 p.107)
 
 #ifdef KNX_LOG_TUNNELING
