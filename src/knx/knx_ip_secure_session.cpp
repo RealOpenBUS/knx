@@ -83,6 +83,14 @@ KnxIpSecureSessions::State KnxIpSecureSessions::state(uint16_t sessionId) const
     return s ? s->state : Idle;
 }
 
+bool KnxIpSecureSessions::active(uint8_t tcpConnection) const
+{
+    for (auto& s : _sessions)
+        if (s.state != Idle && s.tcpConnection == tcpConnection)
+            return true;
+    return false;
+}
+
 uint8_t KnxIpSecureSessions::openSessions() const
 {
     uint8_t n = 0;
@@ -344,8 +352,7 @@ bool KnxIpSecureSessions::wrapAndSend(Session& session, const uint8_t* frame, ui
     if (!KnxIpSecureWrapper::encode(aes, s->id, s->sendSequence, serial, 0x0000, frame, length, out))
         return false;
     s->sendSequence++;
-    _cb.sendTcp(_cb.context, s->tcpConnection, out, length + KnxIpSecureWrapper::Overhead);
-    return true;
+    return _cb.sendTcp(_cb.context, s->tcpConnection, out, length + KnxIpSecureWrapper::Overhead);
 }
 
 void KnxIpSecureSessions::release(Session& s, bool closeConnections)
@@ -369,7 +376,11 @@ void KnxIpSecureSessions::loop()
         if (s.state != Idle && expired(now, s.deadline)) // E06 -> A5 in both states
         {
             sendStatus(s, StatusTimeout);
+            const uint16_t id = s.id;
+            const uint8_t tcp = s.tcpConnection;
             release(s, true);
+            if (_cb.timedOut)
+                _cb.timedOut(_cb.context, id, tcp);
         }
 }
 #endif

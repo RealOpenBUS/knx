@@ -90,8 +90,11 @@ bool IpTunnelServer::reply(uint32_t addr, uint16_t port, uint8_t* buffer, uint16
     // 03_08_02 8.4.1 p.43: responses use the IP protocol of the request; TCP route back = the same connection (8.6.2.2 p.50)
     if (_rxTcpSlot != KnxIpTunnelConnection::NoTcp)
     {
-        const bool sent = _platform.tcpConnectionId(_rxTcpSlot) == _rxTcpId && _platform.sendBytesTcp(_rxTcpSlot, buffer, len);
-        if (sent && _counters != nullptr)
+        // inside a secure session the answer goes wrapped in that session (03_08_09 2.4.1 p.48)
+        const bool sent = _platform.tcpConnectionId(_rxTcpSlot) == _rxTcpId &&
+                          (_rxSessionId != 0 ? _secureSend != nullptr && _secureSend(_secureCtx, _rxSessionId, buffer, len)
+                                             : _platform.sendBytesTcp(_rxTcpSlot, buffer, len));
+        if (sent && _rxSessionId == 0 && _counters != nullptr) // a wrapped frame is counted where it leaves
             _counters->incrementTransmitToIp();
         return sent;
     }
@@ -103,8 +106,10 @@ bool IpTunnelServer::sendToTunnel(const KnxIpTunnelConnection* t, bool ctrl, uin
     if (t->TcpSlot != KnxIpTunnelConnection::NoTcp)
     {
         // a channel lives only in its own TCP connection (03_08_02 8.4.3.5 p.46); a newer connection in the slot is not it
-        const bool sent = _platform.tcpConnectionId(t->TcpSlot) == t->TcpId && _platform.sendBytesTcp(t->TcpSlot, buffer, len);
-        if (sent && _counters != nullptr)
+        const bool sent = _platform.tcpConnectionId(t->TcpSlot) == t->TcpId &&
+                          (t->SessionId != 0 ? _secureSend != nullptr && _secureSend(_secureCtx, t->SessionId, buffer, len)
+                                             : _platform.sendBytesTcp(t->TcpSlot, buffer, len));
+        if (sent && t->SessionId == 0 && _counters != nullptr) // a wrapped frame is counted where it leaves
             _counters->incrementTransmitToIp();
         return sent;
     }
@@ -116,7 +121,8 @@ bool IpTunnelServer::sameTransport(const KnxIpTunnelConnection* tun) const
     // 03_08_02 8.4.3.5 p.46: a channel is used only through the TCP connection it was opened in; a UDP channel only over UDP
     if (tun == nullptr || tun->TcpSlot != _rxTcpSlot)
         return false;
-    return tun->TcpSlot == KnxIpTunnelConnection::NoTcp || tun->TcpId == _rxTcpId;
+    // a channel opened in a secure session takes only frames of that session, a plain one only plain frames (03_08_09 2.4.1 p.48)
+    return tun->TcpSlot == KnxIpTunnelConnection::NoTcp || (tun->TcpId == _rxTcpId && tun->SessionId == _rxSessionId);
 }
 #endif
 
@@ -513,6 +519,12 @@ void IpTunnelServer::loop()
 #endif
                 sendDisconnectRequest(&tunnels[i]);
                 recordTunnelSession(tunnels[i].IpAddress, tunnels[i].IndividualAddress, tunnels[i].IsConfig ? TUN_CONFIG : TUN_DATA, tunnels[i].connectStart, END_TIMEOUT, 0, &tunnels[i]);
+#ifdef KNX_TCP
+                // the server ended it by a timeout: the framer closes the TCP connection if nothing else is active in it
+                // (03_08_02 8.4.3.2b p.44, 8.4.3.3 p.45)
+                if (tunnels[i].TcpSlot != KnxIpTunnelConnection::NoTcp)
+                    _tcpTimeoutId[tunnels[i].TcpSlot] = tunnels[i].TcpId;
+#endif
                 tunnels[i].Reset();
             }
 #ifdef KNX_TUNNEL_RESEND
@@ -2152,6 +2164,8 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
         // the channel belongs to this TCP connection (03_08_02 8.4.3.5 p.46); the peer IP stays for diagnostics
         tun->TcpSlot = _rxTcpSlot;
         tun->TcpId = _rxTcpId;
+        tun->SessionId = _rxSessionId;
+        tun->UserId = _rxUserId;
         tun->PortData = 0;
         tun->PortCtrl = 0;
     }
@@ -2876,16 +2890,43 @@ void IpTunnelServer::busMonitorFrame(uint8_t* lpdu, uint16_t len, uint8_t status
 #endif
 
 #ifdef KNX_TCP
-bool IpTunnelServer::HandleTcpFrame(uint8_t* buffer, uint16_t length, uint8_t slot, uint32_t id, uint32_t remoteIp)
+bool IpTunnelServer::HandleTcpFrame(uint8_t* buffer, uint16_t length, uint8_t slot, uint32_t id, uint32_t remoteIp, uint16_t sessionId,
+                                    uint8_t userId)
 {
     _rxTcpSlot = slot;
     _rxTcpId = id;
+    _rxSessionId = sessionId;
+    _rxUserId = userId;
     uint32_t addr = remoteIp;
     uint16_t port = 0;
     const bool taken = HandleIpFrame(buffer, length, addr, port);
     _rxTcpSlot = KnxIpTunnelConnection::NoTcp;
     _rxTcpId = 0;
+    _rxSessionId = 0;
+    _rxUserId = 0;
     return taken;
+}
+
+uint8_t IpTunnelServer::dropSessionChannels(uint16_t sessionId)
+{
+    uint8_t n = 0;
+    for (int i = 0; i < KNX_TUNNELING + KNX_TUNNELING_DEVMGMT; i++)
+        if (sessionId != 0 && tunnels[i].ChannelId != 0 && tunnels[i].SessionId == sessionId)
+        {
+            recordTunnelSession(tunnels[i].IpAddress, tunnels[i].IndividualAddress, tunnels[i].IsConfig ? TUN_CONFIG : TUN_DATA,
+                                tunnels[i].connectStart, END_CLOSED, 0, &tunnels[i]);
+            tunnels[i].Reset();
+            n++;
+        }
+    return n;
+}
+
+bool IpTunnelServer::takeTcpTimeout(uint8_t slot, uint32_t id)
+{
+    if (slot >= KNX_TCP_CONNECTIONS || id == 0 || _tcpTimeoutId[slot] != id)
+        return false;
+    _tcpTimeoutId[slot] = 0;
+    return true;
 }
 
 bool IpTunnelServer::hasTcpChannel(uint8_t slot, uint32_t id) const

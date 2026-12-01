@@ -1109,8 +1109,13 @@ bool IpDataLinkLayer::sendControlUniCast(uint32_t addr, uint16_t port, uint8_t* 
 {
 #ifdef KNX_TCP
     // 03_08_02 8.4.1 p.43: the answer to a request received over TCP goes back on that connection
-    const bool sent = _replyTcpSlot >= 0 ? _platform.sendBytesTcp((uint8_t)_replyTcpSlot, buffer, len)
-                                         : _platform.sendBytesUniCast(addr, port, buffer, len);
+    bool sent;
+#ifdef KNX_TCP_SECURE
+    if (_replySessionId != 0)
+        return _secure.send(_replySessionId, buffer, len); // inside a session: wrapped (03_08_09 2.4.1 p.48), counted in secSendTcp
+#endif
+    sent = _replyTcpSlot >= 0 ? _platform.sendBytesTcp((uint8_t)_replyTcpSlot, buffer, len)
+                              : _platform.sendBytesUniCast(addr, port, buffer, len);
 #else
     const bool sent = _platform.sendBytesUniCast(addr, port, buffer, len);
 #endif
@@ -1233,8 +1238,30 @@ void IpDataLinkLayer::sendLimitRecord(uint32_t now)
         _sendCount++;
 }
 #ifdef KNX_TCP
+void IpDataLinkLayer::closeAllTcp()
+{
+    for (uint8_t i = 0; i < KNX_TCP_CONNECTIONS; i++)
+        if (_platform.tcpConnectionId(i) != 0)
+            closeTcpConnection(i);
+}
+
+bool IpDataLinkLayer::tcpTimedOut(uint8_t slot, uint32_t id)
+{
+    bool timedOut = _tcpSessionTimedOut[slot];
+    _tcpSessionTimedOut[slot] = false;
+#ifdef KNX_TUNNELING
+    timedOut = _ipTunnelServer.takeTcpTimeout(slot, id) || timedOut;
+#else
+    (void)id;
+#endif
+    return timedOut;
+}
+
 void IpDataLinkLayer::tcpStart()
 {
+#ifdef KNX_TCP_SECURE
+    _ipTunnelServer.secureSender(secTunnelSend, this);
+#endif
     for (uint8_t i = 0; i < KNX_TCP_CONNECTIONS; i++)
         _tcpFs[i] = TcpFrameState();
     // the control endpoint takes UDP and TCP on the same port (03_08_02 8.6.3.3 p.51)
@@ -1258,7 +1285,11 @@ void IpDataLinkLayer::tcpStop()
 
 void IpDataLinkLayer::dropTcpInner(uint8_t slot, uint32_t id)
 {
-    // closing a TCP connection closes every connection inside it (03_08_02 8.4.3.5 p.46)
+    // closing a TCP connection closes every connection and session inside it (03_08_02 8.4.3.5 p.46)
+    _tcpSessionTimedOut[slot] = false;
+#ifdef KNX_TCP_SECURE
+    _secure.tcpConnectionClosed(slot);
+#endif
 #ifdef KNX_TUNNELING
     _ipTunnelServer.dropTcpChannels(slot, id);
 #else
@@ -1269,6 +1300,10 @@ void IpDataLinkLayer::dropTcpInner(uint8_t slot, uint32_t id)
 
 bool IpDataLinkLayer::tcpInnerActive(uint8_t slot, uint32_t id)
 {
+#ifdef KNX_TCP_SECURE
+    if (_secure.active(slot))
+        return true; // a Secure Session is active (03_08_02 8.4.3.3 p.46)
+#endif
 #ifdef KNX_TUNNELING
     return _ipTunnelServer.hasTcpChannel(slot, id);
 #else
@@ -1319,6 +1354,9 @@ void IpDataLinkLayer::loopTcp()
     _platform.loopTcpServer();
     for (uint8_t slot = 0; slot < KNX_TCP_CONNECTIONS; slot++)
         tcpSyncSlot(slot, now);
+#ifdef KNX_TCP_SECURE
+    _secure.loop(); // session timers (03_08_09 2.2.3.5.2 E06), after the sessions of gone connections were dropped
+#endif
     uint8_t frame[KNX_TCP_FRAME_CAP];
 
     for (uint8_t slot = 0; slot < KNX_TCP_CONNECTIONS; slot++)
@@ -1396,6 +1434,12 @@ void IpDataLinkLayer::loopTcp()
         if (consumed > 0 || left > fs.lastAvail)
             fs.lastRxMs = now;
         fs.lastAvail = left;
+        // the last inner connection or session ended by a server timeout: close at once (8.4.3.2b p.44, 8.4.3.3 p.45)
+        if (tcpTimedOut(slot, id) && !tcpInnerActive(slot, id))
+        {
+            closeTcpConnection(slot);
+            continue;
+        }
         if (tcpInnerActive(slot, id))
             fs.lastRxMs = now; // the 10 s start over when the last inner connection ends (08_TSSK 2.5.17)
         else if ((uint32_t)(now - fs.lastRxMs) >= KNX_TCP_IDLE_MS)
@@ -1403,8 +1447,11 @@ void IpDataLinkLayer::loopTcp()
     }
 }
 
-void IpDataLinkLayer::dispatchTcpFrame(uint8_t* frame, uint16_t length, uint8_t slot, uint32_t id)
+void IpDataLinkLayer::dispatchTcpFrame(uint8_t* frame, uint16_t length, uint8_t slot, uint32_t id, uint16_t sessionId, uint8_t userId)
 {
+    const int16_t outerSlot = _replyTcpSlot; // a session's inner frame is handled inside the outer wrapper's dispatch
+    const uint16_t outerSession = _replySessionId;
+    _replySessionId = sessionId;
 #ifdef KNX_ACTIVITYCALLBACK
     if (_dllcb)
         _dllcb->activity((_netIndex << KNX_ACTIVITYCALLBACK_NET) | (KNX_ACTIVITYCALLBACK_DIR_RECV << KNX_ACTIVITYCALLBACK_DIR));
@@ -1433,6 +1480,13 @@ void IpDataLinkLayer::dispatchTcpFrame(uint8_t* frame, uint16_t length, uint8_t 
 #endif
         // Discovery is UDP only (7.6.1 p.31, 8.6.3.2 p.50); routing is multicast (8.4.1 p.43). Skipped, the
         // connection stays open (8.4.3.3 p.45), like every service not handled here.
+#ifdef KNX_TCP_SECURE
+        case SessionRequest:
+        case SecureWrapper:
+            if (sessionId == 0) // sessions are not nested (03_08_09 2.2.3.5.1 p.27)
+                _secure.received(slot, true, frame, length);
+            break;
+#endif
         case SearchRequest:
         case RoutingIndication:
         case RoutingSystemBroadcast:
@@ -1441,14 +1495,79 @@ void IpDataLinkLayer::dispatchTcpFrame(uint8_t* frame, uint16_t length, uint8_t 
             break;
         default:
 #ifdef KNX_TUNNELING
-            _ipTunnelServer.HandleTcpFrame(frame, length, slot, id, _platform.tcpRemoteIp(slot));
+            _ipTunnelServer.HandleTcpFrame(frame, length, slot, id, _platform.tcpRemoteIp(slot), sessionId, userId);
 #else
             (void)id;
+            (void)userId;
 #endif
             break;
     }
-    _replyTcpSlot = -1;
+    _replyTcpSlot = outerSlot;
+    _replySessionId = outerSession;
 }
+
+#ifdef KNX_TCP_SECURE
+bool IpDataLinkLayer::secSendTcp(void* ctx, uint8_t tcp, const uint8_t* data, uint16_t len)
+{
+    // every frame of a session leaves here, wrapped or not: PID 74 counts it once (its callers do not)
+    IpDataLinkLayer* self = (IpDataLinkLayer*)ctx;
+    const bool sent = self->_platform.sendBytesTcp(tcp, data, len);
+    if (sent && self->_counters != nullptr)
+        self->_counters->incrementTransmitToIp();
+    return sent;
+}
+
+bool IpDataLinkLayer::secDac(void* ctx, uint8_t key[16])
+{
+    IpDataLinkLayer* self = (IpDataLinkLayer*)ctx;
+    return self->_dacFn != nullptr && self->_dacFn(self->_keyCtx, key);
+}
+
+bool IpDataLinkLayer::secHash(void* ctx, uint8_t userId, uint8_t key[16])
+{
+    IpDataLinkLayer* self = (IpDataLinkLayer*)ctx;
+    return self->_hashFn != nullptr && self->_hashFn(self->_keyCtx, userId, key);
+}
+
+void IpDataLinkLayer::secSerial(void* ctx, uint8_t serial[6])
+{
+    IpDataLinkLayer* self = (IpDataLinkLayer*)ctx;
+    memcpy(serial, self->_deviceObject.propertyData(PID_SERIAL_NUMBER), 6);
+}
+
+void IpDataLinkLayer::secDeliver(void* ctx, uint16_t sessionId, uint8_t userId, uint8_t tcp, uint8_t* frame, uint16_t len)
+{
+    // the decrypted frame of an authenticated session: handled like a TCP frame, inside the session; access control
+    // by userId (03_08_09 2.2.1.4) is not applied here yet
+    IpDataLinkLayer* self = (IpDataLinkLayer*)ctx;
+    self->dispatchTcpFrame(frame, len, tcp, self->_tcpFs[tcp].id, sessionId, userId);
+}
+
+void IpDataLinkLayer::secClose(void* ctx, uint16_t sessionId)
+{
+    // A2, A3, A5, A6: the connections in the session end without a frame to the client
+    IpDataLinkLayer* self = (IpDataLinkLayer*)ctx;
+#ifdef KNX_TUNNELING
+    self->_ipTunnelServer.dropSessionChannels(sessionId);
+#else
+    (void)self;
+    (void)sessionId;
+#endif
+}
+
+void IpDataLinkLayer::secTimedOut(void* ctx, uint16_t sessionId, uint8_t tcp)
+{
+    (void)sessionId;
+    IpDataLinkLayer* self = (IpDataLinkLayer*)ctx;
+    if (tcp < KNX_TCP_CONNECTIONS)
+        self->_tcpSessionTimedOut[tcp] = true;
+}
+
+bool IpDataLinkLayer::secTunnelSend(void* ctx, uint16_t sessionId, const uint8_t* frame, uint16_t len)
+{
+    return ((IpDataLinkLayer*)ctx)->_secure.send(sessionId, frame, len);
+}
+#endif
 #endif
 
 #endif

@@ -114,7 +114,15 @@ class IpTunnelServer
      * Replies go back on that connection; channels opened here belong to it (03_08_02 Core 8.4.3.5 p.46).
      * @return false: a service the tunnel server does not take; the caller skips it.
      */
-    bool HandleTcpFrame(uint8_t* buffer, uint16_t length, uint8_t slot, uint32_t id, uint32_t remoteIp);
+    bool HandleTcpFrame(uint8_t* buffer, uint16_t length, uint8_t slot, uint32_t id, uint32_t remoteIp, uint16_t sessionId = 0,
+                        uint8_t userId = 0);
+    /** @brief Sender for frames of channels inside a secure session: wraps and sends (KnxIpSecureSessions::send()). */
+    using SecureSend = bool (*)(void* context, uint16_t sessionId, const uint8_t* frame, uint16_t length);
+    void secureSender(SecureSend send, void* context) { _secureSend = send; _secureCtx = context; }
+    /** @brief The session ended: its channels end without a frame (03_08_09 2.4.2 p.49); returns the count. */
+    uint8_t dropSessionChannels(uint16_t sessionId);
+    /** @brief True once after the last-before channel of (slot, id) ended by the server's heartbeat timeout. */
+    bool takeTcpTimeout(uint8_t slot, uint32_t id);
     /** @brief Any channel open on the TCP connection (slot, id)? */
     bool hasTcpChannel(uint8_t slot, uint32_t id) const;
     /** @brief The TCP connection (slot, id) is gone: its channels end without a frame (Core 8.4.3.5 p.46); returns the count. */
@@ -445,6 +453,11 @@ class IpTunnelServer
 #ifdef KNX_TCP
     uint8_t _rxTcpSlot = KnxIpTunnelConnection::NoTcp; // transport of the request being handled; NoTcp: UDP
     uint32_t _rxTcpId = 0;
+    uint16_t _rxSessionId = 0; // secure session of the request being handled; 0: plain
+    uint8_t _rxUserId = 0;
+    SecureSend _secureSend = nullptr;
+    void* _secureCtx = nullptr;
+    uint32_t _tcpTimeoutId[KNX_TCP_CONNECTIONS] = {}; // connection whose channel the heartbeat timer ended
     // TCP channels have no send FIFO: no acknowledge comes back (03_08_04 2.6.2 p.10); the datagram goes out at once.
     void sendTcpDirect(KnxIpTunnelConnection* t, uint16_t svc, const uint8_t* body, uint16_t bodyLen);
 #endif

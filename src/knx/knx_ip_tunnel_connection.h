@@ -19,6 +19,8 @@ class KnxIpTunnelConnection
     static constexpr uint8_t NoTcp = 0xFF;
     uint8_t TcpSlot = NoTcp; // platform slot of the TCP connection that carries the channel; NoTcp: UDP
     uint32_t TcpId = 0;      // generation of that connection (Platform::tcpConnectionId); 0 on UDP
+    uint16_t SessionId = 0;  // KNXnet/IP Secure session the channel was opened in; 0: plain (03_08_09 2.4.1 p.48)
+    uint8_t UserId = 0;      // user of that session, for the access control (03_08_09 2.2.1.4)
 #endif
     uint8_t SequenceCounter_S = 0;
     uint8_t SequenceCounter_R = 255;

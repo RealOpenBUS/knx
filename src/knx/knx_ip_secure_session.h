@@ -33,8 +33,8 @@ class KnxIpSecureSessions
     struct Callbacks
     {
         void* context;
-        /** @brief Octets to the TCP connection a session belongs to. */
-        void (*sendTcp)(void* context, uint8_t tcpConnection, const uint8_t* data, uint16_t length);
+        /** @brief Octets to the TCP connection a session belongs to; false: nothing left the device. */
+        bool (*sendTcp)(void* context, uint8_t tcpConnection, const uint8_t* data, uint16_t length);
         /** @brief Device Authentication Code (PID 92, 03_08_09 2.3.1.3 p.38); false: none. */
         bool (*deviceAuthenticationCode)(void* context, uint8_t key[16]);
         /** @brief Password hash of a User ID (PID 93, 2.3.1.4 p.39); false: none assigned. */
@@ -45,6 +45,8 @@ class KnxIpSecureSessions
         void (*deliver)(void* context, uint16_t sessionId, uint8_t userId, uint8_t tcpConnection, uint8_t* frame, uint16_t length);
         /** @brief A3, A5, A6: close all secure connections contained in the session. */
         void (*closeConnections)(void* context, uint16_t sessionId);
+        /** @brief E06/A5: the session on tcpConnection ended by its timer (03_08_02 Core 8.4.3.3 p.45); may be null. */
+        void (*timedOut)(void* context, uint16_t sessionId, uint8_t tcpConnection);
     };
 
     enum State : uint8_t
@@ -71,6 +73,8 @@ class KnxIpSecureSessions
     void loop();
 
     State state(uint16_t sessionId) const;
+    /** @brief A session is open on tcpConnection, authenticated or not (03_08_02 Core 8.4.3.3 p.46 "active"). */
+    bool active(uint8_t tcpConnection) const;
     uint8_t openSessions() const;
 
     /** @brief Source of the server's ECDH private value; default: knxRandom(). Host cases set a fixed one. */

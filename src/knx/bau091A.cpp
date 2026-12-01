@@ -308,6 +308,9 @@ TPAckType Bau091A::isAckRequired(uint16_t address, bool isGrpAddr)
 void Bau091A::softRestart()
 {
     BauSystemBCoupler::softRestart();
+#ifdef KNX_TCP
+    _dlLayerPrimary.closeAllTcp(); // M_Reset closes every KNX TCP connection (03_08_02 8.4.3.2d p.44)
+#endif
 #ifdef KNX_TUNNELING
     _ipTunnelServer.closeAllTunnels();
 #endif
@@ -368,6 +371,12 @@ uint16_t Bau091A::ftcTxQueueSize() {
     // Read-only depth of the TP transmit FIFO (Transmitter::queueSize() -> _queue.size()). No TX
     // logic is touched -- the fast-transfer pump uses this only to pace itself against the driver.
     return (uint16_t)_dlLayerSecondary.getTPUart().getTransmitter().queueSize();
+}
+#endif
+#ifdef KNX_TCP
+void Bau091A::beforePlatformRestart()
+{
+    _dlLayerPrimary.closeAllTcp(); // A_Restart / Master Reset close every KNX TCP connection (03_08_02 8.4.3.2d p.44)
 }
 #endif
 #endif

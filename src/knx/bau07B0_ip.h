@@ -22,6 +22,9 @@ class Bau07B0IP : public BauSystemBDevice, public ITpUartCallBacks, public DataL
     Bau07B0IP(Platform& platform);
     void loop() override;
     void softRestart() override;
+#ifdef KNX_TCP
+    void beforePlatformRestart() override;
+#endif
     bool networkChanged(bool afterOutage) override;
     bool enabled() override;
     void enabled(bool value) override;

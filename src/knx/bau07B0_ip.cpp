@@ -149,6 +149,9 @@ bool Bau07B0IP::networkChanged(bool afterOutage)
 void Bau07B0IP::softRestart()
 {
     BauSystemBDevice::softRestart();
+#ifdef KNX_TCP
+    _ipLayer.closeAllTcp(); // M_Reset closes every KNX TCP connection (03_08_02 8.4.3.2d p.44)
+#endif
     _ipTunnelServer.closeAllTunnels();
 }
 
@@ -237,6 +240,12 @@ IpDataLinkLayer* Bau07B0IP::getPrimaryDataLinkLayer() {
 #ifdef OPENKNX_FTC_CLIENT
 uint16_t Bau07B0IP::ftcTxQueueSize() {
     return (uint16_t)_tpLayer.getTPUart().getTransmitter().queueSize();
+}
+#endif
+#ifdef KNX_TCP
+void Bau07B0IP::beforePlatformRestart()
+{
+    _ipLayer.closeAllTcp(); // A_Restart / Master Reset close every KNX TCP connection (03_08_02 8.4.3.2d p.44)
 }
 #endif
 #endif

@@ -198,6 +198,10 @@ class BauSystemB : protected BusAccessUnit
     virtual void answerAsIpSbc(bool /*on*/) {}
     /** @brief Steps of the 03_05_02 3.7.1.1.1 Basic Restart this stack implements, without restarting the device; subclasses add theirs. */
     virtual void softRestart();
+#ifdef KNX_TCP
+    /** @brief Right before the platform restart (A_Restart, Master Reset): close KNX TCP connections (03_08_02 8.4.3.2d p.44). */
+    virtual void beforePlatformRestart() {}
+#endif
     bool _softRestartPending = false;
     uint32_t _softRestartAt = 0;
     void flushBeforeRead(); // write back a pending NVM sector so a management read sees what was written

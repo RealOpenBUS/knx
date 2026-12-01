@@ -9,6 +9,12 @@
 #include "knx_ip_counters.h"
 #include "service_families.h"
 #include "ip_tunnel_server.h"
+#if defined(KNX_TCP) && defined(KNX_IP_SECURE)
+    #include "knx_ip_secure_session.h"
+    #if defined(KNX_CRYPTO_AVAILABLE)
+        #define KNX_TCP_SECURE // secure unicast sessions run inside the TCP connections (03_08_09 2.2.3)
+    #endif
+#endif
 #ifdef USE_CEMI_SERVER
     #include "cemi_server_object.h"
 #endif
@@ -44,6 +50,18 @@ class IpDataLinkLayer : public DataLinkLayer
     /** @brief TCP side of the control endpoint (03_08_02 Core 8.4.3): frames out of each connection's octet stream.
      *         Called beside loop(), not from it, so its frame buffer is not on the stack together with loop()'s. */
     void loopTcp();
+    /** @brief Closes every KNX TCP connection and the channels in them (A_Restart, M_Reset: 03_08_02 8.4.3.2d p.44); the listener stays. */
+    void closeAllTcp();
+#endif
+#ifdef KNX_TCP_SECURE
+    /** @brief Device Authentication Code (PID 92) and password hashes (PID 93) for the secure sessions; no source, no session. */
+    void secureKeySource(void* context, bool (*dac)(void* context, uint8_t key[16]), bool (*hash)(void* context, uint8_t userId, uint8_t key[16]))
+    {
+        _keyCtx = context;
+        _dacFn = dac;
+        _hashFn = hash;
+    }
+    KnxIpSecureSessions& secureSessions() { return _secure; }
 #endif
     void enabled(bool value);
     bool enabled() const;
@@ -109,10 +127,27 @@ class IpDataLinkLayer : public DataLinkLayer
     uint32_t _tcpSetupMs = 0; // millis() of the last setupTcpServer(); a failed one is tried again
     static constexpr uint32_t kTcpSetupRetryMs = 1000;
     int16_t _replyTcpSlot = -1; // >= 0 while a frame from that TCP connection is handled: replies go back on it
+    uint16_t _replySessionId = 0; // != 0 while an inner frame of that secure session is handled: replies go wrapped
+    bool _tcpSessionTimedOut[KNX_TCP_CONNECTIONS] = {}; // a session in this connection ended by its timer
     void tcpStart();
     void tcpStop();
     void tcpSyncSlot(uint8_t slot, uint32_t now);
-    void dispatchTcpFrame(uint8_t* frame, uint16_t length, uint8_t slot, uint32_t id);
+    void dispatchTcpFrame(uint8_t* frame, uint16_t length, uint8_t slot, uint32_t id, uint16_t sessionId = 0, uint8_t userId = 0);
+    bool tcpTimedOut(uint8_t slot, uint32_t id);
+#ifdef KNX_TCP_SECURE
+    void* _keyCtx = nullptr;
+    bool (*_dacFn)(void*, uint8_t[16]) = nullptr;
+    bool (*_hashFn)(void*, uint8_t, uint8_t[16]) = nullptr;
+    static bool secSendTcp(void* ctx, uint8_t tcp, const uint8_t* data, uint16_t len);
+    static bool secDac(void* ctx, uint8_t key[16]);
+    static bool secHash(void* ctx, uint8_t userId, uint8_t key[16]);
+    static void secSerial(void* ctx, uint8_t serial[6]);
+    static void secDeliver(void* ctx, uint16_t sessionId, uint8_t userId, uint8_t tcp, uint8_t* frame, uint16_t len);
+    static void secClose(void* ctx, uint16_t sessionId);
+    static void secTimedOut(void* ctx, uint16_t sessionId, uint8_t tcp);
+    static bool secTunnelSend(void* ctx, uint16_t sessionId, const uint8_t* frame, uint16_t len);
+    KnxIpSecureSessions _secure{KnxIpSecureSessions::Callbacks{this, secSendTcp, secDac, secHash, secSerial, secDeliver, secClose, secTimedOut}};
+#endif
     void closeTcpConnection(uint8_t slot);
     void dropTcpInner(uint8_t slot, uint32_t id);
     bool tcpInnerActive(uint8_t slot, uint32_t id);

@@ -294,6 +294,9 @@ void BauSystemB::restartRequestIndication(Priority priority, HopCountType hopTyp
 
     // Flush the EEPROM before resetting
     _memory.writeMemory();
+#ifdef KNX_TCP
+    beforePlatformRestart();
+#endif
     _platform.restart();
 }
 
@@ -1072,6 +1075,9 @@ void BauSystemB::nextRestartState()
         _selfResetPending = false;
         doMasterReset(_selfResetErase, _selfResetChannel);
         _memory.writeMemory();
+#ifdef KNX_TCP
+        beforePlatformRestart();
+#endif
         _platform.restart();
         return;
     }
