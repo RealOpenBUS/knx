@@ -164,6 +164,12 @@ void KnxIpSecureSessions::sessionRequest(uint8_t tcpConnection, bool overTcp, ui
     uint8_t dac[16];
     if (s == nullptr || _cb.deviceAuthenticationCode == nullptr || !_cb.deviceAuthenticationCode(_cb.context, dac))
         return;
+    // too busy: no token left; bounds the time X25519 takes from loop()
+    if (!takeEcdhToken())
+    {
+        KnxCrypto::secureZero(dac, sizeof(dac));
+        return;
+    }
     const uint16_t id = nextId();
     uint8_t priv[32], pub[32], shared[32];
     if (id == 0 || !privateKey(_cb, priv) || !KnxCrypto::x25519Public(pub, priv) ||
@@ -207,6 +213,33 @@ void KnxIpSecureSessions::sessionRequest(uint8_t tcpConnection, bool overTcp, ui
     s->state = Unauthenticated;
     s->deadline = millis() + TimeoutAuthentication;
     _cb.sendTcp(_cb.context, tcpConnection, response.data(), response.totalLength());
+}
+
+bool KnxIpSecureSessions::takeEcdhToken()
+{
+#if KNX_IP_SECURE_ECDH_REFILL_MS > 0
+    const uint32_t now = millis();
+    if (_ecdhTokens >= KNX_IP_SECURE_ECDH_BURST)
+        _ecdhRefillMs = now; // a full bucket earns nothing
+    else
+    {
+        const uint32_t earned = (uint32_t)(now - _ecdhRefillMs) / KNX_IP_SECURE_ECDH_REFILL_MS;
+        if (earned >= (uint32_t)(KNX_IP_SECURE_ECDH_BURST - _ecdhTokens))
+        {
+            _ecdhTokens = KNX_IP_SECURE_ECDH_BURST;
+            _ecdhRefillMs = now;
+        }
+        else if (earned != 0)
+        {
+            _ecdhTokens = (uint8_t)(_ecdhTokens + earned);
+            _ecdhRefillMs += earned * KNX_IP_SECURE_ECDH_REFILL_MS;
+        }
+    }
+    if (_ecdhTokens == 0)
+        return false;
+    _ecdhTokens--;
+#endif
+    return true;
 }
 
 void KnxIpSecureSessions::unauthenticated(Session& s)

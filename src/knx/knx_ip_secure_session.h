@@ -14,12 +14,33 @@
     #define KNX_IP_SECURE_MAX_FRAME 512
 #endif
 
+// Key agreements (two X25519 operations each) as a token bucket: KNX_IP_SECURE_ECDH_BURST back to back, then one per
+// KNX_IP_SECURE_ECDH_REFILL_MS. A SESSION_REQUEST without a token is discarded unanswered, as when too busy
+// (03_08_09 2.2.3.7.6 p.32); 0 takes every request. Not derived from a measured X25519 time yet (none on the targets).
+#ifndef KNX_IP_SECURE_ECDH_REFILL_MS
+    #define KNX_IP_SECURE_ECDH_REFILL_MS 500
+#endif
+// Longest run of session setups without a restart of the device in 08_TSSK: 8 in 2.7.28 (p.304-306), plus 1 through the
+// session fallback of PropSetup_NonSecure; 2.7.14 restarts it in between (PropAccess_DevMgmt restart = true, 4.1 p.360-361).
+#ifndef KNX_IP_SECURE_ECDH_SEQUENCE
+    #define KNX_IP_SECURE_ECDH_SEQUENCE 9
+#endif
+
 #ifndef KNX_IP_SECURE_SESSIONS
     #ifdef KNX_TCP_CONNECTIONS
         #define KNX_IP_SECURE_SESSIONS KNX_TCP_CONNECTIONS
     #else
         #error "KNX_IP_SECURE_SESSIONS: set it, or KNX_TCP_CONNECTIONS (secure sessions only run over TCP)"
     #endif
+#endif
+
+// A run of n setups passes at any spacing if n tokens are there when it starts (held sessions take none). The table term
+// covers 2.2.10 (p.95-96), which opens all sessions twice in a row: 2N <= N + 9 for up to 9 sessions; 2 + 9 = 11 here.
+#ifndef KNX_IP_SECURE_ECDH_BURST
+    #define KNX_IP_SECURE_ECDH_BURST (KNX_IP_SECURE_SESSIONS + KNX_IP_SECURE_ECDH_SEQUENCE)
+#endif
+#if KNX_IP_SECURE_ECDH_BURST < 1 || KNX_IP_SECURE_ECDH_BURST > 255
+    #error "KNX_IP_SECURE_ECDH_BURST out of 1..255"
 #endif
 
 /**
@@ -115,5 +136,8 @@ class KnxIpSecureSessions
     Callbacks _cb;
     Session _sessions[KNX_IP_SECURE_SESSIONS];
     uint16_t _lastId = 0;
+    uint8_t _ecdhTokens = KNX_IP_SECURE_ECDH_BURST; // key agreements available now
+    uint32_t _ecdhRefillMs = 0;                    // millis() the next token is counted from
+    bool takeEcdhToken();
 };
 #endif
