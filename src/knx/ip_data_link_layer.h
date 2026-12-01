@@ -101,7 +101,7 @@ class IpDataLinkLayer : public DataLinkLayer
     uint32_t tcpRefused() const { return _platform.tcpRefusedCount(); }
 #endif
 #ifdef KNX_TCP_SECURE
-    /** @brief Device Authentication Code (PID 92) and password hashes (PID 93) for the secure sessions; no source, no session. */
+    /** @brief Another source of the Device Authentication Code and the password hashes; unset: PID 92 and PID 93. */
     void secureKeySource(void* context, bool (*dac)(void* context, uint8_t key[16]), bool (*hash)(void* context, uint8_t userId, uint8_t key[16]))
     {
         _keyCtx = context;
@@ -192,6 +192,7 @@ class IpDataLinkLayer : public DataLinkLayer
     static constexpr uint32_t kTcpSetupRetryMs = 1000;
     int16_t _replyTcpSlot = -1; // >= 0 while a frame from that TCP connection is handled: replies go back on it
     uint16_t _replySessionId = 0; // != 0 while an inner frame of that secure session is handled: replies go wrapped
+    uint8_t _replyUserId = 0;     // user of that session
     bool _tcpSessionTimedOut[KNX_TCP_CONNECTIONS] = {}; // a session in this connection ended by its timer
     void tcpStart();
     void tcpStop();

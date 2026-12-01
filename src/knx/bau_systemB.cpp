@@ -889,7 +889,10 @@ void BauSystemB::functionPropertyExtCommandIndication(Priority priority, HopCoun
             uint8_t reservedByte = data[0];
             if (reservedByte != 0x00)
             {
+                // return code and the ServiceID of the request (03_08_09 Figure 28 p.43)
                 resultData[0] = ReturnCodes::DataVoid;
+                resultData[1] = length > 1 ? data[1] : 0x00;
+                resultLength = 2;
             }
             else
             {
@@ -968,7 +971,10 @@ void BauSystemB::functionPropertyExtStateIndication(Priority priority, HopCountT
             uint8_t reservedByte = data[0];
             if (reservedByte != 0x00)
             {
+                // return code and the ServiceID of the request (03_08_09 Figure 28 p.43)
                 resultData[0] = ReturnCodes::DataVoid;
+                resultData[1] = length > 1 ? data[1] : 0x00;
+                resultLength = 2;
             }
             else
             {

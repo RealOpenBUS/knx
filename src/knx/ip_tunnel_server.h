@@ -72,10 +72,11 @@ class IpTunnelServer
      * @brief The slots of the Tunnelling Information DIB (03_08_02 7.5.4.8 p.28-30), one per address PID 79 lists.
      * @param ia the IA reported per slot; status its status word (Figure 22 p.29); id, if not null, its PID 79 identifier;
      *        holder, if not null, the index in the connection table of the connection holding the slot, 0xFF for none.
+     *        sessionUser: User ID of the secure session the DIB goes to, 0 outside a session (bit A, p.30).
      * @return the slot count. Reads the live connections: KNX loop only.
      */
     uint8_t tunnellingSlots(uint16_t ia[KNX_TUNNELING], uint16_t status[KNX_TUNNELING], uint8_t* id = nullptr,
-                            uint8_t* holder = nullptr) const;
+                            uint8_t* holder = nullptr, uint8_t sessionUser = 0) const;
     /**
      * The constructor.
      * @param bau methods are called here depending of the content of the APDU
@@ -371,8 +372,13 @@ class IpTunnelServer
     void sendTunnelFeatureInfo(uint8_t featureId, const uint8_t* value, uint8_t valueLen);
     /** @brief The same to one connection, if its feature 08h is Enable. */
     void sendTunnelFeatureInfo(KnxIpTunnelConnection* t, uint8_t featureId, const uint8_t* value, uint8_t valueLen);
-    /** @brief Refusal of an Extended CRI for ia (03_08_04 5.4.3.3.2 steps 6 and 8, p.28-29): 2Dh, 2Eh, or 0 to grant it. */
+    /** @brief Refusal of an Extended CRI for ia (03_08_04 5.4.3.3.2 steps 6-8, p.28-29): 2Dh, 28h, 2Eh, or 0 to grant it. */
     uint8_t extendedCriRefusal(uint16_t ia, const uint16_t slotPa[KNX_TUNNELING], const uint8_t* resCtrl, const uint8_t* resIp, uint32_t clientIp);
+    /**
+     * @brief Whether a client may use the tunnelling address ia (03_08_04 5.4.3.3.2 steps 7 and 9, p.29): always while
+     *        Tunnelling is not secured; else only in a secure session, user 01h every address, others through PID 97.
+     */
+    bool tunnelAddressAuthorised(uint16_t ia, uint16_t sessionId, uint8_t userId) const;
     /** @brief ia may become the IA of connection t: not 0, not the host IA, not in PID 53, not held by another connection. */
     bool tunnelAddressAvailable(const KnxIpTunnelConnection* t, uint16_t ia);
     /** @brief Sends the INFO of feature 03h when the bus state changed since the last call (03_08_04 3.6.4 p.13). */
@@ -459,6 +465,14 @@ class IpTunnelServer
     }
     bool peerData(const KnxIpTunnelConnection* tun, uint32_t src_addr) const { return fromTunnelPeer(tun, src_addr); }
     bool peerCtrl(const KnxIpTunnelConnection* tun, uint32_t src_addr) const;
+#endif
+    // secure session and its user of the request being handled; 0 for a plain request
+#ifdef KNX_TCP
+    uint16_t rxSession() const { return _rxSessionId; }
+    uint8_t rxUser() const { return _rxUserId; }
+#else
+    uint16_t rxSession() const { return 0; }
+    uint8_t rxUser() const { return 0; }
 #endif
 #ifdef KNX_TCP
     uint8_t _rxTcpSlot = KnxIpTunnelConnection::NoTcp; // transport of the request being handled; NoTcp: UDP

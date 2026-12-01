@@ -239,6 +239,10 @@ uint8_t IpTunnelServer::extendedCriRefusal(uint16_t ia, const uint16_t slotPa[KN
     if (!listed)
         return E_NO_TUNNELLING_ADDRESS;
 
+    // step 7 p.29: Tunnelling secured, the client is not authorised for ia
+    if (!tunnelAddressAuthorised(ia, rxSession(), rxUser()))
+        return E_AUTHORISATION_ERROR;
+
     // the IA of a reserved slot stays with the client the reservation names
     for (uint8_t a = 0; resCtrl != nullptr && a < KNX_TUNNELING; a++)
         if ((resCtrl[a] & 0x80) && slotPa[a] == ia)
@@ -258,7 +262,25 @@ uint8_t IpTunnelServer::extendedCriRefusal(uint16_t ia, const uint16_t slotPa[KN
 }
 #endif
 
-uint8_t IpTunnelServer::tunnellingSlots(uint16_t ia[KNX_TUNNELING], uint16_t status[KNX_TUNNELING], uint8_t* id, uint8_t* holder) const
+bool IpTunnelServer::tunnelAddressAuthorised(uint16_t ia, uint16_t sessionId, uint8_t userId) const
+{
+#ifdef KNX_IP_SECURE
+    if (_ipParameters.securedFamilyVersion(Tunnelling) == 0)
+        return true; // step 7a: every client may use every tunnelling address (03_08_09 2.3.1.8.1 p.45)
+    if (sessionId == 0)
+        return false; // "outside a Secure Session, this shall be no" (step 7 p.29)
+    // management user: all addresses, also those PID 97 does not list (2.3.1.8.3 p.46)
+    return userId == 0x01 || _ipParameters.tunnellingUserAllowed(userId, ia);
+#else
+    (void)ia;
+    (void)sessionId;
+    (void)userId;
+    return true;
+#endif
+}
+
+uint8_t IpTunnelServer::tunnellingSlots(uint16_t ia[KNX_TUNNELING], uint16_t status[KNX_TUNNELING], uint8_t* id, uint8_t* holder,
+                                        uint8_t sessionUser) const
 {
     // the same addresses PID 79 lists and the connect path hands out
     const uint8_t n = _ipParameters.tunnellingAddresses(ia, id);
@@ -299,7 +321,9 @@ uint8_t IpTunnelServer::tunnellingSlots(uint16_t ia[KNX_TUNNELING], uint16_t sta
             }
         }
 
-        uint16_t word = 0xFFF8 | 0x0002;
+        // bit A (p.30): in a secure session whether this client would be authorised, outside one whether none is needed
+        const bool authorised = tunnelAddressAuthorised(slot, sessionUser != 0 ? 1 : 0, sessionUser);
+        uint16_t word = 0xFFF8 | (authorised ? 0x0002 : 0);
 
         if (held)
             word |= 0x0004;
@@ -1763,6 +1787,22 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
         return;
     }
 
+#ifdef KNX_IP_SECURE
+    // 03_08_09 2.2.1.4.2 p.13: with the family secured, device management only for user 01h in a session, tunnelling only
+    // in a session (03_08_04 Figure 6 steps 2-3 p.27-28; 08_TSSK 2.7.19); refused with E_CONNECTION_TYPE
+    {
+        const bool devMgmt = connRequest.cri().type() == DEVICE_MGMT_CONNECTION;
+        const bool secured = _ipParameters.securedFamilyVersion(devMgmt ? DeviceManagement : Tunnelling) != 0;
+        if (secured && (rxSession() == 0 || (devMgmt && rxUser() != 0x01)))
+        {
+            recordRejectedConnect(rIp, devMgmt ? TUN_CONFIG : TUN_DATA, END_REJ_TYPE, (uint8_t)connRequest.cri().type());
+            KnxIpConnectResponse connRes(0x00, E_CONNECTION_TYPE);
+            reply(rIp, rPort, connRes.data(), connRes.totalLength());
+            return;
+        }
+    }
+#endif
+
     if (connRequest.cri().type() == TUNNEL_CONNECTION && connRequest.cri().layer() != 0x02) // LinkLayer
     {
 #ifdef OPENKNX_HW_BUSMON
@@ -1772,7 +1812,8 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
         if (connRequest.cri().layer() == 0x80)
         {
 #ifdef KNX_TCP
-            if (tcp)
+            // also every request of a secure session: PID 97 holds no right for the busmonitor, which has no address
+            if (tcp || rxSession() != 0)
             {
                 // no busmonitor over TCP yet: refused with E_TUNNELLING_LAYER (plan decision E15)
                 KnxIpConnectResponse connRes(0x00, E_TUNNELING_LAYER);
@@ -1962,7 +2003,8 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
 
                 uint32_t rIP = 0;
                 popInt(rIP, tunCtrlIp + 4 * i);
-                if (resMatchIp != 0 && resMatchIp == rIP)
+                // a reservation does not lift the user rights of a secure session (03_08_04 step 9 p.29)
+                if (resMatchIp != 0 && resMatchIp == rIP && tunnelAddressAuthorised(slotPa[i], rxSession(), rxUser()))
                 {
                     // reserved tunnel for this ip found
                     if (tunnels[i].ChannelId == 0) // check if it is free
@@ -2116,6 +2158,7 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
                 cand = slotPa[a];
                 // Skips an empty slot and the own IA (03_08_04 4.2.2 prerequisite 2); FFFFh stays unless equal to the own IA (NOTE 9 p.19).
                 if (cand == 0) continue;                                             // empty entry
+                if (!tunnelAddressAuthorised(cand, rxSession(), rxUser())) continue; // step 9 p.29: not for this client
                 if (cand == ownIa) { notUnique = true; continue; }                   // own IA: not unique
                 if (resTunActive && tunCtrlBytes && (*(tunCtrlBytes + a) & 0x80)) continue; // don't steal a reserved slot's IA
                 bool inUse = false;

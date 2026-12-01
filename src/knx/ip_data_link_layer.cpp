@@ -48,6 +48,10 @@ static int supportedFamilyVersion(uint8_t family)
         case Routing:
             return KNX_SERVICE_FAMILY_ROUTING;
 #endif
+#ifdef KNX_IP_SECURE
+        case Security:
+            return KNX_SERVICE_FAMILY_SECURITY;
+#endif
         default:
             return -1;
     }
@@ -716,17 +720,39 @@ void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t 
             dibLength += 4 + length*2;
         }
 
-        if(searchRequest.requestedDIB(MANUFACTURER_DATA))
-            dibLength += 0; //4 + n
-
     }
+
+#ifdef KNX_IP_SECURE
+    // 03_08_09 2.6.2.2 p.54: the Secured Service Families DIB whenever a family requires security, else not at all
+    uint8_t secured[3][2];
+    uint8_t securedCount = 0;
+    for (uint8_t family : {(uint8_t)DeviceManagement, (uint8_t)Tunnelling, (uint8_t)Routing})
+    {
+        const uint8_t version = _ipParameters.securedFamilyVersion(family);
+        if (version != 0)
+        {
+            secured[securedCount][0] = family;
+            secured[securedCount][1] = version;
+            securedCount++;
+        }
+    }
+    if (securedCount != 0)
+        dibLength += 2 + 2 * securedCount;
+#endif
 
 #ifdef KNX_TUNNELING
     // 02-core-v2 4.3 (C11): a tunnelling device always adds the Tunnelling Information DIB to 020Ch
     // (06 Profiles 5.8.3.3.2 p.67 no. 4), one slot per address PID 79 lists
     uint16_t tunnelIa[KNX_TUNNELING];
     uint16_t tunnelStatus[KNX_TUNNELING];
-    const uint8_t tunnelSlotCount = _ipTunnelServer.tunnellingSlots(tunnelIa, tunnelStatus);
+    // inside a secure session bit A tells this user's rights (03_08_02 7.5.4.8 p.30)
+    const uint8_t tunnelSlotCount = _ipTunnelServer.tunnellingSlots(tunnelIa, tunnelStatus, nullptr, nullptr,
+#ifdef KNX_TCP
+                                                                     _replySessionId != 0 ? _replyUserId : 0
+#else
+                                                                     0
+#endif
+    );
     dibLength += 4 + tunnelSlotCount * 4;
 #endif
 
@@ -760,13 +786,11 @@ void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t 
 
         if(searchRequest.requestedDIB(KNX_ADDRESSES))
             searchResponse.setKnxAddresses(_ipParameters, _deviceObject);
-
-        if(searchRequest.requestedDIB(MANUFACTURER_DATA))
-        {
-            //println("requested MANUFACTURER_DATA but not implemented");
-        }
-
     }
+#ifdef KNX_IP_SECURE
+    if (securedCount != 0)
+        searchResponse.setSecuredServices(secured, securedCount);
+#endif
 
 #ifdef KNX_TUNNELING
     searchResponse.setTunnelingInfo(tunnelIa, tunnelStatus, tunnelSlotCount, busApduLength);
@@ -1532,7 +1556,9 @@ void IpDataLinkLayer::dispatchTcpFrame(uint8_t* frame, uint16_t length, uint8_t 
 {
     const int16_t outerSlot = _replyTcpSlot; // a session's inner frame is handled inside the outer wrapper's dispatch
     const uint16_t outerSession = _replySessionId;
+    const uint8_t outerUser = _replyUserId;
     _replySessionId = sessionId;
+    _replyUserId = userId;
 #ifdef KNX_ACTIVITYCALLBACK
     if (_dllcb)
         _dllcb->activity((_netIndex << KNX_ACTIVITYCALLBACK_NET) | (KNX_ACTIVITYCALLBACK_DIR_RECV << KNX_ACTIVITYCALLBACK_DIR));
@@ -1585,6 +1611,7 @@ void IpDataLinkLayer::dispatchTcpFrame(uint8_t* frame, uint16_t length, uint8_t 
     }
     _replyTcpSlot = outerSlot;
     _replySessionId = outerSession;
+    _replyUserId = outerUser;
 }
 
 #ifdef KNX_TCP_SECURE
@@ -1601,13 +1628,17 @@ bool IpDataLinkLayer::secSendTcp(void* ctx, uint8_t tcp, const uint8_t* data, ui
 bool IpDataLinkLayer::secDac(void* ctx, uint8_t key[16])
 {
     IpDataLinkLayer* self = (IpDataLinkLayer*)ctx;
-    return self->_dacFn != nullptr && self->_dacFn(self->_keyCtx, key);
+    if (self->_dacFn != nullptr)
+        return self->_dacFn(self->_keyCtx, key);
+    return self->_ipParameters.deviceAuthenticationCode(key); // PID 92 (03_08_09 2.3.1.3 p.38)
 }
 
 bool IpDataLinkLayer::secHash(void* ctx, uint8_t userId, uint8_t key[16])
 {
     IpDataLinkLayer* self = (IpDataLinkLayer*)ctx;
-    return self->_hashFn != nullptr && self->_hashFn(self->_keyCtx, userId, key);
+    if (self->_hashFn != nullptr)
+        return self->_hashFn(self->_keyCtx, userId, key);
+    return self->_ipParameters.passwordHash(userId, key); // PID 93 (2.3.1.4 p.39)
 }
 
 void IpDataLinkLayer::secSerial(void* ctx, uint8_t serial[6])

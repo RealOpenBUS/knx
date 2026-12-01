@@ -65,8 +65,25 @@ void KnxIpSearchResponseExtended::setSupportedServices()
 #if KNX_SERVICE_FAMILY_COUNT_ROUTING
     _supportedServices.serviceVersion(Routing, KNX_SERVICE_FAMILY_ROUTING);
 #endif
+#ifdef KNX_IP_SECURE
+    _supportedServices.serviceVersion(Security, KNX_SERVICE_FAMILY_SECURITY);
+#endif
     currentPos += LEN_SUPP_SVC_DIB_EXT;
 }
+
+#ifdef KNX_IP_SECURE
+void KnxIpSearchResponseExtended::setSecuredServices(const uint8_t families[][2], uint8_t count)
+{
+    _data[currentPos] = (uint8_t)(2 + 2 * count);
+    _data[currentPos + 1] = SECURED_SERVICE_FAMILIES;
+    for (uint8_t i = 0; i < count; i++)
+    {
+        _data[currentPos + 2 + 2 * i] = families[i][0];
+        _data[currentPos + 3 + 2 * i] = families[i][1];
+    }
+    currentPos += 2 + 2 * count;
+}
+#endif
 
 void KnxIpSearchResponseExtended::setIpConfig(IpParameterObject& parameters)
 {

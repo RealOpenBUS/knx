@@ -5,9 +5,22 @@
 #include "bits.h"
 #include "data_property.h"
 #include "callback_property.h"
+#ifdef KNX_IP_SECURE
+#include <string.h>
+#include "function_property.h"
+#include "knx_crypto.h"
+#endif
 
 // 224.0.23.12
 #define DEFAULT_MULTICAST_ADDR ((uint32_t)0xE000170C)
+
+#ifdef KNX_IP_SECURE
+// 03_08_09 2.3.1.4.3 p.39: hash of the empty password, PID 93 entry 1 ex-factory
+static const uint8_t kEmptyPasswordHash[16] = {0xE9, 0xC3, 0x04, 0xB9, 0x14, 0xA3, 0x51, 0x75,
+                                               0xFD, 0x7D, 0x1C, 0x67, 0x3A, 0xB5, 0x2F, 0xE1};
+static constexpr uint16_t kDefaultLatencyTolerance = 2000; // PID 95, 2.3.1.6.3 p.44
+static constexpr uint8_t kDefaultSyncLatencyFraction = 0x1A; // PID 96, 2.3.1.7.3 p.45
+#endif
 
 IpParameterObject::IpParameterObject(DeviceObject& deviceObject, Platform& platform, KnxIpCounters* counters): _deviceObject(deviceObject),
     _platform(platform), _counters(counters)
@@ -249,6 +262,9 @@ IpParameterObject::IpParameterObject(DeviceObject& deviceObject, Platform& platf
 #ifdef KNX_IS_ROUTER
                 caps |= (1 << 2);   // Routing
 #endif
+#ifdef KNX_IP_SECURE
+                caps |= (1 << 6);   // Security (03_08_09 2.6.2.1 p.54)
+#endif
                 pushWord(caps, data);
                 return 1;
             }),
@@ -280,9 +296,102 @@ IpParameterObject::IpParameterObject(DeviceObject& deviceObject, Platform& platf
                 }
                 return 1;
             }),
-        new DataProperty(PID_FRIENDLY_NAME, true, PDT_UNSIGNED_CHAR, 30, ReadLv3 | WriteLv3)
+        new DataProperty(PID_FRIENDLY_NAME, true, PDT_UNSIGNED_CHAR, 30, ReadLv3 | WriteLv3),
+#ifdef KNX_IP_SECURE
+        // 03_08_09 2.3.1.2-2.3.1.4 p.37-39: keys, never readable (Access Level X/2); not in the KNX memory image
+        new CallbackProperty<IpParameterObject>(this, PID_BACKBONE_KEY, true, PDT_GENERIC_16, 1, ReadLv0 | WriteLv2,
+            [](IpParameterObject*, uint16_t, uint8_t, uint8_t*) -> uint8_t { return 0; },
+            [](IpParameterObject* io, uint16_t, uint8_t, const uint8_t* data) -> uint8_t
+            {
+                memcpy(io->_backboneKey, data, 16);
+                io->_backboneLost = false;
+                io->_backboneIsDefault = false;
+                io->secureChanged(PID_BACKBONE_KEY, 1);
+                return 1;
+            }),
+        new CallbackProperty<IpParameterObject>(this, PID_DEVICE_AUTHENTICATION_CODE, true, PDT_GENERIC_16, 1, ReadLv0 | WriteLv2,
+            [](IpParameterObject*, uint16_t, uint8_t, uint8_t*) -> uint8_t { return 0; },
+            [](IpParameterObject* io, uint16_t, uint8_t, const uint8_t* data) -> uint8_t
+            {
+                memcpy(io->_dac, data, 16);
+                io->_dacValid = true;
+                io->_dacIsFactory = false;
+                io->secureChanged(PID_DEVICE_AUTHENTICATION_CODE, 1);
+                return 1;
+            }),
+        // CallbackProperty::write() keeps start 1.., start + count <= KNX_IP_SECURE_USERS + 1
+        new CallbackProperty<IpParameterObject>(this, PID_PASSWORD_HASHES, true, PDT_GENERIC_16, KNX_IP_SECURE_USERS, ReadLv0 | WriteLv2,
+            [](IpParameterObject*, uint16_t, uint8_t, uint8_t*) -> uint8_t { return 0; },
+            [](IpParameterObject* io, uint16_t start, uint8_t count, const uint8_t* data) -> uint8_t
+            {
+                for (uint8_t i = 0; i < count; i++)
+                {
+                    const uint8_t entry = (uint8_t)(start - 1 + i);
+                    memcpy(io->_hashes[entry], data + 16 * i, 16);
+                    io->_hashSet[entry / 8] |= (uint8_t)(1 << (entry % 8));
+                    if (entry == 0)
+                        io->_hash1IsDefault = false;
+                    io->secureChanged(PID_PASSWORD_HASHES, (uint8_t)(entry + 1));
+                }
+                return count;
+            }),
+        // 2.3.1.5 p.40-44: WriteServiceID/ReadServiceID 00h; an error answers the return code and the ServiceID (Figure 28)
+        new FunctionProperty<IpParameterObject>(this, PID_SECURED_SERVICE_FAMILIES,
+            [](IpParameterObject* io, uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength) -> void
+            {
+                resultData[1] = length > 1 ? data[1] : 0x00;
+                resultLength = 2;
+                if (data[0] != 0x00 || length < 2)
+                    resultData[0] = ReturnCodes::DataVoid;
+                else if (data[1] != 0x00)
+                    resultData[0] = ReturnCodes::InvalidCommand;
+                else
+                {
+                    const int8_t slot = length == 4 ? familySlot(data[2]) : -1;
+                    if (slot < 0 || data[3] > 0x01) // Table 4 p.44: family not supported, version > 01h reserved
+                    {
+                        resultData[0] = ReturnCodes::DataVoid;
+                        return;
+                    }
+                    io->_securedFamilies[slot] = data[3];
+                    io->secureChanged(PID_SECURED_SERVICE_FAMILIES, data[2]);
+                    resultData[0] = ReturnCodes::Success;
+                }
+            },
+            [](IpParameterObject* io, uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength) -> void
+            {
+                resultData[1] = length > 1 ? data[1] : 0x00;
+                resultLength = 2;
+                if (data[0] != 0x00 || length < 2)
+                    resultData[0] = ReturnCodes::DataVoid;
+                else if (data[1] != 0x00)
+                    resultData[0] = ReturnCodes::InvalidCommand;
+                else if (length != 3 || familySlot(data[2]) < 0)
+                    resultData[0] = ReturnCodes::DataVoid;
+                else
+                {
+                    // Figure 27 p.43: return code, ServiceID, family, security version
+                    resultData[0] = ReturnCodes::Success;
+                    resultData[2] = data[2];
+                    resultData[3] = io->_securedFamilies[familySlot(data[2])];
+                    resultLength = 4;
+                }
+            }),
+        new DataProperty(PID_MULTICAST_LATENCY_TOLERANCE, true, PDT_UNSIGNED_INT, 1, ReadLv3 | WriteLv2, kDefaultLatencyTolerance),
+        new DataProperty(PID_SYNC_LATENCY_FRACTION, true, PDT_SCALING, 1, ReadLv3 | WriteLv2, kDefaultSyncLatencyFraction),
+#ifdef KNX_TUNNELING
+        // 2.3.1.8 p.45-47: (User ID, PID 79 index) pairs, ex-factory empty
+        new DataProperty(PID_TUNNELLING_USERS, true, PDT_GENERIC_02, KNX_IP_SECURE_TUNNELLING_USERS, ReadLv2 | WriteLv2),
+#endif
+#endif
     };
     initializeProperties(sizeof(properties), properties);
+#ifdef KNX_IP_SECURE
+    memset(_hashes, 0, sizeof(_hashes));
+    memset(_hashSet, 0, sizeof(_hashSet));
+    memcpy(_hashes[0], kEmptyPasswordHash, 16);
+    _hashSet[0] = 0x01;
+#endif
 }
 
 // Give a property that came back empty its 0.0.0.0 default (03_08_03 2.5.11-2.5.13 p.12: "not configured"
@@ -305,12 +414,17 @@ const uint8_t* IpParameterObject::restore(const uint8_t* buffer)
 
 const uint8_t* IpParameterObject::restoreRecord(const uint8_t* buffer, bool legacy)
 {
-    (void)legacy; // a router has no legacy difference
     for (int i = 0; i < _propertyCount; i++)
     {
         Property* prop = _properties[i];
         if (!prop->WriteEnable())
             continue;
+#ifdef KNX_IP_SECURE
+        // an apiVersion 2 image predates PID 95-97: they keep their ex-factory values
+        if (legacy && (prop->Id() == PID_MULTICAST_LATENCY_TOLERANCE || prop->Id() == PID_SYNC_LATENCY_FRACTION ||
+                       prop->Id() == PID_TUNNELLING_USERS))
+            continue;
+#endif
 #ifndef KNX_IS_ROUTER
         // An apiVersion 2 image may still hold PID_ROUTING_MULTICAST_ADDRESS here (stored on every mask until
         // f781eec): 00 01 and a multicast address E0h-EFh, then the TTL record 00 01. Its value is dropped.
@@ -330,16 +444,32 @@ const uint8_t* IpParameterObject::restoreRecord(const uint8_t* buffer, bool lega
     seedEmptyProperty(property(PID_SUBNET_MASK));
     seedEmptyProperty(property(PID_DEFAULT_GATEWAY));
 
+#ifdef KNX_IP_SECURE
+    // an image older than PID 94 does not hold it: the families stay plain (2.3.1.5.3 p.40)
+    if (!legacy)
+    {
+        buffer = popByteArray(_securedFamilies, sizeof(_securedFamilies), buffer);
+        bool secured = false;
+        for (uint8_t& v : _securedFamilies)
+        {
+            if (v > 0x01)
+                v = 0x01;
+            secured = secured || v != 0;
+        }
+        // the keys are not in this image; the ex-factory ones (empty password, FDSK) are no stand-in for a configured
+        // secure device (2.3.1.3.3 p.38, 2.3.1.4.3 p.39 name them for the ex-factory state only)
+        if (secured)
+            dropKeys();
+    }
+#endif
     return buffer;
 }
 
-#ifndef KNX_IS_ROUTER
-/** @brief restore() of an apiVersion 2 image, which may still hold PID_ROUTING_MULTICAST_ADDRESS. */
+/** @brief restore() of an apiVersion 2 image, which may still hold PID_ROUTING_MULTICAST_ADDRESS (not on a router). */
 const uint8_t* IpParameterObject::restoreLegacy(const uint8_t* buffer)
 {
     return restoreRecord(buffer, true);
 }
-#endif
 
 #ifdef KNX_TUNNELING
 void IpParameterObject::tunnelSlotTable(uint16_t pa[KNX_TUNNELING])
@@ -407,7 +537,7 @@ void IpParameterObject::fillTunnelAddresses()
     _tunnelAddressesIa = ownIa;
 }
 
-uint8_t* IpParameterObject::save(uint8_t* buffer)
+uint8_t* IpParameterObject::saveTunnelProperties(uint8_t* buffer)
 {
     if (!_tunnelAddressesFilled)
         return InterfaceObject::save(buffer);
@@ -431,6 +561,212 @@ uint8_t* IpParameterObject::save(uint8_t* buffer)
     return buffer;
 }
 #endif
+#endif
+
+#if (defined(KNX_TUNNELING) && !defined(KNX_IS_ROUTER)) || defined(KNX_IP_SECURE)
+uint8_t* IpParameterObject::save(uint8_t* buffer)
+{
+#if defined(KNX_TUNNELING) && !defined(KNX_IS_ROUTER)
+    buffer = saveTunnelProperties(buffer);
+#else
+    buffer = InterfaceObject::save(buffer);
+#endif
+#ifdef KNX_IP_SECURE
+    buffer = pushByteArray(_securedFamilies, sizeof(_securedFamilies), buffer);
+#endif
+    return buffer;
+}
+#endif
+
+#ifdef KNX_IP_SECURE
+uint16_t IpParameterObject::saveSize()
+{
+    return InterfaceObject::saveSize() + sizeof(_securedFamilies);
+}
+
+uint32_t IpParameterObject::layoutTag()
+{
+    return fnv1aWord(fnv1aWord(InterfaceObject::layoutTag(), PID_SECURED_SERVICE_FAMILIES), sizeof(_securedFamilies));
+}
+
+int8_t IpParameterObject::familySlot(uint8_t family)
+{
+    // 2.3.1.5.4.1 p.41: 03h, 04h, 05h; a family the device does not serve is not supported (Table 4 p.44)
+    switch (family)
+    {
+#if defined(KNX_TUNNELING) && defined(KNX_TCP) && defined(KNX_CRYPTO_AVAILABLE)
+        case 0x03: // only where a secure session can carry them (2.2.3.3 p.26: TCP)
+            return 0;
+        case 0x04:
+            return 1;
+#endif
+#if defined(KNX_IS_ROUTER) && defined(KNX_IP_SECURE_ROUTING)
+        case 0x05: // only where secure routing exists to follow it (2.2.1.4.5 p.14)
+            return 2;
+#endif
+        default:
+            return -1;
+    }
+}
+
+uint8_t IpParameterObject::securedFamilyVersion(uint8_t family) const
+{
+    const int8_t slot = familySlot(family);
+    return slot < 0 ? 0 : _securedFamilies[slot];
+}
+
+bool IpParameterObject::deviceAuthenticationCode(uint8_t key[16]) const
+{
+    if (!_dacValid)
+        return false;
+    memcpy(key, _dac, 16);
+    return true;
+}
+
+bool IpParameterObject::passwordHash(uint8_t userId, uint8_t key[16]) const
+{
+    if (userId == 0 || userId > KNX_IP_SECURE_USERS)
+        return false;
+    const uint8_t entry = (uint8_t)(userId - 1);
+    if (!(_hashSet[entry / 8] & (1 << (entry % 8))))
+        return false;
+    memcpy(key, _hashes[entry], 16);
+    return true;
+}
+
+bool IpParameterObject::backboneKey(uint8_t key[16]) const
+{
+    if (_backboneLost)
+        return false;
+    memcpy(key, _backboneKey, 16);
+    return true;
+}
+
+void IpParameterObject::dropKeys()
+{
+    // only the ex-factory values go; a key loadKey() gave back before restore() stays
+    if (_backboneIsDefault)
+        _backboneLost = true;
+    if (_dacIsFactory || !_dacValid)
+    {
+        memset(_dac, 0, sizeof(_dac));
+        _dacValid = false;
+        _dacIsFactory = false;
+    }
+    if (_hash1IsDefault)
+    {
+        memset(_hashes[0], 0, 16);
+        _hashSet[0] &= (uint8_t)~0x01;
+    }
+    _keysLost = true;
+}
+
+void IpParameterObject::factoryDeviceAuthenticationCode(const uint8_t fdsk[16])
+{
+    memcpy(_factoryDac, fdsk, 16);
+    _factoryDacValid = true;
+    if (!_dacValid && !_keysLost)
+    {
+        memcpy(_dac, fdsk, 16);
+        _dacValid = true;
+        _dacIsFactory = true;
+    }
+}
+
+bool IpParameterObject::loadKey(PropertyID id, uint8_t index, const uint8_t key[16])
+{
+    if (id == PID_BACKBONE_KEY && index == 1)
+    {
+        memcpy(_backboneKey, key, 16);
+        _backboneLost = false;
+        _backboneIsDefault = false;
+    }
+    else if (id == PID_DEVICE_AUTHENTICATION_CODE && index == 1)
+    {
+        memcpy(_dac, key, 16);
+        _dacValid = true;
+        _dacIsFactory = false;
+    }
+    else if (id == PID_PASSWORD_HASHES && index >= 1 && index <= KNX_IP_SECURE_USERS)
+    {
+        memcpy(_hashes[index - 1], key, 16);
+        _hashSet[(index - 1) / 8] |= (uint8_t)(1 << ((index - 1) % 8));
+        if (index == 1)
+            _hash1IsDefault = false;
+    }
+    else
+        return false;
+    return true;
+}
+
+void IpParameterObject::secureChanged(PropertyID id, uint8_t index)
+{
+    if (_secureChange != nullptr)
+        _secureChange(_secureChangeCtx, id, index);
+}
+
+#ifdef KNX_TUNNELING
+bool IpParameterObject::tunnellingUserAllowed(uint8_t userId, uint16_t ia)
+{
+    uint16_t elements = 0;
+    readPropertyLength(PID_TUNNELLING_USERS, elements);
+    const uint8_t* pairs = propertyData(PID_TUNNELLING_USERS);
+    if (pairs == nullptr || elements > KNX_IP_SECURE_TUNNELLING_USERS)
+        return false;
+
+    uint16_t pa[KNX_TUNNELING] = {};
+    const uint8_t n = tunnellingAddresses(pa, nullptr);
+    for (uint16_t i = 0; i < elements; i++)
+    {
+        const uint8_t user = pairs[2 * i];
+        const uint8_t index = pairs[2 * i + 1];
+        // invalid entries (User ID 00h, 01h, >= 80h; index 0 or past PID 79) give no right (2.3.1.8.4 p.46)
+        if (user == userId && user >= 0x02 && user <= 0x7F && index >= 1 && index <= n && pa[index - 1] == ia)
+            return true;
+    }
+    return false;
+}
+#endif
+
+void IpParameterObject::secureFactoryReset()
+{
+    // 2.3.1.2.3 p.37, 2.3.1.3.3 p.38, 2.3.1.4.3 p.39, 2.3.1.5.3 p.40, 2.3.1.6.3 p.44, 2.3.1.7.3 p.45, 2.3.1.8.4 p.46
+    memset(_backboneKey, 0, sizeof(_backboneKey));
+    memcpy(_dac, _factoryDac, sizeof(_dac));
+    _dacValid = _factoryDacValid;
+    _dacIsFactory = _factoryDacValid;
+    _keysLost = false;
+    _backboneLost = false;
+    _backboneIsDefault = true;
+    _hash1IsDefault = true;
+    memset(_hashes, 0, sizeof(_hashes));
+    memset(_hashSet, 0, sizeof(_hashSet));
+    memcpy(_hashes[0], kEmptyPasswordHash, 16);
+    _hashSet[0] = 0x01;
+    memset(_securedFamilies, 0, sizeof(_securedFamilies));
+    Property* p = property(PID_MULTICAST_LATENCY_TOLERANCE);
+    if (p != nullptr)
+        p->write(kDefaultLatencyTolerance);
+    p = property(PID_SYNC_LATENCY_FRACTION);
+    if (p != nullptr)
+        p->write(kDefaultSyncLatencyFraction);
+#ifdef KNX_TUNNELING
+    p = property(PID_TUNNELLING_USERS);
+    uint8_t zero[2] = {0, 0};
+    if (p != nullptr)
+        p->write((uint16_t)0, (uint8_t)1, zero);
+#endif
+    // index 0: the whole property went back to its ex-factory value
+    secureChanged(PID_BACKBONE_KEY, 0);
+    secureChanged(PID_DEVICE_AUTHENTICATION_CODE, 0);
+    secureChanged(PID_PASSWORD_HASHES, 0);
+    secureChanged(PID_SECURED_SERVICE_FAMILIES, 0);
+    secureChanged(PID_MULTICAST_LATENCY_TOLERANCE, 0);
+    secureChanged(PID_SYNC_LATENCY_FRACTION, 0);
+#ifdef KNX_TUNNELING
+    secureChanged(PID_TUNNELLING_USERS, 0);
+#endif
+}
 #endif
 
 bool IpParameterObject::deviceStateBit(uint8_t mask, bool set)
@@ -523,6 +859,10 @@ void IpParameterObject::writeProperty(PropertyID id, uint16_t start, uint8_t* da
     }
 #endif
     InterfaceObject::writeProperty(id, start, data, count);
+#ifdef KNX_IP_SECURE
+    if (count != 0 && (id == PID_MULTICAST_LATENCY_TOLERANCE || id == PID_SYNC_LATENCY_FRACTION || id == PID_TUNNELLING_USERS))
+        secureChanged(id, (uint8_t)start);
+#endif
 #ifdef KNX_TUNNELING
     if (id == PID_ADDITIONAL_INDIVIDUAL_ADDRESSES)
         _tunnelAddressesWritten = true;
@@ -591,6 +931,9 @@ void IpParameterObject::masterReset(EraseCode eraseCode, uint8_t channel)
     clearProperty(property(PID_CUSTOM_RESERVED_TUNNELS_CTRL));
     clearProperty(property(PID_CUSTOM_RESERVED_TUNNELS_IP));
 #endif
+#ifdef KNX_IP_SECURE
+    secureFactoryReset();
+#endif
 }
 
 #ifdef KNX_ACCESS_POLICY
@@ -599,6 +942,24 @@ AccessPolicy IpParameterObject::accessPolicy(PropertyID id) const
     // AN193 2.2.4.6 p.13-14, Object Type 11; every other property 3FF/0CC
     if (id == PID_TUNNELLING_ADDRESSES)
         return Policy::SecCtrl;
+#ifdef KNX_IP_SECURE
+    // 03_08_09 Table 1 and 2.3.1.2-2.3.1.8 p.37-46, the same with Security Mode on and off (AN193 p.14 has 15F/04C for 94-97: open)
+    switch (id)
+    {
+        case PID_BACKBONE_KEY:
+        case PID_DEVICE_AUTHENTICATION_CODE:
+        case PID_PASSWORD_HASHES:
+            return Policy::ToolWrite; // 008/008: written with the Tool Key (A+C) only, never read
+        case PID_SECURED_SERVICE_FAMILIES:
+        case PID_MULTICAST_LATENCY_TOLERANCE:
+        case PID_SYNC_LATENCY_FRACTION:
+            return AccessPolicy{0x15D, 0x15D}; // read by anyone, written (command) with the Tool Key (A+C) only
+        case PID_TUNNELLING_USERS:
+            return Policy::ToolOnly; // 00C/00C
+        default:
+            break;
+    }
+#endif
     return Policy::Default;
 }
 #endif

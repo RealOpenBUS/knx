@@ -155,6 +155,14 @@ enum PropertyID
     PID_FRIENDLY_NAME = 76,
     PID_ROUTING_BUSY_WAIT_TIME = 78,
     PID_TUNNELLING_ADDRESSES = 79,
+    // KNX IP Secure (03_08_09 2.3.1.1 Table 1 p.37)
+    PID_BACKBONE_KEY = 91,
+    PID_DEVICE_AUTHENTICATION_CODE = 92,
+    PID_PASSWORD_HASHES = 93,
+    PID_SECURED_SERVICE_FAMILIES = 94,
+    PID_MULTICAST_LATENCY_TOLERANCE = 95,
+    PID_SYNC_LATENCY_FRACTION = 96,
+    PID_TUNNELLING_USERS = 97,
     PID_CUSTOM_RESERVED_TUNNELS_CTRL = 201, // custom propertiy to control the stacks behaviour for reserverd tunnels, not in Spec (PID >= 200)
     PID_CUSTOM_RESERVED_TUNNELS_IP = 202, // custom propertiy to control the stacks behaviour for reserverd tunnels, not in Spec (PID >= 200)
 
