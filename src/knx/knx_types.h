@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stdint.h>
+
 enum FrameFormat
 {
     ExtendedFrame = 0,
@@ -252,7 +254,8 @@ enum RestartType
     MasterReset = 0x1
 };
 
-enum EraseCode
+// uint8_t: the octet of an A_Restart is cast to it unchecked, and reserved codes up to FFh must stay valid values
+enum EraseCode : uint8_t
 {
     Void = 0x00,
     ConfirmedRestart = 0x01,
