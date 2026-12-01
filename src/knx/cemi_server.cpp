@@ -481,7 +481,7 @@ void CemiServer::handleMPropRead(CemiFrame& frame, uint8_t channelId)
         uint8_t responseData[7 + 1];
         memcpy(responseData, frame.data(), sizeof(responseData));
         responseData[7] = Void_DP; // Set cEMI error code
-        responseData[5] = 0; // Set Number of elements to zero
+        responseData[5] &= 0x0F; // NoE 0, start index as in the .req (03_06_03 4.1.7.3.3 p.106)
 
 #ifdef KNX_LOG_TUNNELING
         // Expected/harmless: a client (ETS) probes an optional property this object does not carry.
@@ -604,7 +604,7 @@ void CemiServer::handleMPropWrite(CemiFrame& frame, uint8_t channelId)
         uint8_t responseData[7 + 1];
         memcpy(responseData, frame.data(), sizeof(responseData));
         responseData[7] = errorCode ? errorCode : Illegal_Command; // specific cause if known, else generic
-        responseData[5] = 0; // Set Number of elements to zero
+        responseData[5] &= 0x0F; // NoE 0, start index as in the .req (03_06_03 4.1.7.3.5 p.107)
 
 #ifdef KNX_LOG_TUNNELING
         print(" <- PropWrite OT="); print(objectType, DEC); print(" PID="); print(propertyId, DEC);
