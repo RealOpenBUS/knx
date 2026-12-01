@@ -509,7 +509,10 @@ void IpParameterObject::writeProperty(PropertyID id, uint16_t start, uint8_t* da
 #ifdef KNX_TUNNELING
     // A written list replaces the filled one entirely: two ETS elements must not keep 14 filled ones behind them.
     const bool replacesFilled = id == PID_ADDITIONAL_INDIVIDUAL_ADDRESSES && _tunnelAddressesFilled;
-    if (replacesFilled)
+    // Product rule: a write from element 1 is the whole new list, older entries behind it go (03_04_01 4.3.3.3 p.18
+    // only extends an array on a write; reset stays element 0 = 0).
+    const bool newList = id == PID_ADDITIONAL_INDIVIDUAL_ADDRESSES && start == 1 && count >= 1 && count <= KNX_TUNNELING;
+    if (replacesFilled || newList)
     {
         _tunnelAddressesFilled = false;
         uint8_t empty[2] = {0, 0};
