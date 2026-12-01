@@ -335,6 +335,9 @@
 #if defined(KNX_TUNNELING_STRICT_TOPOLOGY) && !defined(KNX_IS_ROUTER)
     #error "KNX_TUNNELING_STRICT_TOPOLOGY is a coupler feature: on a device it withholds every tunnelled unicast from TP and confirms it as sent"
 #endif
+#if defined(KNX_IP_SECURE_ROUTING) && !(defined(KNX_IP_SECURE) && defined(KNX_IS_ROUTER))
+    #error "KNX_IP_SECURE_ROUTING needs KNX_IP_SECURE and the router mask 091A (secure multicast on the routing endpoint)"
+#endif
 
 // KNX Data Secure Options
 // Define via a compiler -D flag if required
