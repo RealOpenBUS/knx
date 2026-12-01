@@ -21,7 +21,7 @@ class IpParameterObject : public InterfaceObject
     // Logs every write to the additional individual addresses as it arrives, with the accepted count
     // beside the requested one, so a wrong or rejected entry can be pinned on the writer.
     void writeProperty(PropertyID id, uint16_t start, uint8_t* data, uint8_t& count) override;
-#ifdef KNX_TUNNELING
+#if defined(KNX_TUNNELING) && !defined(KNX_IS_ROUTER)
     /** @brief Saves PID 53 empty while it only holds the addresses of fillTunnelAddresses(): they follow the IA. */
     uint8_t* save(uint8_t* buffer) override;
 #endif
@@ -48,15 +48,22 @@ class IpParameterObject : public InterfaceObject
      * 4.2.2 p.18). ids (may be null) receive the 1-based PID 53 element of each, as PID 79 lists them.
      */
     uint8_t tunnellingAddresses(uint16_t pa[KNX_TUNNELING], uint8_t* ids);
+#ifdef KNX_IS_ROUTER
+    /** @brief A router tunnels only once ETS has set PID 53 (03_08_04 2.2.2 p.7): nothing to fill. */
+    void fillTunnelAddresses() {}
+#else
     /**
      * @brief A device whose PID 53 holds no element gets one address per tunnel in its own line, skipping its own
      * device part, 00h and FFh (03_05_01 3.3 p.20). Written like an ETS value, which replaces it on a download.
      * A filled list is made again when the own IA changed since.
      */
     void fillTunnelAddresses();
+#endif
   private:
-    bool _tunnelAddressesFilled = false; // PID 53 holds only the addresses of fillTunnelAddresses()
-    uint16_t _tunnelAddressesIa = 0;     // own IA the filled list was made for
+    bool _tunnelAddressesFilled = false; // PID 53 holds only the addresses of fillTunnelAddresses(); never on a router
+#ifndef KNX_IS_ROUTER
+    uint16_t _tunnelAddressesIa = 0; // own IA the filled list was made for
+#endif
   public:
 #endif
 

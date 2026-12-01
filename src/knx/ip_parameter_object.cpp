@@ -376,6 +376,7 @@ uint8_t IpParameterObject::tunnellingAddresses(uint16_t pa[KNX_TUNNELING], uint8
     return n;
 }
 
+#ifndef KNX_IS_ROUTER
 void IpParameterObject::fillTunnelAddresses()
 {
     uint16_t elements = 0;
@@ -429,6 +430,7 @@ uint8_t* IpParameterObject::save(uint8_t* buffer)
     InterfaceObject::writeProperty(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES, 1, kept, count);
     return buffer;
 }
+#endif
 #endif
 
 bool IpParameterObject::deviceStateBit(uint8_t mask, bool set)

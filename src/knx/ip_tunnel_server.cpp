@@ -1356,7 +1356,7 @@ bool IpTunnelServer::isTunnelAddress(uint16_t addr)
 
 void IpTunnelServer::refreshTunnelPaPool()
 {
-    // a device without PID 53 entries gets its tunnelling addresses at start-up, not only at the first connect
+    // an interface without PID 53 entries gets its tunnelling addresses at start-up, not only at the first connect
     _ipParameters.fillTunnelAddresses();
     uint16_t table[KNX_TUNNELING];
     _ipParameters.tunnelSlotTable(table);
@@ -1775,8 +1775,8 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
     const bool hpaiAtSource = (ctrlHpaiIp == 0 || ctrlHpaiIp == src_addr) && (dataHpaiIp == 0 || dataHpaiIp == src_addr);
     const uint32_t resMatchIp = hpaiAtSource ? src_addr : 0;
 
-    // The slot table is the one source the DIB and PID 79 read too. A device without PID 53 entries gets its
-    // addresses here and at start-up; a list ETS wrote (also a partial one) is never replaced.
+    // The slot table is the one source the DIB and PID 79 read too. An interface without PID 53 entries gets its
+    // addresses here and at start-up, a router none (Basic CRI 24h, Extended CRI 2Dh); an ETS list is never replaced.
     _ipParameters.fillTunnelAddresses();
     uint16_t slotPa[KNX_TUNNELING];
     _ipParameters.tunnelSlotTable(slotPa);
