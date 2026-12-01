@@ -5,7 +5,8 @@
 
 #include "config.h"
 #include "knx_crypto.h"
-#if defined(USE_IP) && defined(KNX_IP_SECURE) && defined(KNX_CRYPTO_AVAILABLE)
+// sessions run only over TCP (03_08_09 2.2.3.3 p.26): without KNX_TCP only an explicit KNX_IP_SECURE_SESSIONS builds the unit
+#if defined(USE_IP) && defined(KNX_IP_SECURE) && (defined(KNX_TCP) || defined(KNX_IP_SECURE_SESSIONS)) && defined(KNX_CRYPTO_AVAILABLE)
 
 // Longest encapsulated KNXnet/IP frame a session takes or sends; the buffers live on the stack. Longer frames are
 // discarded. CCM itself allows 4080 octets (2.2.1.3.2 Note p.11).

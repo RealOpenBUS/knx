@@ -1,5 +1,5 @@
 #include "knx_ip_secure_session.h"
-#if defined(USE_IP) && defined(KNX_IP_SECURE) && defined(KNX_CRYPTO_AVAILABLE)
+#if defined(USE_IP) && defined(KNX_IP_SECURE) && (defined(KNX_TCP) || defined(KNX_IP_SECURE_SESSIONS)) && defined(KNX_CRYPTO_AVAILABLE)
 
 #include <string.h>
 
