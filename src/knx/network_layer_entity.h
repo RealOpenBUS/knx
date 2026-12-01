@@ -36,7 +36,8 @@ class NetworkLayerEntity
 
   private:
     // From network layer
-    void sendDataRequest(NPDU& npdu, AckType ack, uint16_t destination, uint16_t source, Priority priority, AddressType addrType, SystemBroadcast systemBroadcast, bool doNotRepeat = false);
+    /** @brief false when the data link layer refused the frame (see DataLinkLayer::sendTelegram). */
+    bool sendDataRequest(NPDU& npdu, AckType ack, uint16_t destination, uint16_t source, Priority priority, AddressType addrType, SystemBroadcast systemBroadcast, bool doNotRepeat = false);
 
     DataLinkLayer* _dataLinkLayer = 0;
     NetworkLayer& _netLayer;

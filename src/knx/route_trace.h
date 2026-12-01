@@ -2,11 +2,30 @@
 
 // Routing diagnostics for a coupler: the last decisions as a list, plus a long-running count per
 // group address. Both exist only with OPENKNX_ROUTE_TRACE, which no product but the IP router sets --
-// without it this header defines nothing and costs no byte anywhere.
+// without it this header defines only the RouteReason codes and costs no byte anywhere.
+
+#include <stdint.h>
+
+/** @brief Why the coupler decided as it did; passed along by the coupler in every build, stored only by RouteTrace. */
+enum class RouteReason : uint8_t
+{
+    None = 0,
+    FilterTable,         // group: routing by the filter table, and the table said so
+    FilterTableUnloaded, // group: routing by the filter table, but the table is not Loaded
+    GroupLocked,         // group: main groups locked by PID 54/55
+    GroupUnlocked,       // group: main groups passed by PID 54/55
+    IndividualConfig,    // individual: PHYS_FRAME lock or unlock in PID 52/53
+    IndividualTopology,  // individual: destination compared with the coupler's line or area
+    NoCouplerAddress,    // individual: own address has a device part, so nothing is routed
+    Broadcast,           // broadcast: BROADCAST_LOCK in PID 52/53
+    IpSystemBroadcast,   // 0533h frame: IP system broadcast routing off or service not eligible
+    HopCount,            // hop count 0 on arrival
+    Halted,              // application stopped, coupling held
+    NotSent              // routed, but the other data link layer refused it at once (full queue, no memory, not ready, too long)
+};
 
 #ifdef OPENKNX_ROUTE_TRACE
 
-    #include <stdint.h>
     #include <string.h>
 
     #include "bits.h" // millis()
@@ -14,15 +33,16 @@
 class RouteTrace
 {
   public:
-    // What the coupler did with the telegram. HOPCOUNT and the two PHYS cases have no counter of
-    // their own anywhere -- the list is the only place they become visible.
+    // What the coupler did with the telegram; the entry's RouteReason says why.
     enum Decision : uint8_t
     {
         ROUTED = 0,
-        FILTERED = 1,      // group address not in the filter table
+        FILTERED = 1,      // not routed by the group, broadcast or IP system broadcast settings (RouteReason says which)
         HOPCOUNT = 2,      // arrived with hop count 0: it has used up its couplers
         PHYS_LOCKED = 3,   // individual address, forwarding locked by configuration
-        PHYS_NOT_ROUTED = 4 // individual address outside the routed range
+        PHYS_NOT_ROUTED = 4, // individual address outside the routed range
+        NOT_SENT = 5,      // routed, but the other data link layer refused it at once
+        HALTED = 6         // application stopped: nothing is coupled
     };
 
     static const uint8_t TRACE_SIZE = 32;
@@ -34,7 +54,10 @@ class RouteTrace
         uint16_t dst;  // group or individual address, as addressed
         uint16_t src;  // sender
         uint8_t flags; // decision | toIp << 3 | group << 4 | hop << 5
+        RouteReason why;
+        bool topo;     // sender belongs to the other side of the coupler (diagnosis only)
     };
+    static_assert(sizeof(Entry) == 12, "why and topo live in the padding of the 9-octet entry");
 
     // Field order matters: count first packs the struct into 8 bytes instead of 12.
     struct Top
@@ -45,20 +68,62 @@ class RouteTrace
     };
 
     /** @brief One decision. Called from the routing path, so it only stores. */
-    void record(Decision dec, bool toIp, bool group, uint8_t hop, uint16_t src, uint16_t dst)
+    void record(Decision dec, RouteReason why, bool toIp, bool group, uint8_t hop, uint16_t src, uint16_t dst, bool topo)
     {
         Entry &e = _entries[_next];
-        e.at = _now();
+        const uint32_t now = _now();
+        e.at = now;
         e.dst = dst;
         e.src = src;
         e.flags = (uint8_t)(dec | (toIp ? 0x08 : 0) | (group ? 0x10 : 0) | ((hop & 0x07) << 5));
+        e.why = why;
+        e.topo = topo;
         _next = (uint8_t)((_next + 1) % TRACE_SIZE);
         if (_count < TRACE_SIZE) _count++;
+        if (topo)
+        {
+            if (_topoCount < 0xFFFFFFFF) _topoCount++;
+            _topoSrc = src;
+            _topoAt = now;
+        }
 
-        // Only the two decisions a group address can be counted under. A hop-count drop is not a
-        // forward, and destination 0 is broadcast, not a routable address.
-        if (group && dst != 0 && (dec == ROUTED || dec == FILTERED))
+        // Only the decisions a group address can be counted under. A hop-count drop is not a forward,
+        // and destination 0 is broadcast, not a routable address. NOT_SENT was routed and is counted
+        // as routed, as the routed counter of KnxIpCounters does.
+        if (group && dst != 0 && (dec == ROUTED || dec == FILTERED || dec == NOT_SENT))
             bump(dec == FILTERED ? _topFiltered : _topRouted, dst, toIp);
+    }
+
+    /** @brief Short code of a reason for the web page; "" for None or an unknown value. */
+    static const char *reasonCode(RouteReason why)
+    {
+        switch (why)
+        {
+            case RouteReason::FilterTable: return "ft";
+            case RouteReason::FilterTableUnloaded: return "ftnl";
+            case RouteReason::GroupLocked: return "block";
+            case RouteReason::GroupUnlocked: return "fwd";
+            case RouteReason::IndividualConfig: return "pa";
+            case RouteReason::IndividualTopology: return "line";
+            case RouteReason::NoCouplerAddress: return "nocpl";
+            case RouteReason::Broadcast: return "bc";
+            case RouteReason::IpSystemBroadcast: return "sbc";
+            case RouteReason::HopCount: return "hop";
+            case RouteReason::Halted: return "stop";
+            case RouteReason::NotSent: return "tx";
+            default: return "";
+        }
+    }
+
+    /** @brief Telegrams with a sender of the other side since start (saturates). */
+    uint32_t topoCount() const { return _topoCount; }
+
+    /** @brief Last such sender and millis() of its telegram; false when there was none. */
+    bool topoLast(uint16_t &src, uint32_t &at) const
+    {
+        src = _topoSrc;
+        at = _topoAt;
+        return _topoCount != 0;
     }
 
     uint8_t traceCount() const { return _count; }
@@ -80,12 +145,15 @@ class RouteTrace
         return out.count != 0;
     }
 
-    /** @brief Clear the long-running counts (the list keeps running). */
+    /** @brief Clear the long-running counts and the topology hint (the list keeps running). */
     void resetTop()
     {
         memset(_topFiltered, 0, sizeof(_topFiltered));
         memset(_topRouted, 0, sizeof(_topRouted));
         _topSince = _now();
+        _topoSrc = 0; // count last: a record in between then leaves a consistent pair or nothing
+        _topoAt = 0;
+        _topoCount = 0;
     }
 
     uint32_t topSince() const { return _topSince; }
@@ -117,6 +185,9 @@ class RouteTrace
     Top _topFiltered[TOP_SIZE] = {};
     Top _topRouted[TOP_SIZE] = {};
     uint32_t _topSince = 0;
+    uint32_t _topoCount = 0;
+    uint32_t _topoAt = 0;
+    uint16_t _topoSrc = 0;
     uint8_t _next = 0;
     uint8_t _count = 0;
 };

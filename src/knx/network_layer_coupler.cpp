@@ -109,73 +109,37 @@ bool NetworkLayerCoupler::isGroupAddressInFilterTable(uint16_t groupAddress)
 
 bool NetworkLayerCoupler::isRoutedGroupAddress(uint16_t groupAddress, uint8_t sourceInterfaceIndex)
 {
-    uint8_t lcconfig = LCCONFIG::PHYS_FRAME_ROUT | LCCONFIG::PHYS_REPEAT | LCCONFIG::BROADCAST_REPEAT | LCCONFIG::GROUP_IACK_ROUT | LCCONFIG::PHYS_IACK_NORMAL; // default value from spec. in case prop is not availible.
     uint8_t lcgrpconfig = LCGRPCONFIG::GROUP_6FFFROUTE | LCGRPCONFIG::GROUP_7000UNLOCK | LCGRPCONFIG::GROUP_REPEAT; // default value from spec. in case prop is not availible.
     Property* prop_lcgrpconfig;
-    Property* prop_lcconfig;
 
     if(sourceInterfaceIndex == kPrimaryIfIndex) // direction Prim -> Sec ( e.g. IP -> TP)
-    {
         prop_lcgrpconfig = _rtObjPrimary->property(PID_MAIN_LCGRPCONFIG);
-        prop_lcconfig = _rtObjPrimary->property(PID_MAIN_LCCONFIG);
-    }
     else // direction Sec -> Prim ( e.g. TP -> IP)
-    {
         prop_lcgrpconfig = _rtObjPrimary->property(PID_SUB_LCGRPCONFIG);
-        prop_lcconfig = _rtObjPrimary->property(PID_SUB_LCCONFIG);
-    }
     if(prop_lcgrpconfig)
         prop_lcgrpconfig->read(lcgrpconfig);
 
-    if(prop_lcconfig)
-        prop_lcconfig->read(lcconfig);
+    RouteReason why;
+    return groupRouted(groupAddress, lcgrpconfig, why);
+}
 
-
-    if(groupAddress < 0x7000) // Main group 0-13
+bool NetworkLayerCoupler::groupRouted(uint16_t groupAddress, uint8_t lcgrpconfig, RouteReason& why)
+{
+    // 03_05_01 4.5.6 p.93-94: bits 0-1 main groups 0-13, bits 2-3 main groups 14-31; 1 route all, 2 lock, 3 by the
+    // filter table. 0 is routed like 1, as the former switch did in its default branch.
+    const uint8_t mode = (groupAddress < 0x7000) ? (lcgrpconfig & LCGRPCONFIG::GROUP_6FFF)
+                                                 : (uint8_t)((lcgrpconfig & LCGRPCONFIG::GROUP_7000) >> 2);
+    if (mode == LCGRPCONFIG::GROUP_6FFFLOCK) // bits 2-3 shifted down read the same as bits 0-1
     {
-        // PID_SUB_LCGRPCONFIG Bit 0-1
-        switch(lcgrpconfig & LCGRPCONFIG::GROUP_6FFF)
-        {
-            case LCGRPCONFIG::GROUP_6FFFLOCK:
-                //printHex("1drop frame to 0x", (uint8_t*)destination, 2);
-                return false;//drop
-            break;
-            case LCGRPCONFIG::GROUP_6FFFROUTE:
-                if(isGroupAddressInFilterTable(groupAddress))
-                    ;//send
-                else
-                {
-                    //printHex("2drop frame to 0x", (uint8_t*)destination, 2);
-                    return false;//drop
-                }
-            break;
-            default: // LCGRPCONFIG::GROUP_6FFFUNLOCK
-                ;//send
-        }
+        why = RouteReason::GroupLocked;
+        return false;
     }
-    else    // Main group 14-31
+    if (mode == LCGRPCONFIG::GROUP_6FFFROUTE)
     {
-        // PID_SUB_LCGRPCONFIG Bit 2-3 LCGRPCONFIG::GROUP_7000
-        switch(lcgrpconfig & LCGRPCONFIG::GROUP_7000)
-        {
-            case LCGRPCONFIG::GROUP_7000LOCK:
-                //printHex("3drop frame to 0x", (uint8_t*)destination, 2);
-                return false;//drop
-            break;
-            case LCGRPCONFIG::GROUP_7000ROUTE:
-                if(isGroupAddressInFilterTable(groupAddress))
-                    ;//send
-                else
-                {
-                    //printHex("4drop frame to 0x", (uint8_t*)destination, 2);
-                    return false;//drop
-                }
-            break;
-            default: // LCGRPCONFIG::GROUP_7000UNLOCK
-                ;//send
-        }
+        why = RouteReason::FilterTable;
+        return isGroupAddressInFilterTable(groupAddress);
     }
-
+    why = RouteReason::GroupUnlocked;
     return true;
 }
 
@@ -272,7 +236,7 @@ bool NetworkLayerCoupler::isRoutedIndividualAddress(uint16_t individualAddress, 
 }
 
 void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uint16_t destination, NPDU& npduIn, Priority priority,
-                                          SystemBroadcast broadcastType, uint8_t sourceInterfaceIndex, uint16_t source)
+                                          SystemBroadcast broadcastType, uint8_t sourceInterfaceIndex, uint16_t source, RouteReason why)
 {
     // Route from a copy. The caller's frame belongs to the receive path and can still be used after this
     // returns: dataRequestFromTunnel() hands the same object to the local stack and then to the line, so
@@ -287,7 +251,6 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
     // Read before the decrement below, otherwise a forwarded telegram would be recorded one hop short
     // and a loop would not line up as 6,5,4...0 in the list.
     const uint8_t hopIn = npdu.hopCount();
-    const bool traceToIp = (interfaceIndex == kPrimaryIfIndex);
     const bool traceGroup = (addrType == AddressType::GroupAddress);
 #endif
 
@@ -315,7 +278,8 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
     
     if(addrType == AddressType::GroupAddress && destination != 0) // destination == 0 means broadcast and must not be filtered with the GroupAddresses
     {
-        if(!isRoutedGroupAddress(destination, sourceInterfaceIndex))
+        // Decided on the lcgrpconfig read above, so the reason belongs to the same read as the verdict.
+        if(!groupRouted(destination, lcgrpconfig, why))
         {
             if (_counters != nullptr)
             {
@@ -324,10 +288,17 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
                     _counters->incrementFilteredToIp();
                 else
                     _counters->incrementFilteredToKnx();
-#ifdef OPENKNX_ROUTE_TRACE
-                _trace.record(RouteTrace::FILTERED, traceToIp, traceGroup, hopIn, source, destination);
-#endif
             }
+#ifdef OPENKNX_ROUTE_TRACE
+            if (why == RouteReason::FilterTable)
+            {
+                // The lookup answers false for a table that is not Loaded too; told apart here, on the drop path only.
+                RouterObject* ft = (_rtObjSecondary != nullptr) ? _rtObjSecondary : _rtObjPrimary;
+                if (ft != nullptr && ft->loadState() != LS_LOADED)
+                    why = RouteReason::FilterTableUnloaded;
+            }
+            traceDecision(RouteTrace::FILTERED, why, sourceInterfaceIndex, traceGroup, hopIn, source, destination);
+#endif
             return; // drop;
         }
     }
@@ -362,10 +333,10 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
                     _counters->incrementHopCountToIp();
                 else
                     _counters->incrementHopCountToKnx();
-#ifdef OPENKNX_ROUTE_TRACE
-                _trace.record(RouteTrace::HOPCOUNT, traceToIp, traceGroup, 0, source, destination);
-#endif
             }
+#ifdef OPENKNX_ROUTE_TRACE
+            traceDecision(RouteTrace::HOPCOUNT, RouteReason::HopCount, sourceInterfaceIndex, traceGroup, 0, source, destination);
+#endif
             return;
         }
         // ROUTE_DECREMENTED for hop count 1..7 (post-AN189: a hop-count-7 telegram no longer bypasses the filter table)
@@ -398,13 +369,45 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
             _counters->incrementRoutedToIp();
         else
             _counters->incrementRoutedToKnx();
-#ifdef OPENKNX_ROUTE_TRACE
-        _trace.record(RouteTrace::ROUTED, traceToIp, traceGroup, hopIn, source, destination);
-#endif
     }
 
+#ifdef OPENKNX_ROUTE_TRACE
+    // Recorded after the send: a frame the other side refused (full queue, no memory, not ready) shows as such.
+    const bool sent = _netLayerEntities[interfaceIndex].sendDataRequest(npdu, ack, destination, source, priority, addrType, broadcastType, doNotRepeat);
+    traceDecision(sent ? RouteTrace::ROUTED : RouteTrace::NOT_SENT, sent ? why : RouteReason::NotSent, sourceInterfaceIndex,
+                  traceGroup, hopIn, source, destination);
+#else
+    (void)why;
     _netLayerEntities[interfaceIndex].sendDataRequest(npdu, ack, destination, source, priority, addrType, broadcastType, doNotRepeat);
+#endif
 }
+
+#ifdef OPENKNX_ROUTE_TRACE
+bool NetworkLayerCoupler::senderOnOtherSide(uint16_t source, uint8_t srcIfIndex)
+{
+    const uint16_t own = _deviceObj.individualAddress();
+    // No coupler address, so no sides; the unprogrammed router's "line" 15.15 is no part of the installation.
+    if ((own & 0x00FF) != 0 || own == KNX_UNCONFIGURED_ADDRESS)
+        return false;
+    // Same scope as routeDataIndividual(): x.0.0 holds its area below, x.y.0 its line.
+    const uint16_t mask = ((own & 0x0F00) == 0x0) ? 0xF000 : 0xFF00;
+    const bool below = (source & mask) == (own & mask);
+    if (srcIfIndex == kPrimaryIfIndex)
+        return below;
+#ifdef KNX_TUNNELING
+    // A tunnel client's frames enter on the secondary side with its tunnel IA, whatever line ETS gave it.
+    if (!below && isTunnelAddress(source))
+        return false;
+#endif
+    return !below;
+}
+
+void NetworkLayerCoupler::traceDecision(RouteTrace::Decision dec, RouteReason why, uint8_t srcIfIndex, bool group, uint8_t hop,
+                                        uint16_t source, uint16_t destination)
+{
+    _trace.record(dec, why, srcIfIndex == kSecondaryIfIndex, group, hop, source, destination, senderOnOtherSide(source, srcIfIndex));
+}
+#endif
 
 // TODO: for later: improve by putting routing algorithms in its own class/functions and only instantiate required algorithm (line vs. coupler)
 // TODO: we could also do the sanity checks here, i.e. check if sourceAddress is really coming in from correct srcIfIdx, etc. (see PID_COUPL_SERV_CONTROL: EN_SNA_INCONSISTENCY_CHECK)
@@ -475,7 +478,12 @@ void NetworkLayerCoupler::routeDataIndividual(AckType ack, uint16_t destination,
 
     // Past this point the frame is someone else's; ours and our own returned above.
     if (routingHalted())
+    {
+#ifdef OPENKNX_ROUTE_TRACE
+        traceDecision(RouteTrace::HALTED, RouteReason::Halted, srcIfIndex, false, npdu.hopCount(), source, destination);
+#endif
         return;
+    }
 
     uint8_t lcconfig = LCCONFIG::PHYS_FRAME_ROUT | LCCONFIG::PHYS_REPEAT | LCCONFIG::BROADCAST_REPEAT | LCCONFIG::GROUP_IACK_ROUT | LCCONFIG::PHYS_IACK_NORMAL; // default value from spec. in case prop is not availible.
     Property* prop_lcconfig;
@@ -504,8 +512,7 @@ void NetworkLayerCoupler::routeDataIndividual(AckType ack, uint16_t destination,
                 _counters->incrementFilteredToKnx();
         }
 #ifdef OPENKNX_ROUTE_TRACE
-        _trace.record(RouteTrace::PHYS_LOCKED, srcIfIndex == kSecondaryIfIndex, false,
-                                           npdu.hopCount(), source, destination);
+        traceDecision(RouteTrace::PHYS_LOCKED, RouteReason::IndividualConfig, srcIfIndex, false, npdu.hopCount(), source, destination);
 #endif
         return;
     }
@@ -513,7 +520,8 @@ void NetworkLayerCoupler::routeDataIndividual(AckType ack, uint16_t destination,
     {
         // ROUTE_XXX
         //println("NetworkLayerCoupler::routeDataIndividual unlocked");
-        sendMsgHopCount(ack, AddressType::IndividualAddress, destination, npdu, priority, Broadcast, srcIfIndex, source);
+        sendMsgHopCount(ack, AddressType::IndividualAddress, destination, npdu, priority, Broadcast, srcIfIndex, source,
+                        RouteReason::IndividualConfig);
         return;
     }
     else // LCCONFIG::PHYS_FRAME_ROUTE or 0
@@ -521,7 +529,8 @@ void NetworkLayerCoupler::routeDataIndividual(AckType ack, uint16_t destination,
         if(isRoutedIndividualAddress(destination, srcIfIndex))
         {
             //println("NetworkLayerCoupler::routeDataIndividual routed");
-            sendMsgHopCount(ack, AddressType::IndividualAddress, destination, npdu, priority, Broadcast, srcIfIndex, source); // ROUTE_XXX
+            sendMsgHopCount(ack, AddressType::IndividualAddress, destination, npdu, priority, Broadcast, srcIfIndex, source,
+                            RouteReason::IndividualTopology); // ROUTE_XXX
         }
         else
         {
@@ -536,8 +545,10 @@ void NetworkLayerCoupler::routeDataIndividual(AckType ack, uint16_t destination,
                     _counters->incrementFilteredToKnx();
             }
 #ifdef OPENKNX_ROUTE_TRACE
-            _trace.record(RouteTrace::PHYS_NOT_ROUTED, srcIfIndex == kSecondaryIfIndex, false,
-                                               npdu.hopCount(), source, destination);
+            // isRoutedIndividualAddress() refreshed _couplerType just before: without a coupler address nothing is compared.
+            traceDecision(RouteTrace::PHYS_NOT_ROUTED,
+                          _couplerType == UnknownCoupler ? RouteReason::NoCouplerAddress : RouteReason::IndividualTopology,
+                          srcIfIndex, false, npdu.hopCount(), source, destination);
 #endif
         }
     }
@@ -561,9 +572,14 @@ void NetworkLayerCoupler::dataIndication(AckType ack, AddressType addrType, uint
 
     // ROUTE_XXX
     if (routingHalted())
+    {
+#ifdef OPENKNX_ROUTE_TRACE
+        traceDecision(RouteTrace::HALTED, RouteReason::Halted, srcIfIdx, true, npdu.hopCount(), source, destination);
+#endif
         return;
+    }
 
-    sendMsgHopCount(ack, addrType, destination, npdu, priority, Broadcast, srcIfIdx, source);
+    sendMsgHopCount(ack, addrType, destination, npdu, priority, Broadcast, srcIfIdx, source, RouteReason::None); // the group verdict sets the reason
     return;
 }
 
@@ -654,7 +670,8 @@ void NetworkLayerCoupler::broadcastIndication(AckType ack, FrameFormat format, N
         prop_lcconfig->read(lcconfig);
 
     // Route to other interface
-    if(!(lcconfig & LCCONFIG::BROADCAST_LOCK) && !routingHalted())
+    const bool halted = routingHalted();
+    if(!(lcconfig & LCCONFIG::BROADCAST_LOCK) && !halted)
     {
         // 03_02_06 4.1.3 with 08_TSSK 80103/80104: towards IP a system broadcast leaves as
         // ROUTING_SYSTEM_BROADCAST while the IP System Broadcast Routing Mode is enabled, and as an
@@ -670,8 +687,13 @@ void NetworkLayerCoupler::broadcastIndication(AckType ack, FrameFormat format, N
             && _rtObjPrimary->isIpSbcRoutingEnabled())
             broadcastType = SysBroadcast; // anything else, and everything while the mode is off, leaves as a broadcast
 
-        sendMsgHopCount(ack, GroupAddress, 0, npdu, priority, broadcastType, srcIfIdx, source);
+        sendMsgHopCount(ack, GroupAddress, 0, npdu, priority, broadcastType, srcIfIdx, source, RouteReason::Broadcast);
     }
+#ifdef OPENKNX_ROUTE_TRACE
+    else
+        traceDecision(halted ? RouteTrace::HALTED : RouteTrace::FILTERED, halted ? RouteReason::Halted : RouteReason::Broadcast,
+                      srcIfIdx, true, npdu.hopCount(), source, 0);
+#endif
 }
 
 void NetworkLayerCoupler::broadcastConfirm(AckType ack, FrameFormat format, Priority priority, uint16_t source, NPDU& npdu, bool status, uint8_t srcIfIdx)
@@ -709,7 +731,12 @@ void NetworkLayerCoupler::systemBroadcastIndication(AckType ack, FrameFormat for
     // A 0533h frame goes to TP only while the IP System Broadcast Routing Mode is enabled and only the eligible
     // services; the local stack gets every 0533h frame (4.3.5.2).
     if (ipSbcFrame && (_rtObjPrimary == nullptr || !_rtObjPrimary->isIpSbcRoutingEnabled() || !isSbcEligibleToTp(npdu.tpdu().apdu())))
+    {
+#ifdef OPENKNX_ROUTE_TRACE
+        traceDecision(RouteTrace::FILTERED, RouteReason::IpSystemBroadcast, srcIfIdx, true, npdu.hopCount(), source, 0);
+#endif
         return;
+    }
     
     uint8_t lcconfig = LCCONFIG::PHYS_FRAME_ROUT | LCCONFIG::PHYS_REPEAT | LCCONFIG::BROADCAST_REPEAT | LCCONFIG::GROUP_IACK_ROUT | LCCONFIG::PHYS_IACK_NORMAL; // default value from spec. in case prop is not availible.
     Property* prop_lcconfig;
@@ -721,8 +748,14 @@ void NetworkLayerCoupler::systemBroadcastIndication(AckType ack, FrameFormat for
         prop_lcconfig->read(lcconfig);
 
     // Route to other interface
-    if(!(lcconfig & LCCONFIG::BROADCAST_LOCK) && !routingHalted())
-        sendMsgHopCount(ack, GroupAddress, 0, npdu, priority, SysBroadcast, srcIfIdx, source);
+    const bool halted = routingHalted();
+    if(!(lcconfig & LCCONFIG::BROADCAST_LOCK) && !halted)
+        sendMsgHopCount(ack, GroupAddress, 0, npdu, priority, SysBroadcast, srcIfIdx, source, RouteReason::Broadcast);
+#ifdef OPENKNX_ROUTE_TRACE
+    else
+        traceDecision(halted ? RouteTrace::HALTED : RouteTrace::FILTERED, halted ? RouteReason::Halted : RouteReason::Broadcast,
+                      srcIfIdx, true, npdu.hopCount(), source, 0);
+#endif
 }
 
 void NetworkLayerCoupler::systemBroadcastConfirm(AckType ack, FrameFormat format, Priority priority, uint16_t source, NPDU& npdu, bool status, uint8_t srcIfIdx)

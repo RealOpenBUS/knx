@@ -7,7 +7,7 @@
 #include "network_layer_entity.h"
 #include "network_layer.h"
 #include "knx_ip_counters.h"
-#include "route_trace.h" // defines nothing unless OPENKNX_ROUTE_TRACE is set
+#include "route_trace.h" // RouteReason always; RouteTrace only with OPENKNX_ROUTE_TRACE
 
 class DeviceObject;
 class RouterObject;
@@ -91,8 +91,17 @@ class NetworkLayerCoupler : public NetworkLayer
     void systemBroadcastConfirm(AckType ack, FrameFormat format, Priority priority, uint16_t source, NPDU& npdu, bool status, uint8_t srcIfIdx) override;
 
     void routeDataIndividual(AckType ack, uint16_t destination, NPDU& npdu, Priority priority, uint16_t source, uint8_t srcIfIndex);
+    /** @param why reason recorded for a frame this routes; group frames to a group address replace it with their own. */
     void sendMsgHopCount(AckType ack, AddressType addrType, uint16_t destination, NPDU& npdu, Priority priority,
-                      SystemBroadcast broadcastType, uint8_t sourceInterfaceIndex, uint16_t source);
+                      SystemBroadcast broadcastType, uint8_t sourceInterfaceIndex, uint16_t source, RouteReason why);
+    /** @brief Routing condition of a group address under lcgrpconfig of the arrival side; why names the branch taken. */
+    bool groupRouted(uint16_t groupAddress, uint8_t lcgrpconfig, RouteReason& why);
+#ifdef OPENKNX_ROUTE_TRACE
+    /** @brief Whether the sender's address belongs to the other side of the coupler; diagnosis only. */
+    bool senderOnOtherSide(uint16_t source, uint8_t srcIfIndex);
+    void traceDecision(RouteTrace::Decision dec, RouteReason why, uint8_t srcIfIndex, bool group, uint8_t hop,
+                       uint16_t source, uint16_t destination);
+#endif
 
     /** @brief Records the interface a partner's frame to this device arrived on (03_03_03 2.4.2.4.1 b). */
     void noteArrival(uint16_t source, uint8_t srcIfIndex);

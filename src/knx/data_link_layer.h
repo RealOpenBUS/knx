@@ -46,10 +46,10 @@ class DataLinkLayer
     //  are live and unrelated.)
 #endif
 
-    // from network layer
-    void dataRequest(AckType ack, AddressType addrType, uint16_t destinationAddr, uint16_t sourceAddr, FrameFormat format,
+    // from network layer; false when the frame was refused before it reached the medium
+    bool dataRequest(AckType ack, AddressType addrType, uint16_t destinationAddr, uint16_t sourceAddr, FrameFormat format,
                      Priority priority, NPDU& npdu, bool doNotRepeat);
-    void systemBroadcastRequest(AckType ack, FrameFormat format, Priority priority, NPDU& npdu, uint16_t sourceAddr,  bool doNotRepeat);
+    bool systemBroadcastRequest(AckType ack, FrameFormat format, Priority priority, NPDU& npdu, uint16_t sourceAddr,  bool doNotRepeat);
     virtual void loop() = 0;
     virtual void enabled(bool value) = 0;
     virtual bool enabled() const = 0;
