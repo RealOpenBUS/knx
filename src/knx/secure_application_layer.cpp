@@ -611,6 +611,10 @@ uint64_t SecureApplicationLayer::lastValidSequenceNumber(bool toolAccess, uint16
 
 void SecureApplicationLayer::updateLastValidSequence(bool toolAccess, uint16_t remoteAddr, uint64_t seqNo)
 {
+    // Only ever upwards: a lower value would reopen the replay window (03_03_07 5.3.1 p.156, 5.3.2 p.161/163).
+    if (seqNo <= lastValidSequenceNumber(toolAccess, remoteAddr))
+        return;
+
     if (toolAccess)
         // TODO: check if we really have to support multiple tools at the same time
         _lastValidSequenceNumberTool = seqNo;
@@ -839,6 +843,14 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
     if ((syncReq || syncRes) ? (plainApduLength != 12) : (plainApduLength < 2))
         return false;
 
+    // Only the SCF combinations of Figure 106 p.152; others are ignored, nothing counted (5.1.3.5.2 step 1 p.150)
+    if (sai > 1 || (service != kSecureDataPdu && !syncReq && !syncRes) || ((syncReq || syncRes) && authOnly))
+        return false;
+
+    // S-A_Sync on T_Data_Group is ignored (5.5.2 item 4 p.166); broadcast (GA 0) stays allowed.
+    if ((syncReq || syncRes) && dstAddrIsGroupAddr && dstAddr != 0)
+        return false;
+
     //const uint8_t* key = dstAddrIsGroupAddr ? securityKey(dstAddr, dstAddrIsGroupAddr) : toolAccess ? toolKey() : securityKey(srcAddr, false);
     const uint8_t* key = dstAddrIsGroupAddr && (dstAddr != 0) ? securityKey(dstAddr, dstAddrIsGroupAddr) : toolAccess ? _secIfObj.toolKey() : securityKey(srcAddr, false);
     if (key == nullptr)
@@ -962,6 +974,10 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
 
             return false;
         }
+
+        // 03_03_07 5.3.1 p.156: after the security checks passed, the SeqNr becomes the Last Valid SeqNr of the sender
+        if (fromBus)
+            updateLastValidSequence(toolAccess, srcAddr, receivedSeqNumber);
 
         memcpy(plainApdu, secureAsdu, remainingPlainApduLength);
     }
