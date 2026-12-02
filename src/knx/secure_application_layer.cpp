@@ -22,6 +22,10 @@
 static constexpr uint8_t kSecureDataPdu = 0;
 static constexpr uint8_t kSecureSyncRequest = 2;
 static constexpr uint8_t kSecureSyncResponse = 3;
+// APDU::length() of S-A_Sync_Req/Res: APCI low octet, SCF, 6 + 12 octets, MAC 4 (03_03_07 Figure 109/110 p.159/161).
+static constexpr uint8_t kSecureSyncLength = 1 + 1 + 6 + 12 + 4;
+// Minimum APDU::length() of S-A_Data: APCI low octet, SCF, SeqNr 6, plain APDU 2, MAC 4 (Figure 103/104 p.147/149).
+static constexpr uint8_t kSecureDataMinLength = 1 + 1 + 6 + 2 + 4;
 
 SecureApplicationLayer::SecureApplicationLayer(DeviceObject &deviceObj, SecurityInterfaceObject &secIfObj, BusAccessUnit& bau):
     ApplicationLayer(bau),
@@ -46,6 +50,9 @@ void SecureApplicationLayer::dataGroupIndication(HopCountType hopType, Priority 
 
     if (apdu.type() == SecureService)
     {
+        if (!secureApduLengthValid(apdu))
+            return;
+
         // Will be filled in by decodeSecureApdu()
         SecurityControl secCtrl;
 
@@ -71,6 +78,9 @@ void SecureApplicationLayer::dataGroupConfirm(AckType ack, HopCountType hopType,
 
     if (apdu.type() == SecureService)
     {
+        if (!secureApduLengthValid(apdu))
+            return;
+
         // We do not care about confirmations of our sync communication
         if (isSyncService(apdu))
         {
@@ -102,6 +112,9 @@ void SecureApplicationLayer::dataBroadcastIndication(HopCountType hopType, Prior
 
     if (apdu.type() == SecureService)
     {
+        if (!secureApduLengthValid(apdu))
+            return;
+
         // Will be filled in by decodeSecureApdu()
         SecurityControl secCtrl;
 
@@ -127,6 +140,9 @@ void SecureApplicationLayer::dataBroadcastConfirm(AckType ack, HopCountType hopT
 
     if (apdu.type() == SecureService)
     {
+        if (!secureApduLengthValid(apdu))
+            return;
+
         // We do not care about confirmations of our sync communication
         if (isSyncService(apdu))
         {
@@ -157,6 +173,9 @@ void SecureApplicationLayer::dataSystemBroadcastIndication(HopCountType hopType,
 
     if (apdu.type() == SecureService)
     {
+        if (!secureApduLengthValid(apdu))
+            return;
+
         // Will be filled in by decodeSecureApdu()
         SecurityControl secCtrl;
 
@@ -182,6 +201,9 @@ void SecureApplicationLayer::dataSystemBroadcastConfirm(HopCountType hopType, Pr
 
     if (apdu.type() == SecureService)
     {
+        if (!secureApduLengthValid(apdu))
+            return;
+
         // We do not care about confirmations of our sync communication
         if (isSyncService(apdu))
         {
@@ -213,6 +235,9 @@ void SecureApplicationLayer::dataIndividualIndication(HopCountType hopType, Prio
 
     if (apdu.type() == SecureService)
     {
+        if (!secureApduLengthValid(apdu))
+            return;
+
         // Will be filled in by decodeSecureApdu()
         SecurityControl secCtrl;
 
@@ -238,6 +263,9 @@ void SecureApplicationLayer::dataIndividualConfirm(AckType ack, HopCountType hop
 
     if (apdu.type() == SecureService)
     {
+        if (!secureApduLengthValid(apdu))
+            return;
+
         // We do not care about confirmations of our sync communication
         if (isSyncService(apdu))
         {
@@ -271,6 +299,9 @@ void SecureApplicationLayer::dataConnectedIndication(Priority priority, uint16_t
 
     if (apdu.type() == SecureService)
     {
+        if (!secureApduLengthValid(apdu))
+            return;
+
         // Will be filled in by decodeSecureApdu()
         SecurityControl secCtrl;
 
@@ -802,6 +833,10 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
     bool syncReq = service == kSecureSyncRequest;
     bool syncRes = service == kSecureSyncResponse;
 
+    // Plain part: serial number and challenge (sync.req) or the two SeqNr (sync.res) = 12 octets; S-A_Data >= 2.
+    if ((syncReq || syncRes) ? (plainApduLength != 12) : (plainApduLength < 2))
+        return false;
+
     //const uint8_t* key = dstAddrIsGroupAddr ? securityKey(dstAddr, dstAddrIsGroupAddr) : toolAccess ? toolKey() : securityKey(srcAddr, false);
     const uint8_t* key = dstAddrIsGroupAddr && (dstAddr != 0) ? securityKey(dstAddr, dstAddrIsGroupAddr) : toolAccess ? _secIfObj.toolKey() : securityKey(srcAddr, false);
     if (key == nullptr)
@@ -1263,6 +1298,18 @@ void SecureApplicationLayer::loop()
 {
     // TODO: handle timeout of outgoing sync requests
     //_pendingOutgoingSyncRequests
+}
+
+bool SecureApplicationLayer::secureApduLengthValid(APDU& secureApdu)
+{
+    // The length is checked before anything is subtracted from it; a secure APDU of the wrong size is ignored.
+    const uint8_t length = secureApdu.length();
+    if (length < 2)
+        return false; // no SCF
+    const uint8_t service = *(secureApdu.data() + 1) & 0x07;
+    if (service == kSecureSyncRequest || service == kSecureSyncResponse)
+        return length == kSecureSyncLength;
+    return length >= kSecureDataMinLength;
 }
 
 bool SecureApplicationLayer::isSyncService(APDU& secureApdu)

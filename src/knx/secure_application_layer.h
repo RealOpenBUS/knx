@@ -115,6 +115,7 @@ class SecureApplicationLayer :  public ApplicationLayer
     uint64_t getRandomNumber();
 
     bool isSyncService(APDU& secureAsdu);
+    bool secureApduLengthValid(APDU& secureApdu);
 
     void sendSyncRequest(uint16_t dstAddr, bool dstAddrIsGroupAddr, const SecurityControl &secCtrl, bool systemBcast);
     void sendSyncResponse(uint16_t dstAddr, bool dstAddrIsGroupAddr, const SecurityControl &secCtrl, uint64_t remoteNextSeqNum, bool systemBcast);
