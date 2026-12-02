@@ -49,7 +49,10 @@ class BauSystemBDevice : public BauSystemB
     void updateGroupObject(GroupObject& go, uint8_t* data, uint8_t length);
 #ifdef KNX_GO_DIAGNOSTICS
     void updateGroupObjectValue(GroupObject& go, uint8_t* data, uint8_t length);
+    /** @brief After Diagnostic Mode (no application access, 03_05_01 4.4.1.1 2.a p.86): the held callback of the next GO, one per call. */
+    void callbackHeldUpdate();
     uint16_t _ownTransmission = 0; // ASAP whose request goes out right now, its own indication comes back within the call
+    uint16_t _heldNext = 0;        // next ASAP to look at for an update held in Diagnostic Mode; 0: nothing held
 #endif
 
     void doMasterReset(EraseCode eraseCode, uint8_t channel) override;

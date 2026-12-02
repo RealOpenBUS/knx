@@ -36,9 +36,10 @@ struct ComFlagEx
 {
     bool uninitialized : 1;
 #ifdef KNX_GO_DIAGNOSTICS
-    ComFlag commFlag : 5;
+    ComFlag commFlag : 4;
     bool update : 1;      //!< a value update the application has not taken yet (03_05_01 Figure 25 p.127)
     bool dataRequest : 1; //!< the requested or running transmission is a read
+    bool held : 1;        //!< an update in Diagnostic Mode: called back after it unless the application takes the GO first
 #else
     ComFlag commFlag : 7;
 #endif

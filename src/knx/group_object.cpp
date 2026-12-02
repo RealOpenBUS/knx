@@ -21,6 +21,7 @@ GroupObject::GroupObject()
 #ifdef KNX_GO_DIAGNOSTICS
     _commFlagEx.update = false;
     _commFlagEx.dataRequest = false;
+    _commFlagEx.held = false;
 #endif
     _dataLength = 0;
 #ifndef SMALL_GROUPOBJECT
@@ -165,7 +166,10 @@ void GroupObject::commFlag(ComFlag value)
         return;
     // Any state but a transmission request means the application has taken the update.
     if (value != WriteRequest && value != ReadRequest)
+    {
         _commFlagEx.update = false;
+        _commFlagEx.held = false;
+    }
     stackCommFlag(value);
 #else
     _commFlagEx.commFlag = value;
@@ -368,6 +372,10 @@ bool GroupObject::valueNoSend(const KNXValue& value, const Dpt& type)
     if (_commFlagEx.uninitialized)
         recalculateDataLength(type);
     const bool encodingDone = KNX_Encode_Value(value, _data, _dataLength, type);
+#ifdef KNX_GO_DIAGNOSTICS
+    if (encodingDone)
+        _commFlagEx.held = false; // the application's own value replaces a held update
+#endif
 
     // initialize on succesful conversion only
     if (encodingDone && _commFlagEx.uninitialized)
@@ -404,6 +412,9 @@ bool GroupObject::valueNoSendCompare(const KNXValue& value, const Dpt& type)
         const bool dataChanged = memcmp(_data, newData, _dataLength);
         if (dataChanged)
             memcpy(_data, newData, _dataLength);
+#ifdef KNX_GO_DIAGNOSTICS
+        _commFlagEx.held = false; // the application's own value replaces a held update, as in valueNoSend
+#endif
 
         return dataChanged;
     }

@@ -65,6 +65,8 @@ void BauSystemBDevice::loop()
     _transLayer.loop();
 #ifdef KNX_GO_DIAGNOSTICS
     _appProgram.updateOperationMode();
+    if (_heldNext != 0)
+        callbackHeldUpdate();
 #endif
     sendNextGroupTelegram();
     nextRestartState();
@@ -99,6 +101,9 @@ void BauSystemBDevice::sendNextGroupTelegram()
 
         if (flag == WriteRequest && applicationTold())
         {
+#ifdef KNX_GO_DIAGNOSTICS
+            go._commFlagEx.held = false; // the callback hands over the current value
+#endif
 #ifdef SMALL_GROUPOBJECT
             GroupObject::processClassCallback(go);
 #else
@@ -158,9 +163,12 @@ void BauSystemBDevice::updateGroupObject(GroupObject & go, uint8_t * data, uint8
     {
         const bool update = go._commFlagEx.update;
         const bool dataRequest = go._commFlagEx.dataRequest;
+        const bool held = go._commFlagEx.held;
         updateGroupObjectValue(go, data, length);
         go._commFlagEx.update = update;
         go._commFlagEx.dataRequest = dataRequest;
+        if (!applicationTold())
+            go._commFlagEx.held = held; // its own transmission is not held for the application
         return;
     }
     updateGroupObjectValue(go, data, length);
@@ -183,6 +191,9 @@ void BauSystemBDevice::updateGroupObjectValue(GroupObject& go, uint8_t* data, ui
         stackFlag(go, Updated);
         if (applicationTold())
         {
+#ifdef KNX_GO_DIAGNOSTICS
+            go._commFlagEx.held = false; // the callback hands over the current value
+#endif
 #ifdef SMALL_GROUPOBJECT
             GroupObject::processClassCallback(go);
 #else
@@ -191,6 +202,14 @@ void BauSystemBDevice::updateGroupObjectValue(GroupObject& go, uint8_t* data, ui
                 handler(go);
 #endif
         }
+#ifdef KNX_GO_DIAGNOSTICS
+        else
+        {
+            // Diagnostic Mode: the callback follows once the mode has ended (callbackHeldUpdate).
+            go._commFlagEx.held = true;
+            _heldNext = 1;
+        }
+#endif
     }
     else
     {
@@ -593,5 +612,40 @@ void BauSystemBDevice::goDiagnosticsState(uint8_t* data, uint8_t length, uint8_t
 bool BauSystemBDevice::groupSenderAllowed(uint16_t source)
 {
     return _appProgram.groupSenderAllowed(source);
+}
+
+// GOs looked at per loop pass for an update held in Diagnostic Mode.
+static constexpr uint8_t kHeldScan = 32;
+
+// As sendNextGroupTelegram: no callback while unconfigured or in run state Terminated.
+void BauSystemBDevice::callbackHeldUpdate()
+{
+    if (!applicationTold() || !configured() || _appProgram.applicationStopped())
+        return;
+
+    const uint16_t count = _groupObjTable.entryCount();
+    for (uint8_t scanned = 0; scanned < kHeldScan; scanned++)
+    {
+        if (_heldNext == 0 || _heldNext > count)
+        {
+            _heldNext = 0; // every GO looked at; a new hold starts over at GO 1
+            return;
+        }
+        GroupObject& go = _groupObjTable.get(_heldNext);
+        if (go._commFlagEx.held && go.commFlag() == WriteRequest)
+            return; // sendNextGroupTelegram calls back unless locked again; looked at again next pass
+        _heldNext++; // past GO 65535 it wraps to 0: done
+        if (!go._commFlagEx.held)
+            continue;
+        go._commFlagEx.held = false;
+#ifdef SMALL_GROUPOBJECT
+        GroupObject::processClassCallback(go);
+#else
+        GroupObjectUpdatedHandler handler = go.callback();
+        if (handler)
+            handler(go);
+#endif
+        return;
+    }
 }
 #endif
