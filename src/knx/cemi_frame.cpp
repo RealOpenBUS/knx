@@ -227,6 +227,10 @@ void CemiFrame::fillTelegramTP(uint8_t* data)
     // only knows broadcast communication mode (03_03_03 2.4.2.4.5.7.1), which the network layer already
     // applies to locally originated frames; a frame handed over by a tunnel client bypasses it.
     data[0] = (data[0] & 0xAC) | Broadcast;
+    // r = 1: this is the first transmission (03_02_02 2.2.2 Figure 28, 2.4.2 p.39); r = 0 marks a repeated frame, which a
+    // receiver that has the first one drops. cEMI bit 5 of a request is a repeat request, not r (03_06_03 4.1.5.3.3 and its
+    // table "use of flags" read it differently); the GROUP/PHYS/BROADCAST_REPEAT choices therefore do not reach TP1.
+    data[0] |= 0x20;
 
     data[len - 1] = calcCrcTP(data, len - 1);
 }

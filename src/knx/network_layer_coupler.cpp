@@ -567,7 +567,7 @@ void NetworkLayerCoupler::routeDataIndividual(AckType ack, uint16_t destination,
         _netLayerEntities[destIfidx].sendDataRequest(npdu, ack, destination, source, priority, AddressType::IndividualAddress, Broadcast);
 #else
         _netLayerEntities[kPrimaryIfIndex].sendDataRequest(npdu, ack, destination, source, priority, AddressType::IndividualAddress, Broadcast);
-        _netLayerEntities[kSecondaryIfIndex].sendDataRequest(npdu, ack, destination, source, priority, AddressType::IndividualAddress, Broadcast, (destIfidx == kPrimaryIfIndex)); // if the "real" destination is primary, send with no repeat on secondary (TP)
+        _netLayerEntities[kSecondaryIfIndex].sendDataRequest(npdu, ack, destination, source, priority, AddressType::IndividualAddress, Broadcast, (destIfidx == kPrimaryIfIndex)); // no-repeat request towards TP when the "real" destination is primary; fillTelegramTP sends r = 1 regardless
 #endif
         return;
     }
