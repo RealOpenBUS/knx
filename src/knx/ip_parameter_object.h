@@ -128,9 +128,16 @@ class IpParameterObject : public InterfaceObject
      *          zero PID 91); a key given here stays. No session until PID 92 and a hash are there again.
      */
     bool loadKey(PropertyID id, uint8_t index, const uint8_t key[16]);
+    /**
+     * @brief Key to keep in non-volatile memory: PID 91/92 index 1, PID 93 index = User ID, each only when written or
+     *        loaded. false otherwise; the FDSK and the ex-factory empty-password hash are never handed out.
+     */
+    bool storedKey(PropertyID id, uint8_t index, uint8_t key[16]) const;
     /** @brief Called after a client changed PID 91-97: index = element of 91/92/93/97, family for 94, 1 for 95/96. */
     using SecureChange = void (*)(void* context, PropertyID id, uint8_t index);
     void secureChangeCallback(SecureChange callback, void* context) { _secureChange = callback; _secureChangeCtx = context; }
+    /** @brief The callback registered now, to be called on by a later one. */
+    SecureChange secureChangeCallback(void*& context) const { context = _secureChangeCtx; return _secureChange; }
 #ifdef KNX_TUNNELING
     /**
      * @brief Whether PID 97 links userId to the tunnelling address ia: PID 97 index n is element n of PID 79, which names

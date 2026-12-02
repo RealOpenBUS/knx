@@ -699,6 +699,19 @@ bool IpParameterObject::loadKey(PropertyID id, uint8_t index, const uint8_t key[
     return true;
 }
 
+bool IpParameterObject::storedKey(PropertyID id, uint8_t index, uint8_t key[16]) const
+{
+    if (id == PID_BACKBONE_KEY && index == 1 && !_backboneIsDefault && !_backboneLost)
+        memcpy(key, _backboneKey, 16);
+    else if (id == PID_DEVICE_AUTHENTICATION_CODE && index == 1 && _dacValid && !_dacIsFactory)
+        memcpy(key, _dac, 16);
+    else if (id == PID_PASSWORD_HASHES && index >= 1 && !(index == 1 && _hash1IsDefault))
+        return passwordHash(index, key); // entries above 1 hold a hash only when written or loaded
+    else
+        return false;
+    return true;
+}
+
 void IpParameterObject::secureChanged(PropertyID id, uint8_t index)
 {
     if (_secureChange != nullptr)
