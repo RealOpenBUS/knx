@@ -474,9 +474,22 @@ void SecureApplicationLayer::xcryptAesCtr(uint8_t* buffer, uint16_t bufLen, cons
     AES_CTR_xcrypt_buffer(&ctx, buffer, bufLen);
 }
 
-uint32_t SecureApplicationLayer::calcAuthOnlyMac(uint8_t* apdu, uint8_t apduLength, const uint8_t* key, uint8_t* iv, uint8_t* ctr0)
+// A-only MAC field on the bus: MSB32(Yn) xor MSB32(S0) (Figure 103 p.147, Annex A step 8 p.182, p.184)
+uint32_t SecureApplicationLayer::authOnlyWireMac(uint32_t mac, const uint8_t* ctr0, const uint8_t* key)
 {
-    uint16_t bufLen = 2 + apduLength; // 2 bytes for the length field (uint16_t)
+    uint8_t buf[4];
+    pushInt(mac, buf);
+    xcryptAesCtr(buf, sizeof(buf), ctr0, key); // first keystream block of Ctr0 = S0
+    uint32_t wire = 0;
+    popInt(wire, buf);
+    return wire;
+}
+
+uint32_t SecureApplicationLayer::calcAuthOnlyMac(uint8_t scf, uint8_t* apdu, uint8_t apduLength, const uint8_t* key, uint8_t* iv)
+{
+    // 03_03_07 5.1.3.4.2 p.148: A = SCF | 000000b | plain APDU, P empty (q = 0 in B0); returns MSB32(Yn)
+    uint16_t associatedDataLength = 1 + apduLength;
+    uint16_t bufLen = 2 + associatedDataLength; // 2 bytes for the length field a
     // AES-128 operates on blocks of 16 bytes, add padding
     uint16_t bufLenPadded = (bufLen + 15) / 16 * 16;
     uint8_t buffer[bufLenPadded];
@@ -485,14 +498,14 @@ uint32_t SecureApplicationLayer::calcAuthOnlyMac(uint8_t* apdu, uint8_t apduLeng
 
     uint8_t* pBuf = buffer;
 
-    pBuf = pushWord(apduLength, pBuf);
+    pBuf = pushWord(associatedDataLength, pBuf);
+    pBuf = pushByte(scf, pBuf);
     pBuf = pushByteArray(apdu, apduLength, pBuf);
 
     encryptAesCbc(buffer, bufLenPadded, iv, key);
-    xcryptAesCtr(buffer, 4, ctr0, key); // 4 bytes only for the MAC
 
     uint32_t mac;
-    popInt(mac, &buffer[0]);
+    popInt(mac, &buffer[bufLenPadded - 16]); // Yn is the last block
 
     return mac;
 }
@@ -947,7 +960,8 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
     printHex("dst: ", (uint8_t*) &dstAddr, 2);
     print("dstAddrisGroup: ");println(dstAddrIsGroupAddr ? "true" : "false");
 */
-    block0(iv, seqNum, srcAddr, dstAddr, dstAddrIsGroupAddr, extendedFrameFormat, tpci | (SecureService >> 8), SecureService & 0x00FF, remainingPlainApduLength);
+    // q = length of P: the plain APDU for A+C, 0 for A-only where the APDU is part of A (5.1.3.4.2 p.148, A.3 p.181)
+    block0(iv, seqNum, srcAddr, dstAddr, dstAddrIsGroupAddr, extendedFrameFormat, tpci | (SecureService >> 8), SecureService & 0x00FF, authOnly ? 0 : remainingPlainApduLength);
 
     // Clear block counter0 buffer
     uint8_t ctr0[16] = {0x00};
@@ -962,7 +976,7 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
         // APDU is already plain, no decryption needed
 
         // Only check the MAC
-        uint32_t calculatedMac = calcAuthOnlyMac(plainApdu, remainingPlainApduLength, key, iv, ctr0);
+        uint32_t calculatedMac = authOnlyWireMac(calcAuthOnlyMac(scf, plainApdu, remainingPlainApduLength, key, iv), ctr0, key);
         if (calculatedMac != mac)
         {
             // security failure
@@ -978,8 +992,7 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
         // 03_03_07 5.3.1 p.156: after the security checks passed, the SeqNr becomes the Last Valid SeqNr of the sender
         if (fromBus)
             updateLastValidSequence(toolAccess, srcAddr, receivedSeqNumber);
-
-        memcpy(plainApdu, secureAsdu, remainingPlainApduLength);
+        // plainApdu already holds the octets after the SeqNr (popByteArray above); nothing to copy.
     }
     else
     {
@@ -1213,7 +1226,7 @@ bool SecureApplicationLayer::secure(uint8_t* buffer, uint16_t service, uint16_t 
     printHex("dst: ", (uint8_t*) &dstAddr, 2);
     print("dstAddrisGroup: ");println(dstAddrIsGroupAddr ? "true" : "false");
 */
-    block0(iv, seq, srcAddr, dstAddr, dstAddrIsGroupAddr, extendedFrameFormat, tpci, apci, apduLength);
+    block0(iv, seq, srcAddr, dstAddr, dstAddrIsGroupAddr, extendedFrameFormat, tpci, apci, confidentiality ? apduLength : 0);
 
     // Clear block counter0 buffer
     uint8_t ctr0[16] = {0x00};
@@ -1245,7 +1258,7 @@ bool SecureApplicationLayer::secure(uint8_t* buffer, uint16_t service, uint16_t 
     else
     {
         // Do calculations for AuthOnly
-        uint32_t tmpMac = calcAuthOnlyMac(apdu, apduLength, key, iv, ctr0);
+        uint32_t tmpMac = authOnlyWireMac(calcAuthOnlyMac(scf, apdu, apduLength, key, iv), ctr0, key);
 
         pBuf = pushByteArray(apdu, apduLength, pBuf);          // Plain APDU
         pBuf = pushInt(tmpMac, pBuf);                          // MAC
