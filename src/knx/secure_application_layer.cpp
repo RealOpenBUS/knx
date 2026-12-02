@@ -1135,9 +1135,8 @@ bool SecureApplicationLayer::decodeSecureApdu(APDU& secureApdu, APDU& plainApdu,
     // We are starting from TPCI octet (including): plainApdu.frame().data()+APDU_LPDU_DIFF
     if (decrypt(plainApdu.frame().data()+APDU_LPDU_DIFF, plainApdu.length()+1, srcAddress, dstAddress, isDstAddrGroupAddr, tpci, secureApdu.data()+1, secCtrl, isSystemBroadcast, fromBus))
     {
-        println("decodeSecureApdu: Plain APDU: ");
-        plainApdu.frame().apdu().printPDU();
-
+        // The plain APDU is not logged: it can carry keys (tool key, key tables written by the tool).
+        println("decodeSecureApdu: decrypted");
         return true;
     }
 
@@ -1301,10 +1300,8 @@ bool SecureApplicationLayer::secure(uint8_t* buffer, uint16_t service, uint16_t 
 
 bool SecureApplicationLayer::createSecureApdu(APDU& plainApdu, APDU& secureApdu, const SecurityControl& secCtrl)
 {
-    // Create secure APDU
-
-    println("createSecureApdu: Plain APDU: ");
-    plainApdu.printPDU();
+    // Create secure APDU; the plain APDU is not logged (it can carry keys, e.g. the answer to a key write)
+    println("createSecureApdu");
 
     uint16_t srcAddress = plainApdu.frame().sourceAddress();
     uint16_t dstAddress = plainApdu.frame().destinationAddress();
