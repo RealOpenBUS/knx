@@ -872,6 +872,10 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
     if ((syncReq || syncRes) && dstAddrIsGroupAddr && dstAddr != 0)
         return false;
 
+    // Tool Access flag on a group address: thrown away (5.5.3.2 item 1.1.1 p.167); the Failures Log entry 04h is not written
+    if (toolAccess && dstAddrIsGroupAddr && dstAddr != 0)
+        return false;
+
     // From the bus without the Tool Access flag the sender must be in the Security IA Table (5.2.1.1 step 1 p.151)
     if (fromBus && !toolAccess && _secIfObj.indAddressIndex(srcAddr) == 0)
         return false;
