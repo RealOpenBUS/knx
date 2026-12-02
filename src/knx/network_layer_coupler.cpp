@@ -112,6 +112,10 @@ bool NetworkLayerCoupler::isGroupAddressInFilterTable(uint16_t groupAddress)
 
 bool NetworkLayerCoupler::isRoutedGroupAddress(uint16_t groupAddress, uint8_t sourceInterfaceIndex)
 {
+    // Manual operation passes every group address in both directions; the TP acknowledge follows (Bau091A::isAckRequired).
+    if (_hand.passGroup())
+        return true;
+
     uint8_t lcgrpconfig = LCGRPCONFIG::GROUP_6FFFROUTE | LCGRPCONFIG::GROUP_7000UNLOCK | LCGRPCONFIG::GROUP_REPEAT; // default value from spec. in case prop is not availible.
     Property* prop_lcgrpconfig;
 
@@ -284,6 +288,18 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
     if(prop_lcconfig)
         prop_lcconfig->read(lcconfig);
     
+    // Manual operation passes its frame class past the extra rules, the group locks and the filter table. An individual
+    // frame was passed by routeDataIndividual() already; an LTE frame keeps the decision of the LTE table.
+#ifdef KNX_LTE_ROUTING
+    const bool handPass = (addrType == AddressType::GroupAddress && destination != 0) ? (!lteDecided && _hand.passGroup())
+                                                                                      : (addrType == AddressType::IndividualAddress && why == RouteReason::Hand);
+#else
+    const bool handPass = (addrType == AddressType::GroupAddress && destination != 0) ? _hand.passGroup()
+                                                                                      : (addrType == AddressType::IndividualAddress && why == RouteReason::Hand);
+#endif
+    if (handPass)
+        why = RouteReason::Hand;
+
     // Extra rules before the filter table, first match decides: a deny ends here, an allow skips the filter table only.
     bool ruleAllows = false;
 #ifdef OPENKNX_ROUTE_TRACE
@@ -292,9 +308,9 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
 #ifdef KNX_IS_ROUTER
 #ifdef KNX_LTE_ROUTING
     // an LTE-HEE frame is decided by the LTE Address Routing Table alone; its zone address is no group address of a rule
-    if (!lteDecided && _rules != nullptr && _rules->active())
+    if (!handPass && !lteDecided && _rules != nullptr && _rules->active())
 #else
-    if (_rules != nullptr && _rules->active())
+    if (!handPass && _rules != nullptr && _rules->active())
 #endif
     {
         uint16_t ruleId = 0;
@@ -327,9 +343,9 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
 #endif
 
 #ifdef KNX_LTE_ROUTING
-    if(addrType == AddressType::GroupAddress && destination != 0 && !lteDecided && !ruleAllows)
+    if(addrType == AddressType::GroupAddress && destination != 0 && !lteDecided && !ruleAllows && !handPass)
 #else
-    if(addrType == AddressType::GroupAddress && destination != 0 && !ruleAllows) // destination == 0 means broadcast and must not be filtered with the GroupAddresses
+    if(addrType == AddressType::GroupAddress && destination != 0 && !ruleAllows && !handPass) // destination == 0 means broadcast and must not be filtered with the GroupAddresses
 #endif
     {
         // Decided on the lcgrpconfig read above, so the reason belongs to the same read as the verdict.
@@ -543,6 +559,14 @@ void NetworkLayerCoupler::routeDataIndividual(AckType ack, uint16_t destination,
 #ifdef OPENKNX_ROUTE_TRACE
         traceDecision(RouteTrace::HALTED, RouteReason::Halted, srcIfIndex, false, npdu.hopCount(), source, destination);
 #endif
+        return;
+    }
+
+    // Manual operation: routed as with PHYS_FRAME_UNLOCK; the TP acknowledge keeps the topology rule.
+    if (_hand.passIndividual())
+    {
+        sendMsgHopCount(ack, AddressType::IndividualAddress, destination, npdu, priority, Broadcast, srcIfIndex, source,
+                        RouteReason::Hand);
         return;
     }
 

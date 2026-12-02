@@ -246,7 +246,7 @@ bool Bau091A::refuseTunnelFrameToIp(CemiFrame& frame)
     if (prop_lcconfig)
         prop_lcconfig->read(lcconfig);
     const uint8_t physFrame = lcconfig & LCCONFIG::PHYS_FRAME;
-    return physFrame == LCCONFIG::PHYS_FRAME_UNLOCK
+    return physFrame == LCCONFIG::PHYS_FRAME_UNLOCK || _netLayer.handMode().passIndividual() // manual operation routes it
         || (physFrame != LCCONFIG::PHYS_FRAME_LOCK && _netLayer.isRoutedIndividualAddress(destination, 1));
 #else
     (void)frame;
@@ -296,9 +296,13 @@ TPAckType Bau091A::isAckRequired(uint16_t address, bool isGrpAddr)
     }
     else
     {
-        if((lcconfig & LCCONFIG::PHYS_IACK) == LCCONFIG::PHYS_IACK_ALL)
+        uint8_t physIack = lcconfig & LCCONFIG::PHYS_IACK;
+        // Manual operation routes these frames: a configured NACK would reject what it passes on, so the topology rule applies.
+        if (physIack == LCCONFIG::PHYS_IACK_NACK && _netLayer.handMode().passIndividual())
+            physIack = LCCONFIG::PHYS_IACK_NORMAL;
+        if(physIack == LCCONFIG::PHYS_IACK_ALL)
             ack = TPAckType::AckReqAck;
-        else if((lcconfig & LCCONFIG::PHYS_IACK) == LCCONFIG::PHYS_IACK_NACK)
+        else if(physIack == LCCONFIG::PHYS_IACK_NACK)
             ack = TPAckType::AckReqNack;
         else
         {

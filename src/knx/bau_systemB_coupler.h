@@ -21,6 +21,9 @@ class BauSystemBCoupler : public BauSystemB
     void loop() override;
     bool configured() override;
 
+    /** @brief Manual operation of the coupler (filter table and locks bypassed for a limited time). */
+    CouplerHandMode& handMode() { return _netLayer.handMode(); }
+
   protected:
     void softRestart() override;
     ApplicationLayer& applicationLayer() override;

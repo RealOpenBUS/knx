@@ -34,6 +34,7 @@ ApplicationLayer& BauSystemBCoupler::applicationLayer()
 
 void BauSystemBCoupler::loop()
 {
+    _netLayer.handMode().loop(millis());
     _transLayer.loop();
     nextRestartState(); // shared with the device BAU: without it a restart request never completes here
     loopNetworkParameterResponse();

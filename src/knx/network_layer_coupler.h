@@ -9,6 +9,7 @@
 #include "knx_ip_counters.h"
 #include "route_trace.h" // RouteReason always; RouteTrace only with OPENKNX_ROUTE_TRACE
 #include "route_rules.h" // defines nothing unless KNX_IS_ROUTER is set
+#include "coupler_hand_mode.h"
 
 class DeviceObject;
 class RouterObject;
@@ -54,6 +55,9 @@ class NetworkLayerCoupler : public NetworkLayer
 
     /** @brief Routing-decision counters (ours, not spec); null on builds that do not keep them. */
     void setCounters(KnxIpCounters* counters) { _counters = counters; }
+
+    /** @brief Manual operation; its pass flags are read where the filter table and the locks decide. */
+    CouplerHandMode& handMode() { return _hand; }
 #ifdef OPENKNX_ROUTE_TRACE
     /** @brief The routing decisions of this coupler. Lives here because this is where they are made. */
     RouteTrace& routeTrace() { return _trace; }
@@ -71,6 +75,7 @@ class NetworkLayerCoupler : public NetworkLayer
 
     ApplicationProgramObject* _appProgram = nullptr;
     KnxIpCounters* _counters = nullptr;
+    CouplerHandMode _hand;
 #ifdef KNX_LTE_ROUTING
     LteRoutingTableObject* _lteObj = nullptr;
 #endif

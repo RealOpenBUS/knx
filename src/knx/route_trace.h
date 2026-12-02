@@ -22,7 +22,8 @@ enum class RouteReason : uint8_t
     HopCount,            // hop count 0 on arrival
     Halted,              // application stopped, coupling held
     NotSent,             // routed, but the other data link layer refused it at once (full queue, no memory, not ready, too long)
-    Rule                 // an extra routing rule decided (Entry::rule names it)
+    Rule,                // an extra routing rule decided (Entry::rule names it)
+    Hand                 // manual operation passed it
 };
 
 #ifdef OPENKNX_ROUTE_TRACE
@@ -116,6 +117,7 @@ class RouteTrace
             case RouteReason::Halted: return "stop";
             case RouteReason::NotSent: return "tx";
             case RouteReason::Rule: return "rule";
+            case RouteReason::Hand: return "hand";
             default: return "";
         }
     }
