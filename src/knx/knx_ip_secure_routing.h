@@ -6,6 +6,7 @@
 #include "config.h"
 #include "knx_crypto.h"
 #if defined(USE_IP) && defined(KNX_IP_SECURE) && defined(KNX_IP_SECURE_ROUTING) && defined(KNX_CRYPTO_AVAILABLE)
+#include "secure_counter_storage.h"
 
 // Longest datagram taken or sent on the routing endpoint (SECURE_WRAPPER with its encapsulated frame).
 #ifndef KNX_IP_SECURE_ROUTING_MAX_DATAGRAM
@@ -37,10 +38,6 @@ class KnxIpSecureRouting
         void (*deliver)(void* context, uint8_t* frame, uint16_t length);
         /** @brief Optional: false discards the frame after its first decrypted block (2.2.1.2.2.3 p.9); null: all frames. */
         bool (*interested)(void* context, const uint8_t* head, uint16_t headLength, uint16_t frameLength);
-        /** @brief Last persisted mc_timer; false: no storage. present false: nothing stored yet. */
-        bool (*loadTimer)(void* context, uint64_t& value, bool& present);
-        /** @brief Persists mc_timer; true only once the value is stored durably (frames leave right after). */
-        bool (*saveTimer)(void* context, uint64_t value);
     };
 
     enum State : uint8_t
@@ -63,11 +60,11 @@ class KnxIpSecureRouting
         uint32_t dropFiltered;  // not of interest after the first block
         uint32_t dropInner;     // encapsulated frame is no routing service frame
         uint32_t dropBusy;      // offered while a frame was in progress
-        uint32_t persistWrites;
-        uint32_t persistFailures;
+        uint32_t persistFailures; // not sent: the value is above the stored mc_timer + D
     };
 
     static constexpr uint64_t PersistInterval = 3600000;           // D in ms: a value above persisted + D is persisted first
+    static constexpr uint64_t PersistLead = 60000;                 // ms before stored + D the next value is asked to be stored
     static constexpr uint32_t MaxDelayInitialNotify = 10000;       // ms, 2.2.2.3.2.2 p.17
     static constexpr uint32_t MinDelayTimeKeeperPeriodicNotify = 10000;
     static constexpr uint32_t MinDelayTimeKeeperUpdateNotify = 100;
@@ -88,11 +85,13 @@ class KnxIpSecureRouting
     /** @brief latencyTolerance x fraction / 255, rounded to the nearest ms. */
     uint16_t syncLatencyTolerance() const;
 
-    /** @brief Starts the timer synchronization (2.2.2.3.2.8 p.21); false without timer storage (nothing runs then).
-     *         A second start in the same power cycle keeps the running mc_timer. */
+    /** @brief Storage of mc_timer (SecureCounterStorage::McTimer); set before start(). */
+    void counterStorage(const SecureCounterStorage* storage);
+    /** @brief Starts the timer synchronization (2.2.2.3.2.8 p.21); false without timer storage or before it is ready
+     *         (nothing runs then). A second start in the same power cycle keeps the running mc_timer. */
     bool start(bool powerUp);
     void stop();
-    bool running() const;
+    bool running() const { return _running; }
 
     /** @brief A frame is in progress; the caller keeps further datagrams of the routing endpoint until it is done. */
     bool busy() const;
@@ -131,6 +130,8 @@ class KnxIpSecureRouting
     void advance();
     uint64_t nextSendValue();
     bool persistFor(uint64_t value);
+    void reach(uint64_t value);
+    bool covers(uint64_t value);
     bool tag(uint16_t& value, bool random);
     void schedule(uint32_t minMs, uint32_t maxMs);
     void schedulePeriodic();
@@ -156,11 +157,14 @@ class KnxIpSecureRouting
 
     uint64_t _mc = 0;        // mc_timer at _mcAt
     uint32_t _mcAt = 0;      // millis() of _mc
-    uint64_t _persisted = 0; // T: last persisted value (or the one read at start)
-    bool _persistedThisRun = false;
+    const SecureCounterStorage* _storage = nullptr;
+    SecureCounterReservation _reservation{nullptr, SecureCounterStorage::McTimer, PersistInterval, PersistLead};
     uint64_t _lastSent = 0;
     bool _sentThisRun = false;
     bool _mcValid = false;   // _mc holds a value of this power cycle
+    bool _lowering = false;      // after a key change: 0 asked for, the old key's value still stored
+    uint64_t _loweredFrom = 0;   // that old value
+    uint64_t _lowerRequested = 0; // last value asked for since the key change
     uint16_t _wrapperTag = 0;
 
     uint32_t _notifyAt = 0;  // millis() when notify_timer expires

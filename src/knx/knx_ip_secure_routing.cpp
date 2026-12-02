@@ -65,19 +65,16 @@ void KnxIpSecureRouting::backboneKey(const uint8_t key[16])
 
 void KnxIpSecureRouting::newDomain()
 {
-    if (!_running)
+    if (!_running || _storage == nullptr)
         return;
-    // E11 -> A7 with the persisted value + worst case (p.21), never lower than the running value (p.15)
-    if (_persistedThisRun || _sentThisRun)
+    // E11 -> A7 with the persisted value + worst case (p.21), never lower than the running value (p.15); after a key change
+    // in this power cycle the stored value may still be the old key's, and mc_timer is above every value sent under the new one
+    uint64_t stored = 0;
+    if (!_lowering && _storage->stored(_storage->context, SecureCounterStorage::McTimer, stored) && mcTimer() < stored + PersistInterval + 1)
     {
-        const uint64_t floor = _persisted + PersistInterval + 1;
-        if (mcTimer() < floor)
-        {
-            _mc = floor;
-            _mcAt = millis();
-        }
+        _mc = stored + PersistInterval + 1;
+        _mcAt = millis();
     }
-    _persistedThisRun = false;
     restart(false, false);
 }
 
@@ -96,31 +93,36 @@ uint16_t KnxIpSecureRouting::syncLatencyTolerance() const
     return (uint16_t)(((uint32_t)_latency * _fraction + 127) / 255);
 }
 
+void KnxIpSecureRouting::counterStorage(const SecureCounterStorage* storage)
+{
+    _storage = storage;
+    _reservation = SecureCounterReservation(storage, SecureCounterStorage::McTimer, PersistInterval, PersistLead);
+    if (storage == nullptr)
+        stop(); // nothing may run without storage (2.2.4.2 p.36)
+}
+
 bool KnxIpSecureRouting::start(bool powerUp)
 {
     _running = false;
     _step = Idle;
-    uint64_t stored = 0;
-    bool present = false;
-    if (_cb.loadTimer == nullptr || !_cb.loadTimer(_cb.context, stored, present))
+    if (_storage == nullptr || _storage->stored == nullptr || _storage->request == nullptr)
         return false; // without storage a restart could reuse timer values (2.2.4.2 p.36)
+    if (_storage->ready != nullptr && !_storage->ready(_storage->context))
+        return false; // the stored value is not read yet: a start at 0 could reuse timer values (2.2.4.2 p.36)
     if (_mcValid)
-    {
-        // restart without a power loss: the running value is above every value sent or taken, never lower (p.15)
-        advance();
-        if (present && stored > _persisted)
-            _persisted = stored;
-    }
+        advance(); // restart without a power loss: the running value is above every value sent or taken, never lower (p.15)
     else
     {
         // persisted value + worst case: values up to stored + D may have left before the power loss (p.21, p.36)
-        _persisted = present ? stored : 0;
+        uint64_t stored = 0;
+        const bool present = _storage->stored(_storage->context, SecureCounterStorage::McTimer, stored);
         _mc = present ? stored + PersistInterval + 1 : 0;
         _mcAt = millis();
         _sentThisRun = false;
+        _lowering = false;
         _mcValid = true;
     }
-    _persistedThisRun = false;
+    reach(_mc); // the start value is stored before the first frame can leave with it
     _running = true;
     restart(powerUp, false);
     return true;
@@ -132,11 +134,6 @@ void KnxIpSecureRouting::stop()
     _step = Idle;
 }
 
-bool KnxIpSecureRouting::running() const
-{
-    return _running;
-}
-
 // A7 (2.2.2.3.2.8 p.21): SCHED_PERIODIC, notify_timer random at power-up, else 0
 void KnxIpSecureRouting::restart(bool powerUp, bool zeroTimer)
 {
@@ -144,9 +141,17 @@ void KnxIpSecureRouting::restart(bool powerUp, bool zeroTimer)
     {
         _mc = 0;
         _mcAt = millis();
-        _persisted = 0;
-        _persistedThisRun = false;
         _sentThisRun = false;
+        // the stored value follows the new key down, so a restart starts below the old key's time (p.15; TSSK 2.1.23)
+        _reservation = SecureCounterReservation(_storage, SecureCounterStorage::McTimer, PersistInterval, PersistLead);
+        uint64_t stored = 0;
+        if (_storage != nullptr && _storage->stored(_storage->context, SecureCounterStorage::McTimer, stored))
+        {
+            _lowering = true;
+            _loweredFrom = stored;
+            _lowerRequested = 0;
+            _storage->request(_storage->context, SecureCounterStorage::McTimer, 0);
+        }
     }
     _step = Idle;
     _state = SchedPeriodic;
@@ -205,20 +210,42 @@ uint64_t KnxIpSecureRouting::nextSendValue()
     return _mc;
 }
 
-// 2.2.4.2 p.36: a value above T + D leaves only after it is persisted; after a start once before the first frame.
+// The counter reached value: asked to be stored PersistLead before the edge. While the stored value is lowered after a key
+// change, 0 or any value asked for since may become the durable one, so 0 + D bounds what may leave until another one is stored.
+void KnxIpSecureRouting::reach(uint64_t value)
+{
+    if (_lowering)
+    {
+        uint64_t stored = 0;
+        // only a stored value up to the last one asked for ends it: that request has replaced 0, a late old-key value is above it
+        if (!_storage->stored(_storage->context, SecureCounterStorage::McTimer, stored) || stored == _loweredFrom || stored > _lowerRequested)
+        {
+            if (value > _lowerRequested + PersistInterval - PersistLead)
+            {
+                _lowerRequested = value == _loweredFrom ? value + 1 : value; // a write must differ from the old value
+                _storage->request(_storage->context, SecureCounterStorage::McTimer, _lowerRequested);
+            }
+            return;
+        }
+        _lowering = false; // a value asked for since the key change is stored
+        _reservation = SecureCounterReservation(_storage, SecureCounterStorage::McTimer, PersistInterval, PersistLead);
+    }
+    _reservation.reached(value);
+}
+
+bool KnxIpSecureRouting::covers(uint64_t value)
+{
+    return _lowering ? value <= PersistInterval : _reservation.covered(value);
+}
+
+// 2.2.4.2 p.36: a value above stored T + D leaves only once it is stored; the store is asked PersistLead before that edge.
 bool KnxIpSecureRouting::persistFor(uint64_t value)
 {
-    if (_persistedThisRun && value <= _persisted + PersistInterval)
+    reach(value);
+    if (covers(value))
         return true;
-    if (_cb.saveTimer == nullptr || !_cb.saveTimer(_cb.context, value))
-    {
-        _counters.persistFailures++;
-        return false;
-    }
-    _counters.persistWrites++;
-    _persisted = value;
-    _persistedThisRun = true;
-    return true;
+    _counters.persistFailures++;
+    return false;
 }
 
 bool KnxIpSecureRouting::tag(uint16_t& value, bool random)
@@ -561,19 +588,8 @@ void KnxIpSecureRouting::evaluate(bool notify, uint64_t rv)
         }
     }
 
-    // 2.2.4.2 p.36: a received value above T + D is persisted at once
-    if (rv > _persisted + PersistInterval)
-    {
-        const uint64_t value = mcTimer();
-        if (_cb.saveTimer != nullptr && _cb.saveTimer(_cb.context, value))
-        {
-            _counters.persistWrites++;
-            _persisted = value;
-            _persistedThisRun = true;
-        }
-        else
-            _counters.persistFailures++;
-    }
+    // 2.2.4.2 p.36: a received value above T + D is persisted at once (with A1 it is mc_timer now)
+    reach(mcTimer());
 
     if (!accept)
         return;
@@ -593,6 +609,7 @@ void KnxIpSecureRouting::loop()
 {
     if (!_running)
         return;
+    reach(mcTimer()); // the next value is asked for PersistLead ahead, also while nothing is sent
     for (uint16_t spent = 0; spent < _budget && busy(); spent++)
         step();
     // E10 waits for a frame received before it, so the events keep their order
