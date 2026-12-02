@@ -880,13 +880,20 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
         pBuf = popByteArray(knxSerialNumber, 6, pBuf);
         remainingPlainApduLength -= 6;
 
-        // ignore sync.reqs not addressed to us
-        if (!memcmp(knxSerialNumber, _deviceObj.propertyData(PID_SERIAL_NUMBER), 6))
-        {
-            uint8_t emptySerialNumber[6] = {0};
-            if (systemBroadcast || dstAddr != _deviceObj.individualAddress() || !memcmp(knxSerialNumber, emptySerialNumber, 6))
-                return false;
-        }
+        // ignore sync.reqs not addressed to us (03_03_07 5.3.2 step 2 p.160)
+        uint8_t emptySerialNumber[6] = {0};
+        bool serialIsEmpty = memcmp(knxSerialNumber, emptySerialNumber, 6) == 0;
+        bool serialIsOurs = memcmp(knxSerialNumber, _deviceObj.propertyData(PID_SERIAL_NUMBER), 6) == 0;
+        // On TP1 there is no SBC bit in the frame, so a system broadcast arrives as broadcast.
+        bool receivedOnBroadcast = systemBcast || (dstAddrIsGroupAddr && dstAddr == 0);
+
+        // (system) broadcast: the serial number must be set (and therefore must be ours)
+        if (receivedOnBroadcast && serialIsEmpty)
+            return false;
+
+        // only process further if the serial number is ours or 0 (point-to-point)
+        if (!serialIsOurs && !serialIsEmpty)
+            return false;
 
         // if responded to another request within the last 1 second, ignore
         if ((millis() - _lastSyncRes) < 1000)
@@ -1013,7 +1020,8 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
         if (syncReq)
         {
             uint64_t challenge = sixBytesToUInt64(&plainApdu[0]);
-            receivedSyncRequest(srcAddr, dstAddr, dstAddrIsGroupAddr, secCtrl, seqNum, challenge, systemBroadcast);
+            // The sync.res takes the comm_mode of the sync.req (5.3.2 p.161): SBC from the SCF or from the frame
+            receivedSyncRequest(srcAddr, dstAddr, dstAddrIsGroupAddr, secCtrl, seqNum, challenge, systemBcast || systemBroadcast);
             return false;
         }
         else if (syncRes)
