@@ -1,0 +1,68 @@
+#pragma once
+
+#include <stdint.h>
+// only builds with KNX Secure keep counters; the others get no code from here
+#if defined(KNX_IP_SECURE) || defined(USE_DATASECURE)
+
+/**
+ * @brief Non-volatile counters of KNX Secure, kept by the application (03_08_09 2.2.4.2 p.36; 03_03_07 5.3.1 p.156).
+ * @details stored() reports what is in non-volatile memory now (after a start: the value read there); request() asks to
+ *          keep a value and returns at once, the application writes it later. knx needs nothing else of the store.
+ */
+struct SecureCounterStorage
+{
+    enum Counter : uint8_t
+    {
+        McTimer = 0,              // 03_08_09 2.2.4.2 p.36
+        SequenceNumberSending,    // 03_03_07 5.3.1 p.154-156
+        SequenceNumberToolAccess, // 03_03_07 5.3.1 p.156
+        Count
+    };
+
+    void* context;
+    /** @brief false until the store has read its non-volatile memory: no value may be started or used. null: always. */
+    bool (*ready)(void* context);
+    /**
+     * @brief Value in non-volatile memory; false: none (empty, other format, damaged). Never above what the memory holds,
+     *        also while a write is under way: a lower value counts from its write on, a higher one once it is complete.
+     */
+    bool (*stored)(void* context, uint8_t counter, uint64_t& value);
+    /** @brief Asks to keep value (48 bits); the last request wins, also a lower one. */
+    void (*request)(void* context, uint8_t counter, uint64_t value);
+};
+
+/**
+ * @brief Reservation rule of 03_08_09 2.2.4.2 p.36 for one counter: a value above stored + interval is used only after
+ *        it was stored; after a start the counter goes on at stored + interval + 1.
+ * @details Above stored + interval - lead, reached() asks to store the value, so the write is done before the edge.
+ *          One reservation per counter; covered() asks the storage each time, so a lower value stored counts at once.
+ */
+class SecureCounterReservation
+{
+  public:
+    /** @param lead below interval; how far ahead of the edge the store is asked. */
+    SecureCounterReservation(const SecureCounterStorage* storage, uint8_t counter, uint64_t interval, uint64_t lead);
+
+    /**
+     * @brief First value after a start: stored + interval + 1, or ex-factory + interval + 1 when nothing is stored;
+     *        asks to store it. false: no storage or not ready yet, no value may be used; call again later.
+     */
+    bool start(uint64_t factory, uint64_t& first);
+    /** @brief value may be used: it is at most stored + interval and fits 48 bits. */
+    bool covered(uint64_t value);
+    /** @brief The counter reached value (to be sent, or received): asks to store it once it is within lead of the edge. */
+    void reached(uint64_t value);
+
+  private:
+    bool refresh();
+
+    const SecureCounterStorage* _storage;
+    uint8_t _counter;
+    uint64_t _interval;
+    uint64_t _lead;
+    uint64_t _stored = 0;
+    bool _hasStored = false;
+    uint64_t _requested = 0;
+    bool _hasRequested = false;
+};
+#endif
