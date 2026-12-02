@@ -476,15 +476,22 @@ void SecureApplicationLayer::xcryptAesCtr(uint8_t* buffer, uint16_t bufLen, cons
     AES_CTR_xcrypt_buffer(&ctx, buffer, bufLen);
 }
 
-// A-only MAC field on the bus: MSB32(Yn) xor MSB32(S0) (Figure 103 p.147, Annex A step 8 p.182, p.184)
+// A-only MAC field on the bus: MSB32(Yn) xor MSB32(S0) (Figure 103 p.147, Annex A step 8 p.182, p.184);
+// with KNX_SECURE_AONLY_MAC_PLAIN MSB32(Yn) alone (5.1.3.4.2 step 5 p.148 read alone)
 uint32_t SecureApplicationLayer::authOnlyWireMac(uint32_t mac, const uint8_t* ctr0, const uint8_t* key)
 {
+#ifdef KNX_SECURE_AONLY_MAC_PLAIN
+    (void)ctr0;
+    (void)key;
+    return mac;
+#else
     uint8_t buf[4];
     pushInt(mac, buf);
     xcryptAesCtr(buf, sizeof(buf), ctr0, key); // first keystream block of Ctr0 = S0
     uint32_t wire = 0;
     popInt(wire, buf);
     return wire;
+#endif
 }
 
 uint32_t SecureApplicationLayer::calcAuthOnlyMac(uint8_t scf, uint8_t* apdu, uint8_t apduLength, const uint8_t* key, uint8_t* iv)

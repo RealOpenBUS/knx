@@ -343,6 +343,10 @@
 // Define via a compiler -D flag if required
 // #define USE_DATASECURE
 
+// KNX_SECURE_AONLY_MAC_PLAIN: Data Secure A-only MAC field MSB32(Yn) (03_03_07 5.1.3.4.2 step 5 p.148 read alone);
+// default MSB32(Yn) xor MSB32(S0) (Figure 103 p.147, Annex A p.182). The two are not interoperable.
+// #define KNX_SECURE_AONLY_MAC_PLAIN
+
 // Data Secure takes Random and Challenge from the HMAC_DRBG of the crypto facade (knx_random.h); knx_crypto.h
 // selects its backend for USE_DATASECURE as for KNX_IP_SECURE. Without a backend there is no random source.
 #if defined(USE_DATASECURE) && !(defined(KNX_CRYPTO_BEARSSL) || defined(ARDUINO_ARCH_RP2040) || defined(ARDUINO_ARCH_ESP32))
