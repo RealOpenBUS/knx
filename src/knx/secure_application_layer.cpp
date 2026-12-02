@@ -865,6 +865,10 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
     if ((syncReq || syncRes) && dstAddrIsGroupAddr && dstAddr != 0)
         return false;
 
+    // From the bus without the Tool Access flag the sender must be in the Security IA Table (5.2.1.1 step 1 p.151)
+    if (fromBus && !toolAccess && _secIfObj.indAddressIndex(srcAddr) == 0)
+        return false;
+
     //const uint8_t* key = dstAddrIsGroupAddr ? securityKey(dstAddr, dstAddrIsGroupAddr) : toolAccess ? toolKey() : securityKey(srcAddr, false);
     const uint8_t* key = dstAddrIsGroupAddr && (dstAddr != 0) ? securityKey(dstAddr, dstAddrIsGroupAddr) : toolAccess ? _secIfObj.toolKey() : securityKey(srcAddr, false);
     if (key == nullptr)
