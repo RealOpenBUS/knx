@@ -781,7 +781,8 @@ void SecureApplicationLayer::receivedSyncRequest(uint16_t srcAddr, uint16_t dstA
 
     _syncReqBroadcastIncoming = (dstAddr == 0x0000) && dstAddrIsGroupAddr;
 
-    // Remember challenge for securing the sync.res later
+    // Challenge for the sync.res sent right below; the map holds one entry, one left behind must not block this one
+    _pendingIncomingSyncRequests.clear();
     _pendingIncomingSyncRequests.insertOrAssign(_syncReqBroadcastIncoming ? (Addr) GrpAddr(0) : (Addr) IndAddr(srcAddr), challenge);
 
     uint16_t toAddr = _syncReqBroadcastIncoming ? dstAddr : srcAddr;
@@ -1200,6 +1201,18 @@ bool SecureApplicationLayer::secure(uint8_t* buffer, uint16_t service, uint16_t 
     }
     else if (syncRes)
     {
+        Addr remote = _syncReqBroadcastIncoming ? (Addr)GrpAddr(0) : (Addr)IndAddr(dstAddr);
+
+        // Challenge of the sync.req, taken out before the random number is drawn: a missing one leaves no entry
+        uint64_t *pending = _pendingIncomingSyncRequests.get(remote);
+        if (pending == nullptr)
+        {
+            println("Cannot send sync.res without corresponding sync.req");
+            return false;
+        }
+        const uint64_t challenge = *pending;
+        _pendingIncomingSyncRequests.erase(remote);
+
         // Random from the DRBG (5.3.2 p.161); without one there is no sync.res, never a fixed value
         uint64_t randomNumber;
         if (!getRandomNumber(randomNumber))
@@ -1209,21 +1222,8 @@ bool SecureApplicationLayer::secure(uint8_t* buffer, uint16_t service, uint16_t 
         }
         sixBytesFromUInt64(randomNumber, seq);
 
-        Addr remote = _syncReqBroadcastIncoming ? (Addr)GrpAddr(0) : (Addr)IndAddr(dstAddr);
-
-        // Get challenge from sync.req
-        uint64_t *challenge = _pendingIncomingSyncRequests.get(remote);
-        if (challenge == nullptr)
-        {
-            println("Cannot send sync.res without corresponding sync.req");
-            return false;
-        }
-        else
-        {
-            _pendingIncomingSyncRequests.erase(remote);
-        }
         uint8_t challengeSixBytes[6];
-        sixBytesFromUInt64(*challenge, challengeSixBytes);
+        sixBytesFromUInt64(challenge, challengeSixBytes);
         //printHex("Decrypted challenge: ", challengeSixBytes, 6);
 
         // Now XOR the new random SeqNum with the challenge from the SyncRequest
