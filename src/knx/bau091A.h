@@ -51,6 +51,18 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
     // FTC fast-transfer flow control: read the TP transmit FIFO depth off the secondary (TP) link.
     uint16_t ftcTxQueueSize() override;
 #endif
+#ifdef KNX_IP_SECURE_ROUTING
+    /** @brief Storage of mc_timer (03_08_09 2.2.4.2 p.36), kept by the application; set before secureRouting(). The unit
+     *         starts only once the storage reports ready (nothing stored then reads as a first start). */
+    void secureCounterStorage(const SecureCounterStorage* storage) { _dlLayerPrimary.secureRouting().counterStorage(storage); }
+    /**
+     * @brief PID 91, PID 95, PID 96 and the routing family of PID 94 (03_08_09 2.3.1 p.37-45) for the routing endpoint;
+     *        powerUp at start-up (first TIMER_NOTIFY at a random time, 2.2.2.3.2.8 p.21), false after a change.
+     * @return false: the family is secured but the unit is not running (no mc_timer storage, or it is not ready yet: the
+     *         unit then starts by itself once it is and the IP endpoint is up); no ROUTING_INDICATION leaves or is taken over IP until then.
+     */
+    bool secureRouting(const uint8_t backboneKey[16], uint16_t latencyTolerance, uint8_t syncLatencyFraction, bool secured, bool powerUp);
+#endif
   protected:
     using BauSystemB::getInterfaceObject; // keeps the index lookup of the base visible next to the override
     InterfaceObject* getInterfaceObject(ObjectType objectType, uint16_t objectInstance);

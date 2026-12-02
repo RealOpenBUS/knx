@@ -21,6 +21,9 @@
 #include "knx_ip_disconnect_request.h"
 #include "knx_ip_disconnect_response.h"
 #include "knx_facade.h"
+#ifdef KNX_IP_SECURE_ROUTING
+#include "knx_random.h"
+#endif
 
 #include <new>
 #include <stdio.h>
@@ -372,6 +375,10 @@ void IpDataLinkLayer::loop()
             if (!_enabled)
                 return;
         }
+#ifdef KNX_IP_SECURE_ROUTING
+        if (_joinedGroup != previous)
+            _srt.newDomain(); // E11, a new routing multicast address (03_08_09 2.2.2.3.2.5 p.19)
+#endif
     }
     loopSystemBroadcast();
 
@@ -384,7 +391,13 @@ void IpDataLinkLayer::loop()
     loopTxQueue();
 #endif
     uint8_t received = 0;
+#ifdef KNX_IP_SECURE_ROUTING
+    loopSecureRouting();
+    // a frame in the unit holds every further datagram of the routing socket until it is done
+    while (received < kRxPerLoop && !_srt.busy() && loopReceive())
+#else
     while (received < kRxPerLoop && loopReceive())
+#endif
     {
         received++;
 #ifdef KNX_IS_ROUTER
@@ -450,6 +463,10 @@ bool IpDataLinkLayer::loopReceive()
             // local stack. Group communication happens on the TP link only.
             if (!_rxRoutingIndications)
                 break;
+#ifdef KNX_IP_SECURE_ROUTING
+            if (_srtOn)
+                break; // secured routing family: a plain ROUTING_INDICATION is not received (03_08_09 2.2.1.4.5 p.14)
+#endif
             KnxIpRoutingIndication routingIndication(buffer, len);
             // validate the inbound multicast cEMI before forwarding it to TP -- a malformed/0-length routing
             // frame from ETS would otherwise be pushed onto the bus as garbage. valid() rejects a frame of up to
@@ -620,6 +637,12 @@ bool IpDataLinkLayer::loopReceive()
                 _counters->incrementLostMessageRx(getWord(buffer + KNXIP_HEADER_LEN + 2));
             break;
         }
+#ifdef KNX_IP_SECURE_ROUTING
+        case SecureWrapper:
+        case TimerNotify:
+            secureRoutingReceived(buffer, (uint16_t)len, remoteAddr);
+            break;
+#endif
         case RoutingBusy:
 #ifdef KNX_IS_ROUTER
             handleRoutingBusy(buffer, (uint16_t)len, remoteAddr);
@@ -924,6 +947,10 @@ void IpDataLinkLayer::changeRoutingGroup(uint32_t group)
 {
     if (!_enabled)
     {
+#ifdef KNX_IP_SECURE_ROUTING
+        if (_joinedGroup != 0 && group != _joinedGroup)
+            _srt.newDomain(); // E11 also without an endpoint (03_08_09 2.2.2.3.2.5 p.19)
+#endif
         _joinedGroup = group; // joined with the endpoint
         _groupChangePending = false;
         return;
@@ -1172,7 +1199,12 @@ bool IpDataLinkLayer::sendBytes(uint8_t* bytes, uint16_t length, bool* held)
         return false;
     }
 
+#ifdef KNX_IP_SECURE_ROUTING
+    // secured routing family: every ROUTING_INDICATION leaves in a SECURE_WRAPPER (03_08_09 2.2.1.4.5 p.14)
+    const bool sent = _srtOn ? _srt.send(bytes, length) : _platform.sendBytesMultiCast(bytes, length);
+#else
     const bool sent = _platform.sendBytesMultiCast(bytes, length);
+#endif
 #ifdef KNX_IS_ROUTER
     // A ROUTING_INDICATION the network driver refused stays queued: the W5500 driver refuses it for a ROUTING_BUSY in its
     // receive buffer. Other refusals are counted; the KNX_ROUTING_SEND_RETRIES-th refused attempt counts it as lost.
@@ -1680,6 +1712,104 @@ bool IpDataLinkLayer::secTunnelSend(void* ctx, uint16_t sessionId, const uint8_t
     return ((IpDataLinkLayer*)ctx)->_secure.send(sessionId, frame, len);
 }
 #endif
+#endif
+
+#ifdef KNX_IP_SECURE_ROUTING
+bool IpDataLinkLayer::routingSecured(bool on, bool powerUp)
+{
+    _srtOn = on;
+    _srtPowerUp = powerUp;
+    if (!on)
+    {
+        _srt.stop(); // plain: no TIMER_NOTIFY sent or received (03_08_09 2.2.1.4.5 p.14)
+        return true;
+    }
+    if (!KnxRandom::instantiated())
+    {
+        uint8_t serial[6];
+        srtSerial(this, serial);
+        KnxRandom::instantiate(serial, sizeof(serial)); // without entropy no random tag: no periodic TIMER_NOTIFY (knx_random.h)
+    }
+    if (!_srt.running() && !_srt.start(powerUp))
+        return false;
+    _srtPowerUp = false;
+    return true;
+}
+
+// SECURE_WRAPPER and TIMER_NOTIFY of the routing endpoint only (03_08_09 2.2.1.4.5 p.14); our own ones looped back are ignored.
+void IpDataLinkLayer::secureRoutingReceived(const uint8_t* buffer, uint16_t len, uint32_t remoteAddr)
+{
+    if (!_srtOn || remoteAddr == htonl(_platform.currentIpAddress()))
+        return;
+    const uint32_t dest = _platform.lastMulticastDestination();
+    if (dest != 0 && dest != _joinedGroup)
+        return;
+    _srtRemote = remoteAddr;
+    _srtRxUs = micros();
+    _srt.received(buffer, len); // loop() reads no datagram while the unit is busy, so it is taken
+}
+
+void IpDataLinkLayer::loopSecureRouting()
+{
+    if (_srtOn && !_srt.running() && _srt.start(_srtPowerUp)) // secured before the timer storage was ready: start once it is
+        _srtPowerUp = false;
+    _srt.loop();
+    // every frame with a valid MAC gives its reception time to the DRBG (03_08_09 2.2.4.1 p.36)
+    const KnxIpSecureRouting::Counters& c = _srt.counters();
+    const uint32_t authentic = c.rxWrapper + c.rxNotify + c.dropOutdated + c.dropInner;
+    if (authentic != _srtAuthentic)
+    {
+        _srtAuthentic = authentic;
+        KnxRandom::frameEvent(_srtRxUs);
+    }
+}
+
+// SECURE_WRAPPER (counted by sendBytes()) and TIMER_NOTIFY (a control datagram) to the routing group
+bool IpDataLinkLayer::srtSend(void* ctx, const uint8_t* data, uint16_t len)
+{
+    IpDataLinkLayer* self = (IpDataLinkLayer*)ctx;
+    if (!self->_enabled)
+        return false;
+    if (getWord(data + 2) == TimerNotify)
+        return self->sendControlMultiCast(const_cast<uint8_t*>(data), len);
+    return self->_platform.sendBytesMultiCast(const_cast<uint8_t*>(data), len);
+}
+
+void IpDataLinkLayer::srtSerial(void* ctx, uint8_t serial[6])
+{
+    IpDataLinkLayer* self = (IpDataLinkLayer*)ctx;
+    memcpy(serial, self->_deviceObject.propertyData(PID_SERIAL_NUMBER), 6);
+}
+
+// A2: the routing frame of an accepted SECURE_WRAPPER (header and length checked by the unit), handled as a plain one
+void IpDataLinkLayer::srtDeliver(void* ctx, uint8_t* frame, uint16_t len)
+{
+    IpDataLinkLayer* self = (IpDataLinkLayer*)ctx;
+    switch (getWord(frame + 2))
+    {
+        case RoutingIndication:
+        {
+            if (!self->_rxRoutingIndications)
+                break;
+            KnxIpRoutingIndication routingIndication(frame, len);
+            if (routingIndication.frame().totalLenght() != 0 && routingIndication.frame().valid())
+            {
+                self->_ipRxSinceBusy = true;
+                self->frameReceived(routingIndication.frame());
+            }
+            break;
+        }
+        case RoutingBusy:
+            self->handleRoutingBusy(frame, len, self->_srtRemote);
+            break;
+        case RoutingLostMessage:
+            if (self->_counters != nullptr && len >= KNXIP_HEADER_LEN + 4)
+                self->_counters->incrementLostMessageRx(getWord(frame + KNXIP_HEADER_LEN + 2));
+            break;
+        default:
+            break; // ROUTING_SYSTEM_BROADCAST is received plain on the system setup group only (08_TSSK 2.4.3)
+    }
+}
 #endif
 
 #endif

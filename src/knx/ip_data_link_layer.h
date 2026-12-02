@@ -18,6 +18,12 @@
 #ifdef USE_CEMI_SERVER
     #include "cemi_server_object.h"
 #endif
+#ifdef KNX_IP_SECURE_ROUTING
+    #include "knx_ip_secure_routing.h"
+    #ifndef KNX_CRYPTO_AVAILABLE
+        #error "KNX_IP_SECURE_ROUTING needs a backend of the crypto facade (knx_crypto.h)"
+    #endif
+#endif
 
 class IpDataLinkLayer : public DataLinkLayer
 {
@@ -139,6 +145,17 @@ class IpDataLinkLayer : public DataLinkLayer
     bool routingPaused() const { return _busyHold && (int32_t)(millis() - _busyUntil) < 0; }
     /** @brief True while sendFrame() takes one more frame; one from a tunnel also needs room in the tunnel share. */
     bool indicationFits(bool fromTunnel) const { return _enabled && _txCount < kTxQueueSize && (!fromTunnel || _txTunnelCount < kTxTunnelMax); }
+#endif
+#ifdef KNX_IP_SECURE_ROUTING
+    /** @brief Secure multicast of the routing endpoint: backbone key (PID 91), PID 95/96, mc_timer storage. */
+    KnxIpSecureRouting& secureRouting() { return _srt; }
+    /**
+     * @brief Routing family secured (PID 94, 05h): ROUTING_INDICATIONs leave wrapped, plain ones are ignored (03_08_09 2.2.1.4.5 p.14).
+     * @return false when the unit is not running (no mc_timer storage, or not ready yet: loop() starts it once it is, while the endpoint is up);
+     *         the family stays secured, no ROUTING_INDICATION leaves or is taken over IP until then.
+     */
+    bool routingSecured(bool on, bool powerUp);
+    bool routingSecured() const { return _srtOn; }
 #endif
 
   private:
@@ -282,6 +299,19 @@ class IpDataLinkLayer : public DataLinkLayer
     SendResult sendIndicationNow(uint8_t* data, uint16_t len);
 #endif
     bool sendFrame(CemiFrame& frame);
+#ifdef KNX_IP_SECURE_ROUTING
+    bool _srtOn = false;
+    bool _srtPowerUp = false;   // routingSecured(true, true) not started yet: the waiting start is still the power-up one
+    uint32_t _srtRemote = 0;    // sender of the datagram in the unit, as readBytesMultiCast() gives it
+    uint32_t _srtRxUs = 0;      // micros() at its intake: entropy for the DRBG (03_08_09 2.2.4.1 p.36)
+    uint32_t _srtAuthentic = 0; // frames with a valid MAC already handed to the DRBG
+    void secureRoutingReceived(const uint8_t* buffer, uint16_t len, uint32_t remoteAddr);
+    void loopSecureRouting();
+    static bool srtSend(void* ctx, const uint8_t* data, uint16_t len);
+    static void srtSerial(void* ctx, uint8_t serial[6]);
+    static void srtDeliver(void* ctx, uint8_t* frame, uint16_t len);
+    KnxIpSecureRouting _srt{KnxIpSecureRouting::Callbacks{this, srtSend, srtSerial, srtDeliver, nullptr}};
+#endif
     static_assert(KNX_IP_RX_PER_LOOP >= 1 && KNX_IP_RX_PER_LOOP <= 255, "uint8_t counter");
     static constexpr uint8_t kRxPerLoop = KNX_IP_RX_PER_LOOP; // datagrams read per loop() at most
 #ifdef KNX_IS_ROUTER

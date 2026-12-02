@@ -379,6 +379,16 @@ uint16_t Bau091A::ftcTxQueueSize() {
     return (uint16_t)_dlLayerSecondary.getTPUart().getTransmitter().queueSize();
 }
 #endif
+#ifdef KNX_IP_SECURE_ROUTING
+bool Bau091A::secureRouting(const uint8_t backboneKey[16], uint16_t latencyTolerance, uint8_t syncLatencyFraction, bool secured, bool powerUp)
+{
+    KnxIpSecureRouting& unit = _dlLayerPrimary.secureRouting();
+    unit.backboneKey(backboneKey); // a different key while running is E11 (03_08_09 2.2.2.3.2.3 p.18)
+    unit.latencyTolerance(latencyTolerance);
+    unit.syncLatencyFraction(syncLatencyFraction);
+    return _dlLayerPrimary.routingSecured(secured, powerUp);
+}
+#endif
 #ifdef KNX_TCP
 void Bau091A::beforePlatformRestart()
 {
