@@ -1319,6 +1319,9 @@ void BauSystemB::nextRestartState()
     if (_selfResetPending && millis() - _selfResetAt >= kSelfResetDelayMs)
     {
         _selfResetPending = false;
+        // as for a basic restart: the application saves before the restart, while its parameters are still loaded
+        if (_beforeRestart != 0)
+            _beforeRestart();
         doMasterReset(_selfResetErase, _selfResetChannel);
         _memory.writeMemory();
 #ifdef KNX_TCP
