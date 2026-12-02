@@ -65,7 +65,7 @@ class SecureApplicationLayer :  public ApplicationLayer
     struct Addr
     {
         Addr() = default;
-        Addr(uint8_t addr) : addr{addr} {}
+        Addr(uint16_t addr) : addr{addr} {} // full 16-bit IA/GA
 
         uint16_t addr;
         AddrType addrType{AddrType::unknown};
@@ -84,13 +84,13 @@ class SecureApplicationLayer :  public ApplicationLayer
     struct GrpAddr : Addr
     {
         GrpAddr() {addrType = AddrType::group;}
-        GrpAddr(uint8_t addr) : Addr{addr} {addrType = AddrType::group;}
+        GrpAddr(uint16_t addr) : Addr{addr} {addrType = AddrType::group;}
     };
 
     struct IndAddr : Addr
     {
         IndAddr() { addrType = AddrType::individual; }
-        IndAddr(uint8_t addr) : Addr{addr} { addrType = AddrType::individual; }
+        IndAddr(uint16_t addr) : Addr{addr} { addrType = AddrType::individual; }
     };
 
     uint32_t authOnlyWireMac(uint32_t mac, const uint8_t* ctr0, const uint8_t* key);
