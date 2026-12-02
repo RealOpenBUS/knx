@@ -374,11 +374,6 @@ class IpTunnelServer
     void sendTunnelFeatureInfo(KnxIpTunnelConnection* t, uint8_t featureId, const uint8_t* value, uint8_t valueLen);
     /** @brief Refusal of an Extended CRI for ia (03_08_04 5.4.3.3.2 steps 6-8, p.28-29): 2Dh, 28h, 2Eh, or 0 to grant it. */
     uint8_t extendedCriRefusal(uint16_t ia, const uint16_t slotPa[KNX_TUNNELING], const uint8_t* resCtrl, const uint8_t* resIp, uint32_t clientIp);
-    /**
-     * @brief Whether a client may use the tunnelling address ia (03_08_04 5.4.3.3.2 steps 7 and 9, p.29): always while
-     *        Tunnelling is not secured; else only in a secure session, user 01h every address, others through PID 97.
-     */
-    bool tunnelAddressAuthorised(uint16_t ia, uint16_t sessionId, uint8_t userId) const;
     /** @brief ia may become the IA of connection t: not 0, not the host IA, not in PID 53, not held by another connection. */
     bool tunnelAddressAvailable(const KnxIpTunnelConnection* t, uint16_t ia);
     /** @brief Sends the INFO of feature 03h when the bus state changed since the last call (03_08_04 3.6.4 p.13). */
@@ -393,6 +388,11 @@ class IpTunnelServer
     void cemiServerObject(CemiServerObject* obj) { _cemiServerObject = obj; }
   private:
 #endif
+    /**
+     * @brief Whether a client may use the tunnelling address ia (03_08_04 5.4.3.3.2 steps 7 and 9, p.29): always while
+     *        Tunnelling is not secured; else only in a secure session, user 01h every address, others through PID 97.
+     */
+    bool tunnelAddressAuthorised(uint16_t ia, uint16_t sessionId, uint8_t userId) const;
 
 
     KnxIpTunnelConnection tunnels[KNX_TUNNELING+KNX_TUNNELING_DEVMGMT];
