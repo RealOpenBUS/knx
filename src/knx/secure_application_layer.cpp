@@ -283,7 +283,8 @@ void SecureApplicationLayer::dataIndividualConfirm(AckType ack, HopCountType hop
         if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, false))
         {
             // Process decrypted inner APDU
-            ApplicationLayer::dataIndividualConfirm(ack, hopType, priority, source, apdu, secCtrl, status);
+            // The plain AL user gets the plain APDU back, as in every other path (03_03_07 5.2.1.1 p.150, 5.5.1 p.165)
+            ApplicationLayer::dataIndividualConfirm(ack, hopType, priority, source, plainFrame.apdu(), secCtrl, status);
         }
         return;
     }
@@ -870,7 +871,8 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
         return false;
 
     //const uint8_t* key = dstAddrIsGroupAddr ? securityKey(dstAddr, dstAddrIsGroupAddr) : toolAccess ? toolKey() : securityKey(srcAddr, false);
-    const uint8_t* key = dstAddrIsGroupAddr && (dstAddr != 0) ? securityKey(dstAddr, dstAddrIsGroupAddr) : toolAccess ? _secIfObj.toolKey() : securityKey(srcAddr, false);
+    // P2P key of the partner: the sender of a received frame, the destination of the confirmation of an own frame
+    const uint8_t* key = dstAddrIsGroupAddr && (dstAddr != 0) ? securityKey(dstAddr, dstAddrIsGroupAddr) : toolAccess ? _secIfObj.toolKey() : securityKey(fromBus ? srcAddr : dstAddr, false);
     if (key == nullptr)
     {
         print("Error: No key found. toolAccess: ");
