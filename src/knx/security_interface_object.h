@@ -20,7 +20,13 @@ public:
 
   bool isLoaded();
 
-  const uint8_t* toolKey();                           // returns single tool key (ETS)
+  /**
+   * @brief Sets the FDSK, the tool key while none is programmed (03_05_01 6.1.4); nullptr: the device has none.
+   * Without a call the compiled default stays.
+   */
+  static void setFdsk(const uint8_t* key);
+
+  const uint8_t* toolKey();                           // programmed tool key, else the FDSK; nullptr if there is neither
   const uint8_t* p2pKey(uint16_t addressIndex);       // returns p2p key for IA index
   const uint8_t* groupKey(uint16_t addressIndex);     // returns group key for group address index
 
@@ -59,8 +65,9 @@ private:
 
   uint16_t getNumberOfElements(PropertyID propId);
 
-  // Our FDSK
-  static const uint8_t _fdsk[];
+  // Our FDSK; never part of a property (03_05_01 6.1.3)
+  static uint8_t _fdsk[16];
+  static bool _fdskSet;
   static uint8_t _secReport[];
   static uint8_t _secReportCtrl[];
 };

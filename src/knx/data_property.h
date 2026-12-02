@@ -18,6 +18,8 @@ class DataProperty : public Property
     uint16_t saveSize() override;
     const uint8_t* data();
     const uint8_t* data(uint16_t elementIndex);
+    /** @brief Removes every element, also of a single-element property: data() is nullptr afterwards. */
+    void clear();
     bool isDataProperty() const override { return true; }
 
     /** @brief Set by restore() when a stored count exceeds the maximum: the stream is out of step. */

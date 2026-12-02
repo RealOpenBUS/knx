@@ -10,6 +10,11 @@
     #define KNX_PLATFORM_ENTROPY
 #endif
 
+// Provisioning slot (FDSK, serial number) of a Data Secure build, see provisioning_slot.h.
+#ifdef USE_DATASECURE
+    #define KNX_PROVISIONING_SLOT
+#endif
+
 #include "TPUart/Interface/Abstract.h"
 
 #ifndef KNX_FLASH_CALLBACK
@@ -69,6 +74,11 @@ class Platform
 #ifdef KNX_PLATFORM_ENTROPY
     /** @brief Fills out with len octets of hardware entropy for the DRBG (knx_random.h); false if the platform has none. */
     virtual bool entropy(uint8_t* out, size_t len) { (void)out; (void)len; return false; }
+#endif
+
+#ifdef KNX_PROVISIONING_SLOT
+    /** @brief Copies the first length octets of the provisioning slot into buffer; false if the platform has no slot. */
+    virtual bool readProvisioningSlot(uint8_t* buffer, size_t length) { (void)buffer; (void)length; return false; }
 #endif
 
     // basic stuff

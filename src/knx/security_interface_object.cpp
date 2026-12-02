@@ -9,8 +9,9 @@
 #include "callback_property.h"
 #include "function_property.h"
 
-// Our FDSK. It is never changed from ETS. This is the permanent default tool key that is restored on every factory reset of the device.
-const uint8_t SecurityInterfaceObject::_fdsk[] = { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F };
+// Our FDSK. It is never changed from ETS. It is the tool key while PID_TOOL_KEY holds none, again after master reset 02h.
+uint8_t SecurityInterfaceObject::_fdsk[16] = { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F };
+bool SecurityInterfaceObject::_fdskSet = true;
 uint8_t SecurityInterfaceObject::_secReport[] = { 0x00, 0x00, 0x00 };
 uint8_t SecurityInterfaceObject::_secReportCtrl[] = { 0x00, 0x00, 0x00 };
 
@@ -158,7 +159,7 @@ SecurityInterfaceObject::SecurityInterfaceObject()
                 resultData[0] = ReturnCodes::GenericError;
                 resultLength = 1;
             }),
-        new DataProperty( PID_TOOL_KEY, true, PDT_GENERIC_16, 1, ReadLv3 | WriteLv0, (uint8_t*) _fdsk ), // default is FDSK // ETS changes this property during programming from FDSK to some random key!
+        new DataProperty( PID_TOOL_KEY, true, PDT_GENERIC_16, 1, ReadLv3 | WriteLv0 ), // no element until ETS programs the tool key; until then the FDSK applies
         new DataProperty( PID_SECURITY_REPORT, true, PDT_BITSET8, 1, ReadLv3 | WriteLv0, _secReport ), // Not implemented
         new DataProperty( PID_SECURITY_REPORT_CONTROL, true, PDT_BINARY_INFORMATION, 1, ReadLv3 | WriteLv0, _secReportCtrl ), // Not implemented
         new DataProperty( PID_SEQUENCE_NUMBER_SENDING, true, PDT_GENERIC_06, 1, ReadLv3 | WriteLv0 ), // Updated by our device accordingly
@@ -359,20 +360,32 @@ void SecurityInterfaceObject::errorCode(ErrorCode errorCode)
 
 void SecurityInterfaceObject::masterReset(EraseCode eraseCode, uint8_t channel)
 {
-    if (eraseCode == FactoryReset)
+    // 03_05_01 6.1.4 p.324: 02h and 07h make the FDSK active again, 01h, 05h and 06h leave it
+    if (eraseCode == FactoryReset || eraseCode == FactoryResetWithoutIA)
     {
         // TODO handle different erase codes
         println("Factory reset of security interface object requested.");
         setSecurityMode(false);
-        property(PID_TOOL_KEY)->write(1, 1, _fdsk);
+        static_cast<DataProperty*>(property(PID_TOOL_KEY))->clear();
     }
+}
+
+void SecurityInterfaceObject::setFdsk(const uint8_t* key)
+{
+    if (key != nullptr)
+        memcpy(_fdsk, key, sizeof(_fdsk));
+    else
+        memset(_fdsk, 0, sizeof(_fdsk));
+    _fdskSet = key != nullptr;
 }
 
 const uint8_t* SecurityInterfaceObject::toolKey()
 {
-    // There is only one tool key
+    // There is only one tool key; 03_05_01 6.1.4 p.324: the FDSK while none is programmed
     const uint8_t* toolKey = propertyData(PID_TOOL_KEY);
-    return toolKey;
+    if (toolKey != nullptr)
+        return toolKey;
+    return _fdskSet ? _fdsk : nullptr;
 }
 
 const uint8_t* SecurityInterfaceObject::p2pKey(uint16_t addressIndex)

@@ -169,6 +169,16 @@ const uint8_t* DataProperty::data()
     return _data;
 }
 
+void DataProperty::clear()
+{
+    if (_data)
+    {
+        delete[] _data;
+        _data = nullptr;
+    }
+    _currentElements = 0;
+}
+
 const uint8_t* DataProperty::data(uint16_t elementIndex)
 {
     if ((elementIndex == 0) || (elementIndex > _currentElements))
