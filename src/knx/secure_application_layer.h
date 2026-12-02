@@ -113,7 +113,7 @@ class SecureApplicationLayer :  public ApplicationLayer
     uint64_t lastValidSequenceNumber(bool toolAcces, uint16_t srcAddr);
     void updateLastValidSequence(bool toolAccess, uint16_t remoteAddr, uint64_t seqNo);
 
-    uint64_t getRandomNumber();
+    bool getRandomNumber(uint64_t& value); // false: no entropy, nothing may be sent
 
     bool isSyncService(APDU& secureAsdu);
     bool secureApduLengthValid(APDU& secureApdu);

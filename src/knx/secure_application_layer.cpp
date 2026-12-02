@@ -12,6 +12,7 @@
 #include "bau.h"
 #include "string.h"
 #include "bits.h"
+#include "knx_random.h"
 
 // Select what cipher modes to include. We need AES128-CBC and AES128-CTR modes.
 #define CBC 1
@@ -648,8 +649,13 @@ void SecureApplicationLayer::sendSyncRequest(uint16_t dstAddr, bool dstAddrIsGro
 
     _syncReqBroadcastOutgoing = (dstAddr == 0x0000) && dstAddrIsGroupAddr;
 
-    // use random number in SyncResponse
-    uint64_t challenge = getRandomNumber();
+    // Challenge from the DRBG (5.3.2 p.159); without a random number the request is not sent
+    uint64_t challenge;
+    if (!getRandomNumber(challenge))
+    {
+        println("SyncRequest: no random number");
+        return;
+    }
 
     uint8_t asdu[6];
     sixBytesFromUInt64(challenge, &asdu[0]);
@@ -1086,6 +1092,10 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
 
 bool SecureApplicationLayer::decodeSecureApdu(APDU& secureApdu, APDU& plainApdu, SecurityControl& secCtrl, bool fromBus)
 {
+    // Runtime entropy: the arrival time of secure frames (03_08_09 2.2.4.1 p.36)
+    if (fromBus)
+        KnxRandom::frameEvent(millis());
+
     // Decode secure APDU
 
     println("decodeSecureApdu: Secure APDU: ");
@@ -1186,8 +1196,13 @@ bool SecureApplicationLayer::secure(uint8_t* buffer, uint16_t service, uint16_t 
     }
     else if (syncRes)
     {
-        // use random number in SyncResponse
-        uint64_t randomNumber = getRandomNumber();
+        // Random from the DRBG (5.3.2 p.161); without one there is no sync.res, never a fixed value
+        uint64_t randomNumber;
+        if (!getRandomNumber(randomNumber))
+        {
+            println("Cannot send sync.res without a random number");
+            return false;
+        }
         sixBytesFromUInt64(randomNumber, seq);
 
         Addr remote = _syncReqBroadcastIncoming ? (Addr)GrpAddr(0) : (Addr)IndAddr(dstAddr);
@@ -1322,9 +1337,17 @@ bool SecureApplicationLayer::createSecureApdu(APDU& plainApdu, APDU& secureApdu,
     return false;
 }
 
-uint64_t SecureApplicationLayer::getRandomNumber()
+bool SecureApplicationLayer::getRandomNumber(uint64_t& value)
 {
-    return 0x000102030405; // TODO: generate random number
+    // Seeded on first use, when the device object carries the serial number used as personalization.
+    if (!KnxRandom::instantiated() && !KnxRandom::instantiate(_deviceObj.propertyData(PID_SERIAL_NUMBER), 6))
+        return false;
+
+    uint8_t random[6];
+    if (!knxRandom(random, sizeof(random)))
+        return false;
+    value = sixBytesToUInt64(random);
+    return true;
 }
 
 void SecureApplicationLayer::loop()
