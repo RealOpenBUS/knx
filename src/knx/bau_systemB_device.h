@@ -17,12 +17,20 @@
 #include "memory.h"
 
 class BauSystemBDevice : public BauSystemB
+#ifdef KNX_GO_DIAGNOSTICS
+    , public GoDiagnostics
+#endif
 {
   public:
     BauSystemBDevice(Platform& platform);
     void loop() override;
     bool configured() override;
     GroupObjectTableObject& groupObjectTable();
+#ifdef KNX_GO_DIAGNOSTICS
+    void goDiagnosticsCommand(uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength) override;
+    void goDiagnosticsState(uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength) override;
+    bool groupSenderAllowed(uint16_t source) override;
+#endif
 
   protected:
     void softRestart() override;
@@ -39,6 +47,10 @@ class BauSystemBDevice : public BauSystemB
 
     void sendNextGroupTelegram();
     void updateGroupObject(GroupObject& go, uint8_t* data, uint8_t length);
+#ifdef KNX_GO_DIAGNOSTICS
+    void updateGroupObjectValue(GroupObject& go, uint8_t* data, uint8_t length);
+    uint16_t _ownTransmission = 0; // ASAP whose request goes out right now, its own indication comes back within the call
+#endif
 
     void doMasterReset(EraseCode eraseCode, uint8_t channel) override;
 #ifdef USE_DATASECURE
@@ -59,4 +71,19 @@ class BauSystemBDevice : public BauSystemB
     NetworkLayerDevice _netLayer;
 
     bool _configured = true;
+
+  private:
+    /** @brief The stack's own flag change; Diagnostic Mode locks out only the application (03_05_01 4.4.1.1 2.a p.86). */
+    static void stackFlag(GroupObject& go, ComFlag value)
+    {
+#ifdef KNX_GO_DIAGNOSTICS
+        go.stackCommFlag(value);
+#else
+        go.commFlag(value);
+#endif
+    }
+#ifdef KNX_GO_DIAGNOSTICS
+    void goStatusValue(uint8_t serviceId, uint16_t asap, uint8_t* resultData, uint8_t& resultLength);
+    void goSendOnAddress(uint8_t serviceId, uint8_t* info, uint8_t infoLength, uint8_t* resultData, uint8_t& resultLength);
+#endif
 };

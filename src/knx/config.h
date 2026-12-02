@@ -332,6 +332,9 @@
 #if defined(USE_CEMI_SERVER) && !defined(KNX_TUNNELING)
     #error "USE_CEMI_SERVER without KNX_TUNNELING is not wired: every BAU declares its cEMI/tunnel server under KNX_TUNNELING, so the USE_USB arm references a member that does not exist"
 #endif
+#if defined(KNX_GO_DIAGNOSTICS) && defined(KNX_IS_ROUTER)
+    #error "KNX_GO_DIAGNOSTICS serves group objects (03_05_01 4.4.1, 4.8.1); a coupler has none"
+#endif
 #if defined(KNX_TUNNELING_STRICT_TOPOLOGY) && !defined(KNX_IS_ROUTER)
     #error "KNX_TUNNELING_STRICT_TOPOLOGY is a coupler feature: on a device it withholds every tunnelled unicast from TP and confirms it as sent"
 #endif

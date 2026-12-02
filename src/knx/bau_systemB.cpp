@@ -761,7 +761,13 @@ void BauSystemB::functionPropertyCommandIndication(Priority priority, HopCountTy
         Property* prop = obj->property((PropertyID)propertyId);
         if (prop != nullptr && prop->Type() == PDT_FUNCTION) // property() returns nullptr for an unknown PID -> null-deref
         {
+#if defined(KNX_GO_DIAGNOSTICS) && defined(USE_DATASECURE)
+            _functionPropertySecurity = &secCtrl;
+#endif
             obj->command((PropertyID)propertyId, data, length, resultData, resultLength);
+#if defined(KNX_GO_DIAGNOSTICS) && defined(USE_DATASECURE)
+            _functionPropertySecurity = nullptr;
+#endif
             handled = true;
         }
         else
@@ -828,7 +834,13 @@ void BauSystemB::functionPropertyStateIndication(Priority priority, HopCountType
         Property* prop = obj->property((PropertyID)propertyId);
         if (prop != nullptr && prop->Type() == PDT_FUNCTION) // property() returns nullptr for an unknown PID -> null-deref
         {
+#if defined(KNX_GO_DIAGNOSTICS) && defined(USE_DATASECURE)
+            _functionPropertySecurity = &secCtrl;
+#endif
             obj->state((PropertyID)propertyId, data, length, resultData, resultLength);
+#if defined(KNX_GO_DIAGNOSTICS) && defined(USE_DATASECURE)
+            _functionPropertySecurity = nullptr;
+#endif
             handled = true;
         }
         else
@@ -864,6 +876,10 @@ void BauSystemB::functionPropertyStateIndication(Priority priority, HopCountType
 void BauSystemB::functionPropertyExtCommandIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint8_t objectInstance,
                                                       uint8_t propertyId, uint8_t* data, uint8_t length)
 {
+#ifdef KNX_GO_DIAGNOSTICS
+    if (functionPropertyExtSelfFramed(true, priority, hopType, asap, secCtrl, objectType, objectInstance, propertyId, data, length))
+        return;
+#endif
     if (length == 0) return; // the reserved input octet data[0] must be present; drop a truncated ext function-property command
 #ifdef KNX_ACCESS_POLICY
     // E_ACCESS_DENIED without data (03_03_07 3.4.8.3 p.93); an absent object or property keeps its error below
@@ -941,6 +957,10 @@ void BauSystemB::functionPropertyExtCommandIndication(Priority priority, HopCoun
 void BauSystemB::functionPropertyExtStateIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint8_t objectInstance,
                                                     uint8_t propertyId, uint8_t* data, uint8_t length)
 {
+#ifdef KNX_GO_DIAGNOSTICS
+    if (functionPropertyExtSelfFramed(false, priority, hopType, asap, secCtrl, objectType, objectInstance, propertyId, data, length))
+        return;
+#endif
     if (length == 0) return; // the reserved input octet data[0] must be present; drop a truncated ext function-property state read
 #ifdef KNX_ACCESS_POLICY
     // E_ACCESS_DENIED without data (03_03_07 3.4.8.3 p.93); an absent object or property keeps its error below
@@ -1007,6 +1027,49 @@ void BauSystemB::functionPropertyExtStateIndication(Priority priority, HopCountT
 
     applicationLayer().functionPropertyExtStateResponse(AckRequested, priority, hopType, asap, secCtrl, objectType, objectInstance, propertyId, resultData, resultLength);
 }
+
+#ifdef KNX_GO_DIAGNOSTICS
+// 03_05_01 4.4.1.3 p.89 and 4.8.1.1.7 p.128-131: PID_OPERATION_MODE and PID_GO_DIAGNOSTICS answer a reserved octet
+// other than 00h and an empty request with their own return codes, so such a request reaches them unchecked.
+bool BauSystemB::functionPropertyExtSelfFramed(bool isCommand, Priority priority, HopCountType hopType, uint16_t asap,
+                                               const SecurityControl& secCtrl, ObjectType objectType, uint8_t objectInstance,
+                                               uint8_t propertyId, uint8_t* data, uint8_t length)
+{
+    InterfaceObject* obj = getInterfaceObject(objectType, objectInstance);
+    Property* prop = obj != nullptr ? obj->property((PropertyID)propertyId) : nullptr;
+    if (prop == nullptr || !prop->framesOwnResult())
+        return false;
+#ifdef KNX_ACCESS_POLICY
+    // E_ACCESS_DENIED without data (03_03_07 3.4.8.3 p.93), checked before the property sees the request, as in the other Ext paths
+    if (!propertyAccessPermitted(obj, propertyId, isCommand ? AccessType::Write : AccessType::Read, secCtrl))
+    {
+        uint8_t denied = ReturnCodes::AccessDenied;
+        applicationLayer().functionPropertyExtStateResponse(AckRequested, priority, hopType, asap, secCtrl, objectType, objectInstance,
+                                                            propertyId, &denied, 1);
+        return true;
+    }
+#endif
+
+    uint8_t resultData[kFunctionPropertyResultBufferMaxSize] = {0};
+    uint8_t resultLength = kFunctionPropertyResultMaxExt;
+#ifdef USE_DATASECURE
+    _functionPropertySecurity = &secCtrl;
+#endif
+    if (isCommand)
+        prop->command(data, length, resultData, resultLength);
+    else
+        prop->state(data, length, resultData, resultLength);
+#ifdef USE_DATASECURE
+    _functionPropertySecurity = nullptr;
+#endif
+    if (resultLength > kFunctionPropertyResultMaxExt)
+        resultLength = kFunctionPropertyResultMaxExt;
+
+    applicationLayer().functionPropertyExtStateResponse(AckRequested, priority, hopType, asap, secCtrl, objectType, objectInstance,
+                                                        propertyId, resultData, resultLength);
+    return true;
+}
+#endif
 
 void BauSystemB::individualAddressReadIndication(HopCountType hopType, const SecurityControl &secCtrl)
 {

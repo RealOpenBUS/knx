@@ -2,6 +2,7 @@
 
 #include "table_object.h"
 #include "group_object.h"
+#include "go_diagnostics.h"
 
 class GroupObjectTableObject : public TableObject
 {
@@ -15,6 +16,12 @@ class GroupObjectTableObject : public TableObject
     void groupObjects(GroupObject* objs, uint16_t size);
 
     const uint8_t* restore(const uint8_t* buffer) override;
+#ifdef KNX_GO_DIAGNOSTICS
+    /** @brief The server of PID_GO_DIAGNOSTICS (03_05_01 4.8.1); without one every request gets E_ERROR. */
+    void goDiagnostics(GoDiagnostics* server) { _goDiagnostics = server; }
+    /** @brief Group Object Descriptor of asap, 1..entryCount() (03_05_01 4.18.6.2.4.1.1 Table 87 p.271). */
+    uint16_t descriptor(uint16_t asap);
+#endif
 
   protected:
     void beforeStateChange(LoadState& newState) override;
@@ -25,4 +32,7 @@ class GroupObjectTableObject : public TableObject
     uint16_t* _tableData = 0;
     GroupObject* _groupObjects = 0;
     uint16_t _groupObjectCount = 0;
+#ifdef KNX_GO_DIAGNOSTICS
+    GoDiagnostics* _goDiagnostics = nullptr;
+#endif
 };

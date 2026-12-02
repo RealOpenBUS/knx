@@ -4,13 +4,28 @@
 #include "group_object.h"
 #include "bits.h"
 #include "data_property.h"
+#ifdef KNX_GO_DIAGNOSTICS
+#include "function_property.h"
+#endif
 
 GroupObjectTableObject::GroupObjectTableObject(Memory& memory)
     : TableObject(memory)
 {
     Property* properties[]
     {
-        new DataProperty(PID_OBJECT_TYPE, false, PDT_UNSIGNED_INT, 1, ReadLv3 | WriteLv0, (uint16_t)OT_GRP_OBJ_TABLE)
+        new DataProperty(PID_OBJECT_TYPE, false, PDT_UNSIGNED_INT, 1, ReadLv3 | WriteLv0, (uint16_t)OT_GRP_OBJ_TABLE),
+#ifdef KNX_GO_DIAGNOSTICS
+        // 03_05_01 4.8.1 p.124: access level 3/3.
+        new SelfFramedFunctionProperty<GroupObjectTableObject>(this, PID_GO_DIAGNOSTICS, ReadLv3 | WriteLv3,
+            [](GroupObjectTableObject* io, uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength) {
+                if (io->_goDiagnostics == nullptr) { resultData[0] = ReturnCodes::GenericError; resultLength = 1; return; }
+                io->_goDiagnostics->goDiagnosticsCommand(data, length, resultData, resultLength);
+            },
+            [](GroupObjectTableObject* io, uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength) {
+                if (io->_goDiagnostics == nullptr) { resultData[0] = ReturnCodes::GenericError; resultLength = 1; return; }
+                io->_goDiagnostics->goDiagnosticsState(data, length, resultData, resultLength);
+            }),
+#endif
     };
     TableObject::initializeProperties(sizeof(properties), properties);
 }
@@ -103,7 +118,11 @@ bool GroupObjectTableObject::initGroupObjects()
         memset(go._data, 0, sizeInMemory);
         
         if (go.valueReadOnInit())
+#ifdef KNX_GO_DIAGNOSTICS
+            go.stackCommFlag(ReadRequest);
+#else
             go.requestObjectRead();
+#endif
     }
 
     return true;
@@ -117,3 +136,10 @@ void GroupObjectTableObject::freeGroupObjects()
     _groupObjectCount = 0;
     _groupObjects = 0;
 }
+
+#ifdef KNX_GO_DIAGNOSTICS
+uint16_t GroupObjectTableObject::descriptor(uint16_t asap)
+{
+    return ntohs(_tableData[asap]);
+}
+#endif

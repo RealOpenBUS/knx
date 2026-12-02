@@ -22,6 +22,13 @@ class ApplicationProgramObject : public TableObject
     void beforeStateChange(LoadState& newState) override;
     void loadEvent(const uint8_t* data) override;
     bool loadsWithoutMemory() const override { return _loadsWithoutMemory; }
+#if defined(KNX_ACCESS_POLICY) && defined(USE_DATASECURE)
+    /** @brief PID_OPERATION_MODE 15F/00C (03_05_01 4.4.1 p.86); without Data Security there is no tool access, so the default stays. */
+    AccessPolicy accessPolicy(PropertyID id) const override
+    {
+        return id == PID_OPERATION_MODE ? Policy::OperationMode : TableObject::accessPolicy(id);
+    }
+#endif
 
     /** @brief Run state Terminated, i.e. the executable part is stopped (03_05_01 4.24 p.298). */
     bool applicationStopped() const { return _applicationStopped; }
@@ -34,7 +41,29 @@ class ApplicationProgramObject : public TableObject
     bool runControlWritable() const { return _runControlWritable; }
     void runControlWritable(bool value) { _runControlWritable = value; }
 
+#ifdef KNX_GO_DIAGNOSTICS
+    /** @brief Diagnostic Mode of PID_OPERATION_MODE (03_05_01 4.4.1); checks time-out, load and run state first. */
+    bool diagnosticMode();
+    /** @brief Ends Diagnostic Mode after its time-out or once the program is no longer Loaded and Running (4.4.1.1, 4.4.1.4). */
+    void updateOperationMode() { updateOperationMode(millis()); }
+    /** @brief Limits A_GroupValue_Read/Write to one sender until Diagnostic Mode ends (03_05_01 4.8.1.3.6 p.140). */
+    void limitGroupSenders(uint16_t source);
+    /** @brief Whether group communication from source passes the sender limit. */
+    bool groupSenderAllowed(uint16_t source);
+#endif
+
   private:
+#ifdef KNX_GO_DIAGNOSTICS
+    void updateOperationMode(uint32_t now);
+    void operationMode(bool diagnostic, uint32_t now);
+    void operationModeResult(uint8_t returnCode, uint8_t serviceId, uint32_t now, uint8_t* resultData, uint8_t& resultLength);
+    static void operationModeCommand(ApplicationProgramObject* io, uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength);
+    static void operationModeState(ApplicationProgramObject* io, uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength);
+    bool _diagnosticMode = false;
+    bool _senderLimited = false;
+    uint16_t _senderLimit = 0;
+    uint32_t _diagnosticSince = 0;
+#endif
     // Application Program 2 may complete without memory: the ETS "par" procedure of MV-07B0 loads LSM 5 without a segment.
     bool _loadsWithoutMemory = false;
     // Written from the main loop, read from the receive context; byte-atomic, so volatile is enough.

@@ -187,6 +187,15 @@ class BauSystemB : protected BusAccessUnit
                                                       uint8_t propertyId, uint8_t* data, uint8_t length) override;
     void functionPropertyExtStateIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint8_t objectInstance,
                                                     uint8_t propertyId, uint8_t* data, uint8_t length) override;
+#ifdef KNX_GO_DIAGNOSTICS
+    /** @brief Serves a property that frames its own result (Property::framesOwnResult); false for any other. */
+    bool functionPropertyExtSelfFramed(bool isCommand, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl& secCtrl,
+                                       ObjectType objectType, uint8_t objectInstance, uint8_t propertyId, uint8_t* data, uint8_t length);
+#endif
+#if defined(KNX_GO_DIAGNOSTICS) && defined(USE_DATASECURE)
+    /** @brief Security of the function property request being served, nullptr outside of one (03_05_01 4.8.1 p.124). */
+    const SecurityControl* _functionPropertySecurity = nullptr;
+#endif
     void individualAddressReadIndication(HopCountType hopType, const SecurityControl &secCtrl) override;
     void individualAddressWriteIndication(HopCountType hopType, const SecurityControl &secCtrl, uint16_t newaddress) override;
     void individualAddressSerialNumberWriteIndication(Priority priority, HopCountType hopType, const SecurityControl &secCtrl, uint16_t newIndividualAddress,

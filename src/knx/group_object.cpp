@@ -8,12 +8,20 @@
 GroupObjectUpdatedHandler GroupObject::_updateHandlerStatic = 0;
 #endif
 GroupObjectTableObject* GroupObject::_table = 0;
+#ifdef KNX_GO_DIAGNOSTICS
+bool GroupObject::_applicationLocked = false;
+static_assert(sizeof(ComFlagEx) == 1, "the GO diagnostic bits share the flag octet");
+#endif
 
 GroupObject::GroupObject()
 {
     _data = 0;
     _commFlagEx.uninitialized = true;
     _commFlagEx.commFlag = Uninitialized;
+#ifdef KNX_GO_DIAGNOSTICS
+    _commFlagEx.update = false;
+    _commFlagEx.dataRequest = false;
+#endif
     _dataLength = 0;
 #ifndef SMALL_GROUPOBJECT
     _updateHandler = 0;
@@ -152,10 +160,61 @@ ComFlag GroupObject::commFlag()
 
 void GroupObject::commFlag(ComFlag value)
 {
+#ifdef KNX_GO_DIAGNOSTICS
+    if (_applicationLocked)
+        return;
+    // Any state but a transmission request means the application has taken the update.
+    if (value != WriteRequest && value != ReadRequest)
+        _commFlagEx.update = false;
+    stackCommFlag(value);
+#else
     _commFlagEx.commFlag = value;
     if (value == WriteRequest || value == Updated || value == Ok)
         _commFlagEx.uninitialized = false;
+#endif
 }
+
+#ifdef KNX_GO_DIAGNOSTICS
+void GroupObject::stackCommFlag(ComFlag value)
+{
+    _commFlagEx.commFlag = value;
+    if (value == WriteRequest || value == Updated || value == Ok)
+        _commFlagEx.uninitialized = false;
+    if (value == Updated)
+        _commFlagEx.update = true;
+    // Data Request marks a requested or running read (Figure 25 p.127); Transmitting keeps what was requested.
+    if (value == ReadRequest)
+        _commFlagEx.dataRequest = true;
+    else if (value != Transmitting)
+        _commFlagEx.dataRequest = false;
+}
+
+uint8_t GroupObject::diagnosticStatus() const
+{
+    // Table 33 p.128: 00h idle OK, 01h idle error, 02h transmitting, 03h transmit request.
+    uint8_t status = 0x00;
+    switch (_commFlagEx.commFlag)
+    {
+        case ReadRequest:
+        case WriteRequest:
+            status = 0x03;
+            break;
+        case Transmitting:
+            status = 0x02;
+            break;
+        case Error:
+            status = 0x01;
+            break;
+        default:
+            break;
+    }
+    if (_commFlagEx.update)
+        status |= 0x08;
+    if (_commFlagEx.dataRequest)
+        status |= 0x04;
+    return status;
+}
+#endif
 
 bool GroupObject::initialized()
 {
@@ -302,6 +361,10 @@ void GroupObject::recalculateDataLength(const Dpt& type)
 
 bool GroupObject::valueNoSend(const KNXValue& value, const Dpt& type)
 {
+#ifdef KNX_GO_DIAGNOSTICS
+    if (_applicationLocked)
+        return false;
+#endif
     if (_commFlagEx.uninitialized)
         recalculateDataLength(type);
     const bool encodingDone = KNX_Encode_Value(value, _data, _dataLength, type);
@@ -315,6 +378,10 @@ bool GroupObject::valueNoSend(const KNXValue& value, const Dpt& type)
 
 bool GroupObject::valueNoSendCompare(const KNXValue& value, const Dpt& type)
 {
+#ifdef KNX_GO_DIAGNOSTICS
+    if (_applicationLocked)
+        return false;
+#endif
     if (_commFlagEx.uninitialized)
     {
         // always set first value
@@ -354,6 +421,10 @@ bool GroupObject::valueCompare(const KNXValue& value, const Dpt& type)
 
 bool GroupObject::valueCompareTime(const KNXValue& value, const Dpt& type, uint32_t& lastTime, const uint32_t time)
 {
+#ifdef KNX_GO_DIAGNOSTICS
+    if (_applicationLocked)
+        return false;
+#endif
     if (valueNoSendCompare(value, type))
     {
         objectWritten();

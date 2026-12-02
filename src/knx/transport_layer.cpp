@@ -433,6 +433,21 @@ void TransportLayer::dataGroupIndication(uint16_t destination, HopCountType hopT
     if (tpdu.type() != DataGroup)
         return;
 
+#ifdef KNX_GO_DIAGNOSTICS
+    // 03_05_01 4.8.1.3.6 p.140: the sender limit holds A_GroupValue_Read and _Write only; Layer 2 has acknowledged already.
+    if (_goDiagnostics != nullptr && !_goDiagnostics->groupSenderAllowed(source))
+    {
+        const ApduType type = tpdu.apdu().type();
+        if (type == GroupValueRead || type == GroupValueWrite)
+            return;
+#ifdef USE_DATASECURE
+        // A secured one is still encrypted here: held whole, so no sender but the limited one updates a GO (4.4.1.1 2.b p.86).
+        if (type == SecureService)
+            return;
+#endif
+    }
+#endif
+
     _applicationLayer.dataGroupIndication(hopType, priority, tsap, tpdu.apdu());
 }
 

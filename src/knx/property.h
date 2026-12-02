@@ -94,6 +94,12 @@ enum PropertyID
     // increment when the downloadable part changed since the last read, and on every erase code but 01h.
     PID_DOWNLOAD_COUNTER = 30,
     
+    /** Properties in the Application Program Object (03_05_01 4.4) */
+    PID_OPERATION_MODE = 52,
+
+    /** Properties in the Group Object Table Object (03_05_01 4.8) */
+    PID_GO_DIAGNOSTICS = 66,
+
     /** Properties in the Device Object */
     PID_ROUTING_COUNT = 51,
     PID_MAX_RETRY_COUNT = 52,
@@ -311,6 +317,13 @@ class Property : public SaveRestore
      *          is already polymorphic, so this costs nothing per instance.
      */
     virtual bool isDataProperty() const { return false; }
+#ifdef KNX_GO_DIAGNOSTICS
+    /**
+     * @brief Whether this function property answers every request itself, an empty one and one with a reserved
+     *        octet other than 00h included; the BAU then passes the request on unchecked.
+     */
+    virtual bool framesOwnResult() const { return false; }
+#endif
     uint8_t read(uint8_t& value) const;
     uint8_t read(uint16_t& value) const;
     uint8_t read(uint32_t& value) const;

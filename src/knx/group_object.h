@@ -35,7 +35,13 @@ enum ComFlag : uint8_t
 struct ComFlagEx
 {
     bool uninitialized : 1;
+#ifdef KNX_GO_DIAGNOSTICS
+    ComFlag commFlag : 5;
+    bool update : 1;      //!< a value update the application has not taken yet (03_05_01 Figure 25 p.127)
+    bool dataRequest : 1; //!< the requested or running transmission is a read
+#else
     ComFlag commFlag : 7;
+#endif
 };
 
 class GroupObject;
@@ -61,6 +67,9 @@ typedef void (*GroupObjectUpdatedHandler)(GroupObject& go);
 class GroupObject
 {
     friend class GroupObjectTableObject;
+#ifdef KNX_GO_DIAGNOSTICS
+    friend class BauSystemBDevice;
+#endif
     GroupObject(const GroupObject& other) = delete;
   public:
     /**
@@ -305,9 +314,22 @@ class GroupObject
     static void processClassCallback(GroupObject& ko);
 #endif
 
+#ifdef KNX_GO_DIAGNOSTICS
+    /** @brief Diagnostic Mode (03_05_01 4.4.1.1 2.a p.86): the application neither changes a value or flag nor sends. */
+    static void applicationLocked(bool locked) { _applicationLocked = locked; }
+    static bool applicationLocked() { return _applicationLocked; }
+    /** @brief GO Status of E_GD_GO_STATUS_VALUE (03_05_01 Figure 25 p.127, Table 33 p.128). */
+    uint8_t diagnosticStatus() const;
+#endif
+
   private:
     // class members
     static GroupObjectTableObject* _table;
+#ifdef KNX_GO_DIAGNOSTICS
+    static bool _applicationLocked;
+    /** @brief The stack's own flag change; the application lock does not apply. */
+    void stackCommFlag(ComFlag value);
+#endif
 #ifdef SMALL_GROUPOBJECT
     static GroupObjectUpdatedHandler _updateHandlerStatic;
 #endif

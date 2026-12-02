@@ -5,6 +5,7 @@
 #include "tpdu.h"
 #include "address_table_object.h"
 #include "cemi_frame.h"
+#include "go_diagnostics.h"
 
 class ApplicationLayer;
 class APDU;
@@ -27,6 +28,10 @@ public:
     uint16_t groupAddressFromTsap(uint16_t tsap);
     /** @brief Connected requests dropped because one was already stored; 0 with a peer that acknowledges. */
     uint16_t deferredDropped() const { return _deferredDropped; }
+#ifdef KNX_GO_DIAGNOSTICS
+    /** @brief Asked for each received A_GroupValue_Read/Write whether its sender may reach the group objects. */
+    void goDiagnostics(GoDiagnostics& diagnostics) { _goDiagnostics = &diagnostics; }
+#endif
 
 #pragma region from network layer
     void dataIndividualIndication(uint16_t destination, HopCountType hopType, Priority priority, uint16_t source, TPDU& tpdu);
@@ -156,6 +161,9 @@ private:
 #pragma endregion
     ApplicationLayer& _applicationLayer;
     AddressTableObject* _groupAddressTable;
+#ifdef KNX_GO_DIAGNOSTICS
+    GoDiagnostics* _goDiagnostics = nullptr;
+#endif
     NetworkLayer* _networkLayer;
 
 #ifdef KNX_CEMI_TRANSPORT_LAYER

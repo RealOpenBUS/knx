@@ -3,6 +3,13 @@
 #include <string.h>
 #include <stdio.h>
 
+#ifdef KNX_GO_DIAGNOSTICS
+// Application callbacks are held while the application has no access (Diagnostic Mode).
+static inline bool applicationTold() { return !GroupObject::applicationLocked(); }
+#else
+static inline bool applicationTold() { return true; }
+#endif
+
 BauSystemBDevice::BauSystemBDevice(Platform& platform) :
     BauSystemB(platform),
     _addrTable(_memory),
@@ -26,6 +33,11 @@ BauSystemBDevice::BauSystemBDevice(Platform& platform) :
     _appProgram.runControlWritable(true);
     // 03_05_01 4.21.2.6 p.290: Application Program 2 can be started and stopped for diagnostic purposes.
     _appProgram2.runControlWritable(true);
+
+#ifdef KNX_GO_DIAGNOSTICS
+    _groupObjTable.goDiagnostics(this);
+    _transLayer.goDiagnostics(*this);
+#endif
 
     _memory.addSaveRestore(&_deviceObj);
     _memory.addSaveRestore(&_groupObjTable); // changed order for better memory management
@@ -51,6 +63,9 @@ GroupObjectTableObject& BauSystemBDevice::groupObjectTable()
 void BauSystemBDevice::loop()
 {
     _transLayer.loop();
+#ifdef KNX_GO_DIAGNOSTICS
+    _appProgram.updateOperationMode();
+#endif
     sendNextGroupTelegram();
     nextRestartState();
     loopNetworkParameterResponse();
@@ -82,7 +97,7 @@ void BauSystemBDevice::sendNextGroupTelegram()
         if (flag != ReadRequest && flag != WriteRequest)
             continue;
 
-        if (flag == WriteRequest) 
+        if (flag == WriteRequest && applicationTold())
         {
 #ifdef SMALL_GROUPOBJECT
             GroupObject::processClassCallback(go);
@@ -94,7 +109,7 @@ void BauSystemBDevice::sendNextGroupTelegram()
         }
         if (!go.communicationEnable())
         {
-            go.commFlag(Ok);
+            stackFlag(go, Ok);
             continue;
         }
 
@@ -108,6 +123,9 @@ void BauSystemBDevice::sendNextGroupTelegram()
         goSecurity.dataSecurity = DataSecurity::None;
 #endif
 
+#ifdef KNX_GO_DIAGNOSTICS
+        _ownTransmission = asap;
+#endif
         if (flag == WriteRequest && go.transmitEnable())
         {
             uint8_t* data = go.valueRef();
@@ -118,8 +136,11 @@ void BauSystemBDevice::sendNextGroupTelegram()
         {
             _appLayer.groupValueReadRequest(AckRequested, asap, go.priority(), NetworkLayerParameter, goSecurity);
         }
+#ifdef KNX_GO_DIAGNOSTICS
+        _ownTransmission = 0;
+#endif
 
-        go.commFlag(Transmitting);
+        stackFlag(go, Transmitting);
 
         startIdx = asap + 1;
         return;
@@ -130,10 +151,28 @@ void BauSystemBDevice::sendNextGroupTelegram()
 
 void BauSystemBDevice::updateGroupObject(GroupObject & go, uint8_t * data, uint8_t length)
 {
+#ifdef KNX_GO_DIAGNOSTICS
+    // The GO's own transmission coming back (its write, or its own answer to its read): no update, the request stays as it
+    // was (03_05_01 p.262: update means from the bus; NOTE 37 p.134: the indication is for each other GO).
+    if (go.asap() == _ownTransmission)
+    {
+        const bool update = go._commFlagEx.update;
+        const bool dataRequest = go._commFlagEx.dataRequest;
+        updateGroupObjectValue(go, data, length);
+        go._commFlagEx.update = update;
+        go._commFlagEx.dataRequest = dataRequest;
+        return;
+    }
+    updateGroupObjectValue(go, data, length);
+}
+
+void BauSystemBDevice::updateGroupObjectValue(GroupObject& go, uint8_t* data, uint8_t length)
+{
+#endif
     uint8_t* goData = go.valueRef();
     if (length != go.valueSize())
     {
-        go.commFlag(Error);
+        stackFlag(go, Error);
         return;
     }
 
@@ -141,18 +180,21 @@ void BauSystemBDevice::updateGroupObject(GroupObject & go, uint8_t * data, uint8
 
     if (go.commFlag() != WriteRequest)
     {
-        go.commFlag(Updated);
+        stackFlag(go, Updated);
+        if (applicationTold())
+        {
 #ifdef SMALL_GROUPOBJECT
-        GroupObject::processClassCallback(go);
+            GroupObject::processClassCallback(go);
 #else
-        GroupObjectUpdatedHandler handler = go.callback();
-        if (handler)
-            handler(go);
+            GroupObjectUpdatedHandler handler = go.callback();
+            if (handler)
+                handler(go);
 #endif
+        }
     }
     else
     {
-        go.commFlag(Updated);
+        stackFlag(go, Updated);
     }
 }
 
@@ -205,9 +247,9 @@ void BauSystemBDevice::groupValueWriteLocalConfirm(AckType ack, uint16_t asap, P
     if (go.commFlag() == WriteRequest || go.commFlag() == ReadRequest)
         return; // a newer request is pending: its own confirmation reports the result
     if (status)
-        go.commFlag(Ok);
+        stackFlag(go, Ok);
     else
-        go.commFlag(Error);
+        stackFlag(go, Error);
 }
 
 void BauSystemBDevice::groupValueReadLocalConfirm(AckType ack, uint16_t asap, Priority priority, HopCountType hopType, const SecurityControl &secCtrl, bool status)
@@ -220,9 +262,9 @@ void BauSystemBDevice::groupValueReadLocalConfirm(AckType ack, uint16_t asap, Pr
     if (go.commFlag() == WriteRequest || go.commFlag() == ReadRequest)
         return; // a newer request is pending: its own confirmation reports the result
     if (status)
-        go.commFlag(Ok);
+        stackFlag(go, Ok);
     else
-        go.commFlag(Error);
+        stackFlag(go, Error);
 }
 
 void BauSystemBDevice::groupValueReadIndication(uint16_t asap, Priority priority, HopCountType hopType, const SecurityControl &secCtrl)
@@ -252,7 +294,15 @@ void BauSystemBDevice::groupValueReadIndication(uint16_t asap, Priority priority
         return;
     
     uint8_t* data = go.valueRef();
+#ifdef KNX_GO_DIAGNOSTICS
+    // Its own answer comes back to it within the call (see updateGroupObject); restored for a read of its own in progress.
+    const uint16_t outer = _ownTransmission;
+    _ownTransmission = asap;
+#endif
     _appLayer.groupValueReadResponse(AckRequested, asap, priority, hopType, secCtrl, data, go.sizeInTelegram());
+#ifdef KNX_GO_DIAGNOSTICS
+    _ownTransmission = outer;
+#endif
 }
 
 void BauSystemBDevice::groupValueReadAppLayerConfirm(uint16_t asap, Priority priority, HopCountType hopType, const SecurityControl &secCtrl, uint8_t* data,
@@ -319,3 +369,229 @@ void BauSystemBDevice::softRestart()
     if (_transLayer.hasOpenConnection())
         _transLayer.disconnectRequest(_transLayer.connectionPeer(), SystemPriority);
 }
+
+#ifdef KNX_GO_DIAGNOSTICS
+// PID_GO_DIAGNOSTICS, 03_05_01 4.8.1 p.124-144. Return codes 4.8.1.1.6/4.8.1.1.7 p.126-131: E_ERROR FFh alone, every
+// other code with the ServiceID of the request. Checked in this order: reserved octet, ServiceID, length of the fixed
+// field, flags and group address (01h, 03h), Operation Mode, GO number, config flags, value size.
+static void goResult(uint8_t* resultData, uint8_t& resultLength, uint8_t returnCode, uint8_t serviceId)
+{
+    resultData[0] = returnCode;
+    resultData[1] = serviceId;
+    resultLength = 2;
+}
+
+static void goError(uint8_t* resultData, uint8_t& resultLength)
+{
+    resultData[0] = 0xFF; // E_ERROR
+    resultLength = 1;
+}
+
+// Octets of the value of go in commands and responses; below one octet right aligned in one (4.8.1.1.3 p.125).
+static uint8_t goValueOctets(GroupObject& go)
+{
+    const size_t size = go.sizeInTelegram();
+    return size == 0 ? 1 : (uint8_t)size;
+}
+
+// E_GD_GO_STATUS_VALUE 21h (Figure 24 p.127): ServiceID, GO number, GO status, value.
+void BauSystemBDevice::goStatusValue(uint8_t serviceId, uint16_t asap, uint8_t* resultData, uint8_t& resultLength)
+{
+    GroupObject& go = _groupObjTable.get(asap);
+    const uint8_t n = goValueOctets(go);
+    if (5u + n > resultLength)
+        return goError(resultData, resultLength);
+    resultData[0] = 0x21;
+    resultData[1] = serviceId;
+    resultData[2] = (uint8_t)(asap >> 8);
+    resultData[3] = (uint8_t)asap;
+    resultData[4] = go.diagnosticStatus();
+    memcpy(&resultData[5], go.valueRef(), n);
+    resultLength = 5 + n;
+}
+
+// 01h Send A_GroupValue_Write (4.8.1.3.3 p.133-136) and 03h Send A_GroupValue_Read (4.8.1.3.5 p.138-140).
+void BauSystemBDevice::goSendOnAddress(uint8_t serviceId, uint8_t* info, uint8_t infoLength, uint8_t* resultData, uint8_t& resultLength)
+{
+    const uint8_t flags = info[0];
+    // Bit 7 selector (01h only), reserved bits 0, conf only together with auth (Table 37 p.136, Table 39 p.140).
+    const uint8_t reserved = serviceId == 0x01 ? 0x7C : 0xFC;
+    if ((flags & reserved) != 0 || (flags & 0x03) == 0x02)
+        return goResult(resultData, resultLength, 0xF8, serviceId); // E_DATA_VOID
+
+    const uint16_t tsap = _addrTable.getTsap((uint16_t)(info[1] << 8 | info[2]));
+    if (tsap == 0)
+        return goResult(resultData, resultLength, 0xF8, serviceId); // unknown group address
+
+    SecurityControl security;
+    security.toolAccess = false;
+    security.dataSecurity = DataSecurity::None;
+    if (flags & 0x01)
+    {
+#ifdef USE_DATASECURE
+        if (_secIfObj.groupKey(tsap) == nullptr)
+            return goResult(resultData, resultLength, 0xF8, serviceId); // no group key for the address
+        security.dataSecurity = (flags & 0x02) ? DataSecurity::AuthConf : DataSecurity::Auth;
+#else
+        return goResult(resultData, resultLength, 0xF8, serviceId); // no group key without Data Secure
+#endif
+    }
+
+    // Run state Terminated: group communication is held, as in sendNextGroupTelegram and the indications.
+    if (_appProgram.applicationStopped())
+        return goError(resultData, resultLength);
+
+    if (serviceId == 0x01)
+    {
+        uint8_t* value = info + 3;
+        const uint8_t n = infoLength - 3;
+        // Selector 0 and one octet below 64: in the six bits behind the APCI (p.135).
+        const bool inApci = (flags & 0x80) == 0 && n == 1 && value[0] < 64;
+        _appLayer.groupValueTsapRequest(tsap, LowPriority, security, value, inApci ? 0 : n);
+    }
+    else
+        _appLayer.groupValueTsapRequest(tsap, LowPriority, security, nullptr, 0);
+
+    // The return code does not depend on the transmission (p.135, p.139).
+    goResult(resultData, resultLength, 0x00, serviceId);
+}
+
+void BauSystemBDevice::goDiagnosticsCommand(uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength)
+{
+    if (length < 2 || data[0] != 0x00)
+        return goError(resultData, resultLength);
+
+    const uint8_t serviceId = data[1];
+    uint8_t* info = data + 2;
+    const uint8_t infoLength = length - 2;
+    // Table 35 p.131; for an unknown command nothing behind the ServiceID is looked at (p.130).
+    if (serviceId > 0x04)
+        return goResult(resultData, resultLength, 0xF2, serviceId);
+
+    switch (serviceId)
+    {
+        case 0x00: // GO number, value: a missing value is a size mismatch (Table 36 p.133)
+            if (infoLength < 2)
+                return goError(resultData, resultLength);
+            break;
+        case 0x01: // flags, address, data: without data E_DATA_VOID (Table 37 p.136)
+            if (infoLength < 2)
+                return goError(resultData, resultLength);
+            if (infoLength < 4)
+                return goResult(resultData, resultLength, 0xF8, serviceId);
+            return goSendOnAddress(serviceId, info, infoLength, resultData, resultLength);
+        case 0x03: // flags, address
+            if (infoLength != 3)
+                return goError(resultData, resultLength);
+            return goSendOnAddress(serviceId, info, infoLength, resultData, resultLength);
+        default: // 02h GO number, 04h sender IA
+            if (infoLength != 2)
+                return goError(resultData, resultLength);
+            break;
+    }
+
+    const uint16_t word = (uint16_t)(info[0] << 8 | info[1]);
+    if (serviceId == 0x04)
+    {
+        // Diagnostic Mode only (Table 34 p.131); E_SUCCESS and E_COMMAND_IMPOSSIBLE with the ServiceID (p.141).
+        if (!_appProgram.diagnosticMode())
+            return goResult(resultData, resultLength, 0xF3, serviceId);
+        _appProgram.limitGroupSenders(word);
+        return goResult(resultData, resultLength, 0x00, serviceId);
+    }
+
+    if (word == 0 || word > _groupObjTable.entryCount())
+        return goResult(resultData, resultLength, 0xA1, serviceId); // E_GD_GO_VOID
+
+    // Run state Terminated: group communication is held, as in sendNextGroupTelegram and the indications.
+    if (_appProgram.applicationStopped())
+        return goError(resultData, resultLength);
+
+    GroupObject& go = _groupObjTable.get(word);
+    if (serviceId == 0x00)
+    {
+        // 4.8.1.3.2 p.132: an accepted A_GroupValue_Write for this GO, subject to its config flags; not to Permissions and
+        // Roles, but never weaker than the group services (4.8.1 p.124).
+        bool allowed = go.communicationEnable() && go.writeEnable();
+#ifdef USE_DATASECURE
+        const DataSecurity request = _functionPropertySecurity != nullptr ? _functionPropertySecurity->dataSecurity : DataSecurity::None;
+        if (request < _secIfObj.getGroupObjectSecurity(word))
+            allowed = false;
+#endif
+        if (!allowed)
+            return goResult(resultData, resultLength, 0xA2, serviceId); // E_GD_CONFIG_FLAGS
+
+        const uint8_t n = goValueOctets(go);
+        if (infoLength - 2 != n)
+            return goResult(resultData, resultLength, 0xA3, serviceId); // E_GD_GO_SIZE_MISMATCH
+
+        if (5u + n > resultLength)
+            return goError(resultData, resultLength); // the 21h response would not fit: change nothing
+        uint8_t* value = info + 2;
+        // Value field types 0-6 are 1 to 7 bits; the unused upper bits are ignored (4.8.1.1.3 p.125).
+        const uint8_t code = (uint8_t)(_groupObjTable.descriptor(word) & 0xFF);
+        if (code < 7)
+            value[0] &= (uint8_t)((1u << (code + 1)) - 1);
+        updateGroupObject(go, value, n);
+        return goStatusValue(serviceId, word, resultData, resultLength);
+    }
+
+    // 02h (4.8.1.3.4 p.136): the normal transmission, subject to the C and T flags.
+    if (!go.communicationEnable() || !go.transmitEnable())
+        return goResult(resultData, resultLength, 0xA2, serviceId);
+    // Without a linked address the transmission fails at once (p.137 EXAMPLE 19).
+    stackFlag(go, _assocTable.translateAsap(word) < 0 ? Error : WriteRequest);
+    goStatusValue(serviceId, word, resultData, resultLength);
+}
+
+void BauSystemBDevice::goDiagnosticsState(uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength)
+{
+    if (length < 2 || data[0] != 0x00)
+        return goError(resultData, resultLength);
+
+    const uint8_t serviceId = data[1];
+    // Table 41 p.141.
+    if (serviceId > 0x01)
+        return goResult(resultData, resultLength, 0xF2, serviceId);
+    if (length != 4)
+        return goError(resultData, resultLength);
+
+    const uint16_t asap = (uint16_t)(data[2] << 8 | data[3]);
+    if (asap == 0 || asap > _groupObjTable.entryCount())
+        return goResult(resultData, resultLength, 0xA1, serviceId);
+
+    // R01h Get local GO value (4.8.1.4.3 p.143): no flag changes, no config or security check.
+    if (serviceId == 0x01)
+        return goStatusValue(serviceId, asap, resultData, resultLength);
+
+    // R00h Get GO Config (Figure 22-23 p.126): high octet of the descriptor in bits 0-7, auth bit 8, conf bit 9, linked
+    // bit 10, value field type, DPT 00000000h = unknown.
+    if (resultLength < 11)
+        return goError(resultData, resultLength);
+    const uint16_t descriptor = _groupObjTable.descriptor(asap);
+    uint16_t config = descriptor >> 8;
+#ifdef USE_DATASECURE
+    const DataSecurity security = _secIfObj.getGroupObjectSecurity(asap);
+    if (security == DataSecurity::Auth)
+        config |= 0x0100;
+    else if (security == DataSecurity::AuthConf)
+        config |= 0x0300;
+#endif
+    if (_assocTable.translateAsap(asap) >= 0)
+        config |= 0x0400;
+    resultData[0] = 0x20;
+    resultData[1] = serviceId;
+    resultData[2] = (uint8_t)(asap >> 8);
+    resultData[3] = (uint8_t)asap;
+    resultData[4] = (uint8_t)(config >> 8);
+    resultData[5] = (uint8_t)config;
+    resultData[6] = (uint8_t)descriptor;
+    memset(&resultData[7], 0, 4);
+    resultLength = 11;
+}
+
+bool BauSystemBDevice::groupSenderAllowed(uint16_t source)
+{
+    return _appProgram.groupSenderAllowed(source);
+}
+#endif
