@@ -61,7 +61,7 @@ void SecureApplicationLayer::dataGroupIndication(HopCountType hopType, Priority 
         uint16_t plainApduLength = apdu.length() - 3 - 6 - 4; // secureAdsuLength - sizeof(tpci,apci,scf) - sizeof(seqNum) - sizeof(mac)
         CemiFrame plainFrame(plainApduLength);
         // Decrypt secure APDU
-        if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl))
+        if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, true))
         {
             // Process decrypted inner APDU
             ApplicationLayer::dataGroupIndication(hopType, priority, tsap, plainFrame.apdu(), secCtrl);
@@ -95,7 +95,7 @@ void SecureApplicationLayer::dataGroupConfirm(AckType ack, HopCountType hopType,
         uint16_t plainApduLength = apdu.length() - 3 - 6 - 4; // secureAdsuLength - sizeof(tpci,apci,scf) - sizeof(seqNum) - sizeof(mac)
         CemiFrame plainFrame(plainApduLength);
         // Decrypt secure APDU
-        if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl))
+        if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, false))
         {
             // Process decrypted inner APDU
             ApplicationLayer::dataGroupConfirm(ack, hopType, priority, tsap, plainFrame.apdu(), secCtrl, status);
@@ -123,7 +123,7 @@ void SecureApplicationLayer::dataBroadcastIndication(HopCountType hopType, Prior
         uint16_t plainApduLength = apdu.length() - 3 - 6 - 4; // secureAdsuLength - sizeof(tpci,apci,scf) - sizeof(seqNum) - sizeof(mac)
         CemiFrame plainFrame(plainApduLength);
         // Decrypt secure APDU
-        if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl))
+        if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, true))
         {
             // Process decrypted inner APDU
             ApplicationLayer::dataBroadcastIndication(hopType, priority, source, plainFrame.apdu(), secCtrl);
@@ -157,7 +157,7 @@ void SecureApplicationLayer::dataBroadcastConfirm(AckType ack, HopCountType hopT
         uint16_t plainApduLength = apdu.length() - 3 - 6 - 4; // secureAdsuLength - sizeof(tpci,apci,scf) - sizeof(seqNum) - sizeof(mac)
         CemiFrame plainFrame(plainApduLength);
         // Decrypt secure APDU
-        if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl))
+        if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, false))
         {
             // Process decrypted inner APDU
             ApplicationLayer::dataBroadcastConfirm(ack, hopType, priority, plainFrame.apdu(), secCtrl, status);
@@ -184,7 +184,7 @@ void SecureApplicationLayer::dataSystemBroadcastIndication(HopCountType hopType,
         uint16_t plainApduLength = apdu.length() - 3 - 6 - 4; // secureAdsuLength - sizeof(tpci,apci,scf) - sizeof(seqNum) - sizeof(mac)
         CemiFrame plainFrame(plainApduLength);
         // Decrypt secure APDU
-        if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl))
+        if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, true))
         {
             // Process decrypted inner APDU
             ApplicationLayer::dataSystemBroadcastIndication(hopType, priority, source, plainFrame.apdu(), secCtrl);
@@ -218,7 +218,7 @@ void SecureApplicationLayer::dataSystemBroadcastConfirm(HopCountType hopType, Pr
         uint16_t plainApduLength = apdu.length() - 3 - 6 - 4; // secureAdsuLength - sizeof(tpci,apci,scf) - sizeof(seqNum) - sizeof(mac)
         CemiFrame plainFrame(plainApduLength);
         // Decrypt secure APDU
-        if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl))
+        if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, false))
         {
             // Process decrypted inner APDU
             ApplicationLayer::dataSystemBroadcastConfirm(hopType, priority, plainFrame.apdu(), secCtrl, status);
@@ -246,7 +246,7 @@ void SecureApplicationLayer::dataIndividualIndication(HopCountType hopType, Prio
         uint16_t plainApduLength = apdu.length() - 3 - 6 - 4; // secureAdsuLength - sizeof(tpci,apci,scf) - sizeof(seqNum) - sizeof(mac)
         CemiFrame plainFrame(plainApduLength);
         // Decrypt secure APDU
-        if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl))
+        if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, true))
         {
             // Process decrypted inner APDU
             ApplicationLayer::dataIndividualIndication(hopType, priority, source, plainFrame.apdu(), secCtrl);
@@ -280,7 +280,7 @@ void SecureApplicationLayer::dataIndividualConfirm(AckType ack, HopCountType hop
         uint16_t plainApduLength = apdu.length() - 3 - 6 - 4; // secureAdsuLength - sizeof(tpci,apci,scf) - sizeof(seqNum) - sizeof(mac)
         CemiFrame plainFrame(plainApduLength);
         // Decrypt secure APDU
-        if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl))
+        if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, false))
         {
             // Process decrypted inner APDU
             ApplicationLayer::dataIndividualConfirm(ack, hopType, priority, source, apdu, secCtrl, status);
@@ -310,7 +310,7 @@ void SecureApplicationLayer::dataConnectedIndication(Priority priority, uint16_t
         uint16_t plainApduLength = apdu.length() - 3 - 6 - 4; // secureAdsuLength - sizeof(tpci,apci,scf) - sizeof(seqNum) - sizeof(mac)
         CemiFrame plainFrame(plainApduLength);
         // Decrypt secure APDU
-        if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl))
+        if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, true))
         {
             // Process decrypted inner APDU
             ApplicationLayer::dataConnectedIndication(priority, tsap, plainFrame.apdu(), secCtrl);
@@ -599,8 +599,6 @@ uint64_t SecureApplicationLayer::lastValidSequenceNumber(bool toolAccess, uint16
     if (toolAccess)
     {
         // TODO: check if we really have to support multiple tools at the same time
-        if (srcAddr == _deviceObj.individualAddress())
-            return _sequenceNumberToolAccess;
         return _lastValidSequenceNumberTool;
     }
     else
@@ -809,8 +807,12 @@ void SecureApplicationLayer::receivedSyncResponse(uint16_t remote, const Securit
     _pendingOutgoingSyncRequests.erase(remoteAddr);
 }
 
-bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLength, uint16_t srcAddr, uint16_t dstAddr, bool dstAddrIsGroupAddr, uint8_t tpci, uint8_t* secureAsdu, SecurityControl& secCtrl, bool systemBcast)
+bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLength, uint16_t srcAddr, uint16_t dstAddr, bool dstAddrIsGroupAddr, uint8_t tpci, uint8_t* secureAsdu, SecurityControl& secCtrl, bool systemBcast, bool fromBus)
 {
+    // Own IA as source from the bus: an address duplicate or a copy of an own frame (03_05_01 4.2.14.6 p.35), ignored
+    if (fromBus && srcAddr == _deviceObj.individualAddress())
+        return false;
+
     const uint8_t* pBuf;
     uint8_t scf;
 
@@ -858,7 +860,7 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
 
     if (service == kSecureDataPdu)
     {
-        if (srcAddr != _deviceObj.individualAddress())
+        if (fromBus)
         {
             uint64_t expectedSeqNumber = lastValidSequenceNumber(toolAccess, srcAddr) + 1;
 
@@ -1021,17 +1023,8 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
         }
         else
         {
-            if (srcAddr == _deviceObj.individualAddress())
-            {
-                print("Update our next ");
-                print(toolAccess ? "tool access" : "");
-                print(" seq from ");
-                print(srcAddr, HEX);
-                print(" -> (+1) ");
-                println(receivedSeqNumber,HEX);
-                updateSequenceNumber(toolAccess, receivedSeqNumber + 1);
-            }
-            else
+            // The confirmation of our own frame changes nothing: createSecureApdu() already advanced Sequence Number Sending.
+            if (fromBus)
             {
                 print("Update last valid ");
                 print(toolAccess ? "tool access" : "");
@@ -1047,7 +1040,7 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
     return true;
 }
 
-bool SecureApplicationLayer::decodeSecureApdu(APDU& secureApdu, APDU& plainApdu, SecurityControl& secCtrl)
+bool SecureApplicationLayer::decodeSecureApdu(APDU& secureApdu, APDU& plainApdu, SecurityControl& secCtrl, bool fromBus)
 {
     // Decode secure APDU
 
@@ -1074,7 +1067,7 @@ bool SecureApplicationLayer::decodeSecureApdu(APDU& secureApdu, APDU& plainApdu,
 
     // FIXME: when cEMI class is refactored, there might be additional info fields in cEMI (fixed APDU_LPDU_DIFF)
     // We are starting from TPCI octet (including): plainApdu.frame().data()+APDU_LPDU_DIFF
-    if (decrypt(plainApdu.frame().data()+APDU_LPDU_DIFF, plainApdu.length()+1, srcAddress, dstAddress, isDstAddrGroupAddr, tpci, secureApdu.data()+1, secCtrl, isSystemBroadcast))
+    if (decrypt(plainApdu.frame().data()+APDU_LPDU_DIFF, plainApdu.length()+1, srcAddress, dstAddress, isDstAddrGroupAddr, tpci, secureApdu.data()+1, secCtrl, isSystemBroadcast, fromBus))
     {
         println("decodeSecureApdu: Plain APDU: ");
         plainApdu.frame().apdu().printPDU();
