@@ -44,6 +44,9 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
     RouteTrace& getRouteTrace() { return _netLayer.routeTrace(); }
 #endif
 
+    /** @brief Extra routing rules: ETS rules from PID_CUSTOM_ROUTE_RULES and the temporary ones. Main loop only. */
+    RouteRules& getRouteRules() { return _routeRules; }
+
     IpDataLinkLayer* getPrimaryDataLinkLayer();
     TpUartDataLinkLayer* getSecondaryDataLinkLayer();
 
@@ -82,6 +85,7 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
     KnxIpCounters _counters; // declared first: _ipParameters takes its address
     RouterObject _routerObj;
     IpParameterObject _ipParameters;
+    RouteRules _routeRules;
 #ifdef KNX_LTE_ROUTING
     LteRoutingTableObject _lteObj; // object type 7, 03_05_01 4.6; mandatory for 091Ah (06 Profiles A.3.1 p.151)
 #endif

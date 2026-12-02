@@ -8,6 +8,7 @@
 #include "network_layer.h"
 #include "knx_ip_counters.h"
 #include "route_trace.h" // RouteReason always; RouteTrace only with OPENKNX_ROUTE_TRACE
+#include "route_rules.h" // defines nothing unless KNX_IS_ROUTER is set
 
 class DeviceObject;
 class RouterObject;
@@ -57,6 +58,10 @@ class NetworkLayerCoupler : public NetworkLayer
     /** @brief The routing decisions of this coupler. Lives here because this is where they are made. */
     RouteTrace& routeTrace() { return _trace; }
 #endif
+#ifdef KNX_IS_ROUTER
+    /** @brief Extra rules checked before the filter table; null leaves the decision to the filter table. */
+    void routeRules(RouteRules* rules) { _rules = rules; }
+#endif
 
   private:
     /** @brief Whether Stop holds the coupling, i.e. a frame carried from one interface to the other.
@@ -71,6 +76,9 @@ class NetworkLayerCoupler : public NetworkLayer
 #endif
 #ifdef OPENKNX_ROUTE_TRACE
     RouteTrace _trace;
+#endif
+#ifdef KNX_IS_ROUTER
+    RouteRules* _rules = nullptr;
 #endif
 
     enum CouplerType
@@ -116,7 +124,7 @@ class NetworkLayerCoupler : public NetworkLayer
     /** @brief Whether the sender's address belongs to the other side of the coupler; diagnosis only. */
     bool senderOnOtherSide(uint16_t source, uint8_t srcIfIndex);
     void traceDecision(RouteTrace::Decision dec, RouteReason why, uint8_t srcIfIndex, bool group, uint8_t hop,
-                       uint16_t source, uint16_t destination);
+                       uint16_t source, uint16_t destination, uint8_t rule = 0);
 #endif
 
     /** @brief Records the interface a partner's frame to this device arrived on (03_03_03 2.4.2.4.1 b). */

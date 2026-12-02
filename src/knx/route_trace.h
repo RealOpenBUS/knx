@@ -21,7 +21,8 @@ enum class RouteReason : uint8_t
     IpSystemBroadcast,   // 0533h frame: IP system broadcast routing off or service not eligible
     HopCount,            // hop count 0 on arrival
     Halted,              // application stopped, coupling held
-    NotSent              // routed, but the other data link layer refused it at once (full queue, no memory, not ready, too long)
+    NotSent,             // routed, but the other data link layer refused it at once (full queue, no memory, not ready, too long)
+    Rule                 // an extra routing rule decided (Entry::rule names it)
 };
 
 #ifdef OPENKNX_ROUTE_TRACE
@@ -56,8 +57,9 @@ class RouteTrace
         uint8_t flags; // decision | toIp << 3 | group << 4 | hop << 5
         RouteReason why;
         bool topo;     // sender belongs to the other side of the coupler (diagnosis only)
+        uint8_t rule;  // number of the deciding extra rule with RouteReason::Rule, else 0
     };
-    static_assert(sizeof(Entry) == 12, "why and topo live in the padding of the 9-octet entry");
+    static_assert(sizeof(Entry) == 12, "why, topo and rule live in the padding of the 9-octet entry");
 
     // Field order matters: count first packs the struct into 8 bytes instead of 12.
     struct Top
@@ -68,7 +70,8 @@ class RouteTrace
     };
 
     /** @brief One decision. Called from the routing path, so it only stores. */
-    void record(Decision dec, RouteReason why, bool toIp, bool group, uint8_t hop, uint16_t src, uint16_t dst, bool topo)
+    void record(Decision dec, RouteReason why, bool toIp, bool group, uint8_t hop, uint16_t src, uint16_t dst, bool topo,
+                uint8_t rule = 0)
     {
         Entry &e = _entries[_next];
         const uint32_t now = _now();
@@ -78,6 +81,7 @@ class RouteTrace
         e.flags = (uint8_t)(dec | (toIp ? 0x08 : 0) | (group ? 0x10 : 0) | ((hop & 0x07) << 5));
         e.why = why;
         e.topo = topo;
+        e.rule = rule;
         _next = (uint8_t)((_next + 1) % TRACE_SIZE);
         if (_count < TRACE_SIZE) _count++;
         if (topo)
@@ -111,6 +115,7 @@ class RouteTrace
             case RouteReason::HopCount: return "hop";
             case RouteReason::Halted: return "stop";
             case RouteReason::NotSent: return "tx";
+            case RouteReason::Rule: return "rule";
             default: return "";
         }
     }

@@ -171,6 +171,7 @@ enum PropertyID
     PID_TUNNELLING_USERS = 97,
     PID_CUSTOM_RESERVED_TUNNELS_CTRL = 201, // custom propertiy to control the stacks behaviour for reserverd tunnels, not in Spec (PID >= 200)
     PID_CUSTOM_RESERVED_TUNNELS_IP = 202, // custom propertiy to control the stacks behaviour for reserverd tunnels, not in Spec (PID >= 200)
+    PID_CUSTOM_ROUTE_RULES = 203, // custom property, router only: extra routing rules checked before the filter table (route_rules.h)
 
     /** cEMI Server Object */
     PID_MEDIUM_TYPE = 51,

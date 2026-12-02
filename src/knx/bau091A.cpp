@@ -48,6 +48,9 @@ Bau091A::Bau091A(Platform& platform)
     _netLayer.lteObj(_lteObj);
 #endif
 
+    _routeRules.source(_ipParameters);
+    _netLayer.routeRules(&_routeRules);
+
     // One counter object behind every point that puts a telegram on IP or TP.
     _netLayer.setCounters(&_counters);
     _dlLayerPrimary.setCounters(&_counters);
@@ -192,6 +195,8 @@ bool Bau091A::networkChanged(bool afterOutage)
 
 void Bau091A::loop()
 {
+    // First, so the first telegram after the start already meets the ETS rules; ends expired temporary rules.
+    _routeRules.loop(millis());
     // The secondary socket follows the IP SBC routing mode, which expires 20 s after the enable (03_05_01 4.5.16.1.1).
     _dlLayerPrimary.enableSystemBroadcast(_routerObj.isIpSbcRoutingEnabled());
 

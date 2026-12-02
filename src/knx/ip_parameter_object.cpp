@@ -5,6 +5,7 @@
 #include "bits.h"
 #include "data_property.h"
 #include "callback_property.h"
+#include "route_rules.h"
 #ifdef KNX_IP_SECURE
 #include <string.h>
 #include "function_property.h"
@@ -241,6 +242,10 @@ IpParameterObject::IpParameterObject(DeviceObject& deviceObject, Platform& platf
                 return count;
             }),
 #endif
+#ifdef KNX_IS_ROUTER
+        // Extra routing rules from the ETS project, 6 octets each (route_rules.h); persisted with this object.
+        new DataProperty(PID_CUSTOM_ROUTE_RULES, true, PDT_GENERIC_06, RouteRules::kEtsRules, ReadLv3 | WriteLv3),
+#endif
         new DataProperty(PID_TTL, true, PDT_UNSIGNED_CHAR, 1, ReadLv3 | WriteLv3, (uint8_t)16),
         new CallbackProperty<IpParameterObject>(this, PID_KNXNETIP_DEVICE_CAPABILITIES, false, PDT_BITSET16, 1, ReadLv3 | WriteLv0,
             [](IpParameterObject* io, uint16_t start, uint8_t count, uint8_t* data) -> uint8_t 
@@ -425,6 +430,11 @@ const uint8_t* IpParameterObject::restoreRecord(const uint8_t* buffer, bool lega
                        prop->Id() == PID_TUNNELLING_USERS))
             continue;
 #endif
+#ifdef KNX_IS_ROUTER
+        // An apiVersion 2 image has no record of the routing rules: the property keeps no element.
+        if (legacy && prop->Id() == PID_CUSTOM_ROUTE_RULES)
+            continue;
+#endif
 #ifndef KNX_IS_ROUTER
         // An apiVersion 2 image may still hold PID_ROUTING_MULTICAST_ADDRESS here (stored on every mask until
         // f781eec): 00 01 and a multicast address E0h-EFh, then the TTL record 00 01. Its value is dropped.
@@ -465,7 +475,7 @@ const uint8_t* IpParameterObject::restoreRecord(const uint8_t* buffer, bool lega
     return buffer;
 }
 
-/** @brief restore() of an apiVersion 2 image, which may still hold PID_ROUTING_MULTICAST_ADDRESS (not on a router). */
+/** @brief restore() of an apiVersion 2 image: without the routing rules, on a non-router maybe with PID_ROUTING_MULTICAST_ADDRESS. */
 const uint8_t* IpParameterObject::restoreLegacy(const uint8_t* buffer)
 {
     return restoreRecord(buffer, true);
@@ -936,6 +946,7 @@ void IpParameterObject::masterReset(EraseCode eraseCode, uint8_t channel)
         pushInt(DEFAULT_MULTICAST_ADDR, v);
         mcast->write((uint16_t)1, (uint8_t)1, v);
     }
+    clearProperty(property(PID_CUSTOM_ROUTE_RULES));
 #endif
 #ifdef KNX_TUNNELING
     clearProperty(property(PID_ADDITIONAL_INDIVIDUAL_ADDRESSES));

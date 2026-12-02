@@ -284,11 +284,52 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
     if(prop_lcconfig)
         prop_lcconfig->read(lcconfig);
     
-    
+    // Extra rules before the filter table, first match decides: a deny ends here, an allow skips the filter table only.
+    bool ruleAllows = false;
+#ifdef OPENKNX_ROUTE_TRACE
+    uint8_t traceRule = 0;
+#endif
+#ifdef KNX_IS_ROUTER
 #ifdef KNX_LTE_ROUTING
-    if(addrType == AddressType::GroupAddress && destination != 0 && !lteDecided)
+    // an LTE-HEE frame is decided by the LTE Address Routing Table alone; its zone address is no group address of a rule
+    if (!lteDecided && _rules != nullptr && _rules->active())
 #else
-    if(addrType == AddressType::GroupAddress && destination != 0) // destination == 0 means broadcast and must not be filtered with the GroupAddresses
+    if (_rules != nullptr && _rules->active())
+#endif
+    {
+        uint16_t ruleId = 0;
+        const RouteRules::Verdict verdict = _rules->check(interfaceIndex == kPrimaryIfIndex, addrType == AddressType::GroupAddress,
+                                                          source, destination, npdu, ruleId);
+        if (verdict == RouteRules::Deny)
+        {
+            if (_counters != nullptr)
+            {
+                if (interfaceIndex == kPrimaryIfIndex)
+                    _counters->incrementFilteredToIp();
+                else
+                    _counters->incrementFilteredToKnx();
+            }
+#ifdef OPENKNX_ROUTE_TRACE
+            traceDecision(RouteTrace::FILTERED, RouteReason::Rule, sourceInterfaceIndex, traceGroup, hopIn, source, destination,
+                          (uint8_t)ruleId);
+#endif
+            return;
+        }
+        if (verdict == RouteRules::Allow)
+        {
+            ruleAllows = true;
+            why = RouteReason::Rule;
+#ifdef OPENKNX_ROUTE_TRACE
+            traceRule = (uint8_t)ruleId;
+#endif
+        }
+    }
+#endif
+
+#ifdef KNX_LTE_ROUTING
+    if(addrType == AddressType::GroupAddress && destination != 0 && !lteDecided && !ruleAllows)
+#else
+    if(addrType == AddressType::GroupAddress && destination != 0 && !ruleAllows) // destination == 0 means broadcast and must not be filtered with the GroupAddresses
 #endif
     {
         // Decided on the lcgrpconfig read above, so the reason belongs to the same read as the verdict.
@@ -395,7 +436,7 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
     // Recorded after the send: a frame the other side refused (full queue, no memory, not ready) shows as such.
     const bool sent = _netLayerEntities[interfaceIndex].sendDataRequest(npdu, ack, destination, source, priority, addrType, broadcastType, doNotRepeat);
     traceDecision(sent ? RouteTrace::ROUTED : RouteTrace::NOT_SENT, sent ? why : RouteReason::NotSent, sourceInterfaceIndex,
-                  traceGroup, hopIn, source, destination);
+                  traceGroup, hopIn, source, destination, sent ? traceRule : (uint8_t)0);
 #else
     (void)why;
     _netLayerEntities[interfaceIndex].sendDataRequest(npdu, ack, destination, source, priority, addrType, broadcastType, doNotRepeat);
@@ -423,9 +464,9 @@ bool NetworkLayerCoupler::senderOnOtherSide(uint16_t source, uint8_t srcIfIndex)
 }
 
 void NetworkLayerCoupler::traceDecision(RouteTrace::Decision dec, RouteReason why, uint8_t srcIfIndex, bool group, uint8_t hop,
-                                        uint16_t source, uint16_t destination)
+                                        uint16_t source, uint16_t destination, uint8_t rule)
 {
-    _trace.record(dec, why, srcIfIndex == kSecondaryIfIndex, group, hop, source, destination, senderOnOtherSide(source, srcIfIndex));
+    _trace.record(dec, why, srcIfIndex == kSecondaryIfIndex, group, hop, source, destination, senderOnOtherSide(source, srcIfIndex), rule);
 }
 #endif
 
