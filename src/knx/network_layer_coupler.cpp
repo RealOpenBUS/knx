@@ -265,6 +265,24 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
     // and a loop would not line up as 6,5,4...0 in the list.
     const uint8_t hopIn = npdu.hopCount();
     const bool traceGroup = (addrType == AddressType::GroupAddress);
+
+    // Before any routing decision: a blocked sender is dropped, a copy of a group telegram routed shortly before
+    // is recognised by its lower hop count.
+    static_assert(APDU_TPDU_DIFF == 0, "the TPDU starts one octet before APDU::data()");
+    RouteLoopGuard::Seen loopSeen;
+    if (_loopGuard.arrival(loopSeen, traceGroup, source, destination, npduIn.frame().apdu().data() - 1,
+                           (uint16_t)(npduIn.octetCount() + 1), hopIn))
+    {
+        if (_counters != nullptr)
+        {
+            if (interfaceIndex == kPrimaryIfIndex)
+                _counters->incrementFilteredToIp();
+            else
+                _counters->incrementFilteredToKnx();
+        }
+        traceDecision(RouteTrace::FILTERED, RouteReason::Loop, sourceInterfaceIndex, traceGroup, hopIn, source, destination);
+        return;
+    }
 #endif
 
     uint8_t lcconfig = LCCONFIG::PHYS_FRAME_ROUT | LCCONFIG::PHYS_REPEAT | LCCONFIG::BROADCAST_REPEAT | LCCONFIG::GROUP_IACK_ROUT | LCCONFIG::PHYS_IACK_NORMAL; // default value from spec. in case prop is not availible.
@@ -449,6 +467,7 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
     }
 
 #ifdef OPENKNX_ROUTE_TRACE
+    _loopGuard.routed(loopSeen, source, destination, npdu.hopCount());
     // Recorded after the send: a frame the other side refused (full queue, no memory, not ready) shows as such.
     const bool sent = _netLayerEntities[interfaceIndex].sendDataRequest(npdu, ack, destination, source, priority, addrType, broadcastType, doNotRepeat);
     traceDecision(sent ? RouteTrace::ROUTED : RouteTrace::NOT_SENT, sent ? why : RouteReason::NotSent, sourceInterfaceIndex,

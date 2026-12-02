@@ -42,6 +42,8 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
 #ifdef OPENKNX_ROUTE_TRACE
     /** @brief Routing decisions of the coupler network layer. */
     RouteTrace& getRouteTrace() { return _netLayer.routeTrace(); }
+    /** @brief Routing loop detection of the coupler network layer. */
+    RouteLoopGuard& getRouteLoopGuard() { return _netLayer.routeLoopGuard(); }
 #endif
 
     /** @brief Extra routing rules: ETS rules from PID_CUSTOM_ROUTE_RULES and the temporary ones. Main loop only. */

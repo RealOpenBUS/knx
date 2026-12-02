@@ -23,7 +23,8 @@ enum class RouteReason : uint8_t
     Halted,              // application stopped, coupling held
     NotSent,             // routed, but the other data link layer refused it at once (full queue, no memory, not ready, too long)
     Rule,                // an extra routing rule decided (Entry::rule names it)
-    Hand                 // manual operation passed it
+    Hand,                // manual operation passed it
+    Loop                 // sender blocked after a routing loop
 };
 
 #ifdef OPENKNX_ROUTE_TRACE
@@ -39,7 +40,7 @@ class RouteTrace
     enum Decision : uint8_t
     {
         ROUTED = 0,
-        FILTERED = 1,      // not routed by the group, broadcast or IP system broadcast settings (RouteReason says which)
+        FILTERED = 1,      // not routed by the settings, an extra rule or a blocked sender (RouteReason says which)
         HOPCOUNT = 2,      // arrived with hop count 0: it has used up its couplers
         PHYS_LOCKED = 3,   // individual address, forwarding locked by configuration
         PHYS_NOT_ROUTED = 4, // individual address outside the routed range
@@ -118,6 +119,7 @@ class RouteTrace
             case RouteReason::NotSent: return "tx";
             case RouteReason::Rule: return "rule";
             case RouteReason::Hand: return "hand";
+            case RouteReason::Loop: return "loop";
             default: return "";
         }
     }

@@ -10,6 +10,7 @@
 #include "route_trace.h" // RouteReason always; RouteTrace only with OPENKNX_ROUTE_TRACE
 #include "route_rules.h" // defines nothing unless KNX_IS_ROUTER is set
 #include "coupler_hand_mode.h"
+#include "route_guard.h" // defines nothing unless OPENKNX_ROUTE_TRACE is set
 
 class DeviceObject;
 class RouterObject;
@@ -61,6 +62,8 @@ class NetworkLayerCoupler : public NetworkLayer
 #ifdef OPENKNX_ROUTE_TRACE
     /** @brief The routing decisions of this coupler. Lives here because this is where they are made. */
     RouteTrace& routeTrace() { return _trace; }
+    /** @brief Routing loop detection of this coupler. */
+    RouteLoopGuard& routeLoopGuard() { return _loopGuard; }
 #endif
 #ifdef KNX_IS_ROUTER
     /** @brief Extra rules checked before the filter table; null leaves the decision to the filter table. */
@@ -81,6 +84,7 @@ class NetworkLayerCoupler : public NetworkLayer
 #endif
 #ifdef OPENKNX_ROUTE_TRACE
     RouteTrace _trace;
+    RouteLoopGuard _loopGuard;
 #endif
 #ifdef KNX_IS_ROUTER
     RouteRules* _rules = nullptr;
