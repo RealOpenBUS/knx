@@ -730,6 +730,7 @@ void SecureApplicationLayer::sendSyncResponse(uint16_t dstAddr, bool dstAddrIsGr
     if(secure(response.data() + APDU_LPDU_DIFF, kSecureSyncResponse, _deviceObj.individualAddress(), dstAddr, dstAddrIsGroupAddr, tpci, asdu, sizeof(asdu), secCtrl, systemBcast))
     {
         _lastSyncRes = millis();
+        _syncResSent = true;
 
         println("SyncResponse: ");
         response.apdu().printPDU();
@@ -921,7 +922,7 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
             return false;
 
         // if responded to another request within the last 1 second, ignore
-        if ((millis() - _lastSyncRes) < 1000)
+        if (_syncResSent && (millis() - _lastSyncRes) < 1000)
         {
             return false;
         }

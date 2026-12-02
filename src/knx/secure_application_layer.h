@@ -134,7 +134,8 @@ class SecureApplicationLayer :  public ApplicationLayer
 
     bool _syncReqBroadcastIncoming{false};
     bool _syncReqBroadcastOutgoing{false};
-    uint32_t _lastSyncRes;
+    uint32_t _lastSyncRes = 0;
+    bool _syncResSent = false; // the 1 s rule (03_03_07 5.3.2 step 1 p.160) only applies after a first sync.res
 
     Map<Addr, uint64_t, 1> _pendingOutgoingSyncRequests; // Store challenges for outgoing sync requests
     Map<Addr, uint64_t, 1> _pendingIncomingSyncRequests; // Store challenges for incoming sync requests
