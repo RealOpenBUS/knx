@@ -17,6 +17,9 @@ Bau091A::Bau091A(Platform& platform)
     : BauSystemBCoupler(platform),
       _routerObj(memory(), 0x200, 0x2000),  // the Filtertable of 0x091A IP Routers is fixed at 0x200 and 0x2000 long
       _ipParameters(_deviceObj, platform, &_counters),
+#ifdef KNX_LTE_ROUTING
+      _lteObj(memory()),
+#endif
       _dlLayerPrimary(_deviceObj, _ipParameters, _netLayer.getPrimaryInterface(), _platform, *this,
 #ifdef KNX_TUNNELING
                       _ipTunnelServer,
@@ -41,6 +44,9 @@ Bau091A::Bau091A(Platform& platform)
 
     // Mask 091A uses older coupler model 1.x which only uses one router object
     _netLayer.rtObj(_routerObj);
+#ifdef KNX_LTE_ROUTING
+    _netLayer.lteObj(_lteObj);
+#endif
 
     // One counter object behind every point that puts a telegram on IP or TP.
     _netLayer.setCounters(&_counters);
@@ -81,6 +87,10 @@ Bau091A::Bau091A(Platform& platform)
     _memory.addSaveRestore(&_routerObj);
 
     _memory.addSaveRestore(&_ipParameters);
+#ifdef KNX_LTE_ROUTING
+    // A new record: the NVM layout word changes, an image of a build without it is not restored.
+    _memory.addSaveRestore(&_lteObj);
+#endif
 
 #ifdef KNX_TUNNELING
     _ipTunnelServer.setKnxBusState(&_dlLayerSecondary); // CONNECTIONSTATE reports the TP side
@@ -105,6 +115,9 @@ Bau091A::Bau091A(Platform& platform)
 #endif
 #ifdef USE_CEMI_SERVER
         &_cemiServerObject,  // next  cEMI Server Object
+#endif
+#ifdef KNX_LTE_ROUTING
+        &_lteObj,            // last  LTE Address Routing Table Object: appended, the indices before it stay
 #endif
     };
     static_assert(sizeof(objects) / sizeof(objects[0]) <= KNX_MAX_INTERFACE_OBJECTS, "PID_IO_LIST is too short");
@@ -135,6 +148,10 @@ InterfaceObject* Bau091A::getInterfaceObject(ObjectType objectType, uint16_t obj
         case OT_CEMI_SERVER:
             return &_cemiServerObject;
 #endif
+#ifdef KNX_LTE_ROUTING
+        case OT_LTE_ADDR_ROUTING_TABLE:
+            return &_lteObj;
+#endif
         default:
             return nullptr;
     }
@@ -147,6 +164,9 @@ void Bau091A::doMasterReset(EraseCode eraseCode, uint8_t channel)
 
     _ipParameters.masterReset(eraseCode, channel);
     _routerObj.masterReset(eraseCode, channel);
+#ifdef KNX_LTE_ROUTING
+    _lteObj.masterReset(eraseCode, channel);
+#endif
 }
 
 bool Bau091A::enabled()

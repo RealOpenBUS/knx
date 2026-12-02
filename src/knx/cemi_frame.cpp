@@ -473,7 +473,11 @@ bool CemiFrame::valid() const
         return false;
     }
     if ((_ctrl1[0] & 0x40) > 0 // Bit 6 has do be 0
+#ifdef KNX_LTE_ROUTING
+        || ((_ctrl1[1] & 0xF) > 0 && !isLteHee()) // only standard or extended frames, or LTE-HEE frames on a router
+#else
         || (_ctrl1[1] & 0xF) > 0 // only standard or extended frames
+#endif
         || _npdu.octetCount() == 0xFF // not allowed
         || (_npdu.octetCount() > 15 && frameType() == StandardFrame)
         ){
@@ -483,7 +487,11 @@ bool CemiFrame::valid() const
         if ((_ctrl1[0] & 0x40) > 0)
             print(" ctrl1 bit6 set");
 
+#ifdef KNX_LTE_ROUTING
+        if ((_ctrl1[1] & 0xF) > 0 && !isLteHee())
+#else
         if ((_ctrl1[1] & 0xF) > 0)
+#endif
             print(" ctrl2 low nibble set (not a standard or extended frame)");
 
         if (_npdu.octetCount() == 0xFF)

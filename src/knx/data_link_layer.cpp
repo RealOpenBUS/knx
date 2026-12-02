@@ -61,7 +61,12 @@ void DataLinkLayer::dataRequestFromTunnel(CemiFrame& frame)
     // the network-layer path, which a tunnelled frame bypasses. "Sufficient" also requires an empty
     // extended frame format field, because the standard frame cannot carry one -- valid() rejects a
     // non-zero one, so asking it here keeps an LTE frame extended instead of dropping its address type.
+#ifdef KNX_LTE_ROUTING
+    // valid() takes an LTE-HEE frame here: it stays extended, only that frame carries its EFF
+    if (mediumType() == DptMedium::KNX_TP1 && frame.valid() && frame.npdu().octetCount() <= 15 && frame.extendedFrameFormat() == 0)
+#else
     if (mediumType() == DptMedium::KNX_TP1 && frame.valid() && frame.npdu().octetCount() <= 15)
+#endif
         frame.frameType(StandardFrame);
 
     if (refusedFromTunnel(frame))
@@ -193,6 +198,13 @@ void DataLinkLayer::frameReceived(CemiFrame& frame)
     NPDU& npdu = frame.npdu();
     uint16_t ownAddr = _deviceObject.individualAddress();
     SystemBroadcast systemBroadcast = frame.systemBroadcast();
+#ifdef KNX_LTE_ROUTING
+    // 03_03_02 2.2.4 p.10: a frame of an unknown frame format is ignored totally, not passed on and not routed; besides
+    // EFF 0000b only LTE-HEE (01xxb on a group address) is defined (03_02_02 Figure 34 p.29-30). The TP side does not run valid().
+    const uint8_t eff = frame.extendedFrameFormat();
+    if (eff != 0 && !frame.isLteHee())
+        return;
+#endif
 
 #ifdef USE_CEMI_SERVER
     // Do not send our own message back to the tunnel
@@ -224,7 +236,12 @@ void DataLinkLayer::frameReceived(CemiFrame& frame)
     if (source == ownAddr)
         _deviceObject.individualAddressDuplication(true);
 
+#ifdef KNX_LTE_ROUTING
+    // An LTE-HEE zone address 0000h is not the broadcast address (10_01 7.2 p.62: separate from standard group addresses).
+    if (addrType == GroupAddress && destination == 0 && eff == 0)
+#else
     if (addrType == GroupAddress && destination == 0)
+#endif
     {
         if (systemBroadcast == SysBroadcast)
             _networkLayerEntity.systemBroadcastIndication(ack, type, npdu, priority, source);
@@ -270,6 +287,11 @@ bool DataLinkLayer::sendTelegram(NPDU & npdu, AckType ack, uint16_t destinationA
         frame.frameType(StandardFrame);
     else
         frame.frameType(format);
+#ifdef KNX_LTE_ROUTING
+    // 03_02_02 2.2.5.1 p.28, 2.2.5.3 p.29: only the extended frame carries the EFF of a routed LTE-HEE frame
+    if (frame.extendedFrameFormat() != 0)
+        frame.frameType(ExtendedFrame);
+#endif
 
 
     if (!frame.valid())

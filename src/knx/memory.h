@@ -6,7 +6,12 @@
 #include "device_object.h"
 #include "table_object.h"
 
+#ifdef KNX_LTE_ROUTING
+// 091A with Data Secure: Device, Security, cEMI Server, KNXnet/IP Parameter, LTE object and the KnxFacade record
+#define MAXSAVE 6
+#else
 #define MAXSAVE 5
+#endif
 #define MAXTABLEOBJ 5 // device BAUs: four tables plus Application Program 2
 
 class MemoryBlock

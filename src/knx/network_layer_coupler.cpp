@@ -6,6 +6,9 @@
 #include "tpdu.h"
 #include "cemi_frame.h"
 #include "bits.h"
+#ifdef KNX_LTE_ROUTING
+#include "lte_routing_table_object.h"
+#endif
 
 NetworkLayerCoupler::NetworkLayerCoupler(DeviceObject &deviceObj,
                                          TransportLayer& layer) :
@@ -235,8 +238,14 @@ bool NetworkLayerCoupler::isRoutedIndividualAddress(uint16_t individualAddress, 
     }
 }
 
+#ifdef KNX_LTE_ROUTING
+void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uint16_t destination, NPDU& npduIn, Priority priority,
+                                          SystemBroadcast broadcastType, uint8_t sourceInterfaceIndex, uint16_t source, RouteReason why,
+                                          bool lteDecided)
+#else
 void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uint16_t destination, NPDU& npduIn, Priority priority,
                                           SystemBroadcast broadcastType, uint8_t sourceInterfaceIndex, uint16_t source, RouteReason why)
+#endif
 {
     // Route from a copy. The caller's frame belongs to the receive path and can still be used after this
     // returns: dataRequestFromTunnel() hands the same object to the local stack and then to the line, so
@@ -276,7 +285,11 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
         prop_lcconfig->read(lcconfig);
     
     
+#ifdef KNX_LTE_ROUTING
+    if(addrType == AddressType::GroupAddress && destination != 0 && !lteDecided)
+#else
     if(addrType == AddressType::GroupAddress && destination != 0) // destination == 0 means broadcast and must not be filtered with the GroupAddresses
+#endif
     {
         // Decided on the lcgrpconfig read above, so the reason belongs to the same read as the verdict.
         if(!groupRouted(destination, lcgrpconfig, why))
@@ -358,9 +371,16 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
     bool doNotRepeat = false;
     // A broadcast arrives as GroupAddress with destination 0, so this multicast clause has to exclude it:
     // 03_05_01 4.5.5 p.93 assigns broadcast to BROADCAST_REPEAT, 4.5.6 p.94 multicast to GROUP_REPEAT.
+#ifdef KNX_LTE_ROUTING
+    // an LTE-HEE frame is a multicast for any zone address, 0000h included
+    if((addrType == AddressType::GroupAddress && (destination != 0 || lteDecided) && !(lcgrpconfig & LCGRPCONFIG::GROUP_REPEAT)) ||
+       (addrType == AddressType::IndividualAddress && !(lcconfig & LCCONFIG::PHYS_REPEAT)) ||
+       (addrType == AddressType::GroupAddress && destination == 0 && !lteDecided && !(lcconfig & LCCONFIG::BROADCAST_REPEAT)))
+#else
     if((addrType == AddressType::GroupAddress && destination != 0 && !(lcgrpconfig & LCGRPCONFIG::GROUP_REPEAT)) ||
        (addrType == AddressType::IndividualAddress && !(lcconfig & LCCONFIG::PHYS_REPEAT)) ||
        (addrType == AddressType::GroupAddress && destination == 0 && !(lcconfig & LCCONFIG::BROADCAST_REPEAT)))
+#endif
         doNotRepeat = true;
     
     if (_counters != nullptr)
@@ -578,6 +598,31 @@ void NetworkLayerCoupler::dataIndication(AckType ack, AddressType addrType, uint
 #endif
         return;
     }
+
+#ifdef KNX_LTE_ROUTING
+    // 03_03_03 2.4.2.4.5.3 p.19: an LTE-HEE frame is routed like a group address, with the routing condition and the
+    // load state of the LTE Address Routing Table in place of the filter table's. The data link layer passes no other EFF.
+    const uint8_t eff = npdu.frame().extendedFrameFormat();
+    if (eff != 0)
+    {
+        if (_lteObj == nullptr || !_lteObj->isRouted(eff, destination, srcIfIdx == kPrimaryIfIndex))
+        {
+            if (_counters != nullptr)
+            {
+                if (srcIfIdx == kSecondaryIfIndex)
+                    _counters->incrementFilteredToIp();
+                else
+                    _counters->incrementFilteredToKnx();
+            }
+#ifdef OPENKNX_ROUTE_TRACE
+            traceDecision(RouteTrace::FILTERED, RouteReason::FilterTable, srcIfIdx, true, npdu.hopCount(), source, destination);
+#endif
+            return;
+        }
+        sendMsgHopCount(ack, addrType, destination, npdu, priority, Broadcast, srcIfIdx, source, RouteReason::FilterTable, true);
+        return;
+    }
+#endif
 
     sendMsgHopCount(ack, addrType, destination, npdu, priority, Broadcast, srcIfIdx, source, RouteReason::None); // the group verdict sets the reason
     return;

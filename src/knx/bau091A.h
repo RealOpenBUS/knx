@@ -11,6 +11,9 @@
 #include "tpuart_data_link_layer.h"
 #include "cemi_server_object.h"
 #include "ip_tunnel_server.h"
+#ifdef KNX_LTE_ROUTING
+#include "lte_routing_table_object.h"
+#endif
 
 class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLinkLayerCallbacks
 {
@@ -79,6 +82,9 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
     KnxIpCounters _counters; // declared first: _ipParameters takes its address
     RouterObject _routerObj;
     IpParameterObject _ipParameters;
+#ifdef KNX_LTE_ROUTING
+    LteRoutingTableObject _lteObj; // object type 7, 03_05_01 4.6; mandatory for 091Ah (06 Profiles A.3.1 p.151)
+#endif
     IpDataLinkLayer _dlLayerPrimary;
     TpUartDataLinkLayer _dlLayerSecondary;
 #ifdef USE_CEMI_SERVER

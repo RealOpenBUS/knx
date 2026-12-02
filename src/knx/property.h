@@ -216,6 +216,12 @@ enum PropertyID
     PID_FILTER_TABLE_USE = 67,
     PID_RF_ENABLE_SBC = 112,                    // Exists only if medium for this router object is RF (PDT_FUNCTION)
     PID_IP_ENABLE_SBC = 120,                    // Exists only if medium for this router object is IP (PDT_FUNCTION)
+
+#ifdef KNX_LTE_ROUTING
+    /** LTE Address Routing Table Object (03_05_01 4.6) */
+    PID_LTE_ROUTESELECT = 51,
+    PID_LTE_ROUTETABLE = 52,
+#endif
 };
 
 enum LoadState

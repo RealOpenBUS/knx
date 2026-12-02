@@ -986,6 +986,11 @@ void IpDataLinkLayer::receivedSystemBroadcast(uint8_t* buffer, int len)
     // 03_02_06 4.1.3: a frame whose cEMI does not meet the conditions shall be ignored.
     if (!sbc.cemiIsSystemBroadcast())
         return;
+#ifdef KNX_LTE_ROUTING
+    // An LTE-HEE zone address 0000h is not the broadcast address 4.1.3 asks for (10_01 7.2 p.62); valid() lets it pass.
+    if (sbc.frame().extendedFrameFormat() != 0)
+        return;
+#endif
 
     _indicatingSbc = true;
     frameReceived(sbc.frame());

@@ -62,6 +62,12 @@ class CemiFrame
     void sourceAddress(uint16_t value);
     uint16_t destinationAddress() const;
     void destinationAddress(uint16_t value);
+#ifdef KNX_LTE_ROUTING
+    /** @brief Extended Frame Format, Ctrl2 bits 3..0 (03_06_03 4.1.5.3 p.77); 0 for every standard frame. */
+    uint8_t extendedFrameFormat() const { return _ctrl1[1] & 0x0F; }
+    /** @brief An LTE-HEE frame: extended frame type, group address type, EFF 01xxb (03_02_02 Figure 34 p.29-30). */
+    bool isLteHee() const { return frameType() == ExtendedFrame && addressType() == GroupAddress && (_ctrl1[1] & 0x0C) == 0x04; }
+#endif
 
 #ifdef USE_RF
     // only for RF medium

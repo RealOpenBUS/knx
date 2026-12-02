@@ -12,6 +12,9 @@
 class DeviceObject;
 class RouterObject;
 class ApplicationProgramObject;
+#ifdef KNX_LTE_ROUTING
+class LteRoutingTableObject;
+#endif
 
 class NetworkLayerCoupler : public NetworkLayer
 {
@@ -39,6 +42,10 @@ class NetworkLayerCoupler : public NetworkLayer
 
     /** @brief The run state machine that may halt coupling; null leaves the coupler always routing. */
     void applicationProgramObject(ApplicationProgramObject& obj) { _appProgram = &obj; }
+#ifdef KNX_LTE_ROUTING
+    /** @brief Decides LTE-HEE frames (03_03_03 2.4.2.4.5.3 p.19); without it none is routed. */
+    void lteObj(LteRoutingTableObject& obj) { _lteObj = &obj; }
+#endif
 
     /** @brief Whether a local system broadcast response leaves as an IP system broadcast (03_02_06 4.3.5.3.1). */
     bool answerAsIpSbc() const { return _answerAsIpSbc; }
@@ -59,6 +66,9 @@ class NetworkLayerCoupler : public NetworkLayer
 
     ApplicationProgramObject* _appProgram = nullptr;
     KnxIpCounters* _counters = nullptr;
+#ifdef KNX_LTE_ROUTING
+    LteRoutingTableObject* _lteObj = nullptr;
+#endif
 #ifdef OPENKNX_ROUTE_TRACE
     RouteTrace _trace;
 #endif
@@ -92,8 +102,14 @@ class NetworkLayerCoupler : public NetworkLayer
 
     void routeDataIndividual(AckType ack, uint16_t destination, NPDU& npdu, Priority priority, uint16_t source, uint8_t srcIfIndex);
     /** @param why reason recorded for a frame this routes; group frames to a group address replace it with their own. */
+#ifdef KNX_LTE_ROUTING
+    /** @param lteDecided the LTE Address Routing Table already decided, the filter table is not consulted (2.4.2.4.5.3 p.19) */
+    void sendMsgHopCount(AckType ack, AddressType addrType, uint16_t destination, NPDU& npdu, Priority priority,
+                      SystemBroadcast broadcastType, uint8_t sourceInterfaceIndex, uint16_t source, RouteReason why, bool lteDecided = false);
+#else
     void sendMsgHopCount(AckType ack, AddressType addrType, uint16_t destination, NPDU& npdu, Priority priority,
                       SystemBroadcast broadcastType, uint8_t sourceInterfaceIndex, uint16_t source, RouteReason why);
+#endif
     /** @brief Routing condition of a group address under lcgrpconfig of the arrival side; why names the branch taken. */
     bool groupRouted(uint16_t groupAddress, uint8_t lcgrpconfig, RouteReason& why);
 #ifdef OPENKNX_ROUTE_TRACE
