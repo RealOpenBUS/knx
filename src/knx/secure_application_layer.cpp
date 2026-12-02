@@ -1121,13 +1121,9 @@ bool SecureApplicationLayer::secure(uint8_t* buffer, uint16_t service, uint16_t 
     bool toolAccess = secCtrl.toolAccess;
     bool confidentiality = secCtrl.dataSecurity == DataSecurity::AuthConf;
 
+    // Tool Access combines with SAI 000b and 001b (Figure 106 p.152); an A-only tool request is answered A-only
     if (toolAccess)
     {
-        if (!confidentiality)
-        {
-            println("Error: tool access requires auth+conf security");
-            return false;
-        }
         if (dstAddrIsGroupAddr && dstAddr != 0)
         {
             println("Error: tool access requires individual address");
