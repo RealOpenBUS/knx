@@ -177,6 +177,8 @@ void Bau091A::doMasterReset(EraseCode eraseCode, uint8_t channel)
 
     _ipParameters.masterReset(eraseCode, channel);
     _routerObj.masterReset(eraseCode, channel);
+    if (eraseCode == EraseCode::FactoryReset || eraseCode == EraseCode::FactoryResetWithoutIA)
+        _routerObj.resetCouplServControl(); // ex-factory state (03_05_02 3.7.1.2 p.82)
 #ifdef KNX_LTE_ROUTING
     _lteObj.masterReset(eraseCode, channel);
 #endif
@@ -224,6 +226,7 @@ void Bau091A::loop()
 #endif
     updateDeviceState();
     _dlLayerPrimary.loopLostMessage(); // after updateDeviceState(): the report carries the current PID 69
+    loopSna();
 }
 
 // PID_KNXNETIP_DEVICE_STATE (03_08_03 2.5.20): KNX fault = the TP secondary side. Non-blocking: on an edge one
@@ -231,15 +234,102 @@ void Bau091A::loop()
 void Bau091A::updateDeviceState()
 {
     const bool changed = _ipParameters.updateDeviceState(_dlLayerSecondary.getTPUart().busOperational());
+    if (!changed)
+        return;
 #ifdef KNX_TUNNELING
-    if (changed)
-    {
-        const uint8_t state = _ipParameters.deviceState();
-        _cemiServer.propertyInfoIndication(OT_IP_PARAMETER, 1, PID_KNXNETIP_DEVICE_STATE, &state, 1);
-    }
-#else
-    (void)changed; // no device management connection to inform
+    const uint8_t state = _ipParameters.deviceState();
+    _cemiServer.propertyInfoIndication(OT_IP_PARAMETER, 1, PID_KNXNETIP_DEVICE_STATE, &state, 1);
 #endif
+    // PID_MEDIUM_STATUS (03_05_01 4.5.4 p.91-92): bit 0 = communication on TP impossible, the KNX fault of PID 69; under
+    // EN_SUBLINE_STATUS one NM_NetworkParameter_Write_R per change through the other medium interface (IP), broadcast, hop
+    // count of the Network Layer.
+    uint8_t medium = (_ipParameters.deviceState() & IpParameterObject::DeviceStateKnxFault) ? 0x01 : 0x00;
+    uint8_t current = 0;
+    Property* prop = _routerObj.property(PID_MEDIUM_STATUS);
+    if (prop != nullptr)
+        prop->read(current);
+    if (prop == nullptr || current == medium)
+        return;
+    uint8_t one = 1;
+    _routerObj.writeProperty(PID_MEDIUM_STATUS, 1, &medium, one);
+    if (_routerObj.couplServControl() & RouterObject::kSublineStatus)
+        networkParameterWriteOn(0, false, OT_ROUTER, PID_MEDIUM_STATUS, medium);
+}
+
+void Bau091A::networkParameterWriteOn(uint8_t side, bool hopCountZero, uint16_t objectType, uint8_t propertyId, uint8_t value)
+{
+    static const SecurityControl plain = {false, DataSecurity::None};
+    _netLayer.broadcastOnlyOn(side, hopCountZero);
+    applicationLayer().networkParameterWriteRequest(NetworkLayerParameter, plain, objectType, propertyId, &value, 1);
+    _netLayer.broadcastOnlyOn(NetworkLayerCoupler::kBothInterfaces);
+}
+
+// SNA read, server side (03_05_03 2.4.3.2 p.23-24): under EN_SNA_READ a router m.n.0 answers on the side of the request only, hop
+// count 0, test_result after Table 3; a coupler with a device address (Repeater, Bridge) and 0.0.0 do not answer.
+bool Bau091A::snaReadIndication(const SecurityControl& secCtrl, uint16_t objectType, uint8_t propertyId, const uint8_t* testInfo,
+                                uint16_t testInfoLength)
+{
+    if (objectType != OT_DEVICE || propertyId != PID_SUBNET_ADDR)
+        return false;
+    const uint16_t ia = _deviceObj.individualAddress();
+    if (testInfoLength != 1 || testInfo[0] != 0x00 || (ia & 0x00FF) != 0 || ia == 0 || !(_routerObj.couplServControl() & RouterObject::kSnaRead))
+        return true;
+    const uint8_t side = _netLayer.broadcastInterface();
+    const uint8_t sna = ia >> 8;
+    uint8_t result = sna; // secondary side: m.n
+    if (side == 0)
+    {
+        if ((sna & 0x0F) != 0 && (sna & 0xF0) != 0)
+            return true; // line coupler m.n.0: no response on the primary side
+        result = 0x00;   // backbone coupler m.0.0 or line coupler 0.n.0 on the backbone line
+    }
+    _netLayer.broadcastOnlyOn(side, true);
+    applicationLayer().networkParameterReadResponse(SystemPriority, NetworkLayerParameter, secCtrl, OT_DEVICE, PID_SUBNET_ADDR, testInfo, 1, &result,
+                                                    1);
+    _netLayer.broadcastOnlyOn(NetworkLayerCoupler::kBothInterfaces);
+    return true;
+}
+
+#ifndef KNX_SNA_HEARTBEAT_MS
+#define KNX_SNA_HEARTBEAT_MS 86400000UL // "cyclically every 24 hour" (03_05_03 2.4.6 p.26)
+#endif
+
+void Bau091A::loopSna()
+{
+    const uint16_t ia = _deviceObj.individualAddress();
+    const uint8_t control = _routerObj.couplServControl();
+    if (!_snaStarted)
+    {
+        _snaStarted = true;
+        _snaIa = ia;
+        _snaHeartbeatDue = millis() + KNX_SNA_HEARTBEAT_MS;
+        _snaPowerUpPending = (control & RouterObject::kSnaUpdateWrite) != 0; // 2.4.5 p.25-26, the optional extension of 2.4.4
+    }
+    if (_snaPowerUpPending && _dlLayerSecondary.getTPUart().busOperational())
+    {
+        _snaPowerUpPending = false;
+        sendSnaUpdate();
+    }
+    if (ia != _snaIa)
+    {
+        _snaIa = ia;
+        if (control & RouterObject::kSnaUpdateWrite)
+            sendSnaUpdate(); // SNA update on IA change (2.4.4 p.25)
+    }
+    if ((int32_t)(millis() - _snaHeartbeatDue) >= 0)
+    {
+        _snaHeartbeatDue += KNX_SNA_HEARTBEAT_MS;
+        if (control & RouterObject::kSnaHeartbeat)
+            sendSnaUpdate(); // SNA heartbeat (2.4.6 p.26)
+    }
+}
+
+void Bau091A::sendSnaUpdate()
+{
+    const uint16_t ia = _deviceObj.individualAddress();
+    if ((ia & 0x00FF) != 0 || ia == 0)
+        return; // only a router m.n.0 has an SNA to hand out
+    networkParameterWriteOn(1, true, OT_DEVICE, PID_SUBNET_ADDR, (uint8_t)(ia >> 8));
 }
 
 // A tunnelled frame for IP is queued while the queue takes it, also in a ROUTING_BUSY pause (03_08_05 3.7.1 p.13). An individual
@@ -385,6 +475,8 @@ void Bau091A::domainAddressSerialNumberWriteIpIndication(Priority priority, HopC
 void Bau091A::networkParameterReadIndication(Priority priority, HopCountType hopType, const SecurityControl &secCtrl, uint16_t objectType,
                                              uint8_t propertyId, const uint8_t* testInfo, uint16_t testInfoLength)
 {
+    if (snaReadIndication(secCtrl, objectType, propertyId, testInfo, testInfoLength))
+        return;
     if (objectType != OT_DEVICE || propertyId != PID_SERIAL_NUMBER || testInfoLength < 1 || testInfo[0] != 0x01 || !_deviceObj.progMode())
         return;
     // Random wait 0 to 10 x Tmedia (03_03_07 3.2.6 p.25), Tmedia of TP1 = 20 ms (03_05_02 Table 2); KNX IP defines none.

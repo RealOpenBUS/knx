@@ -770,6 +770,9 @@ void NetworkLayerCoupler::broadcastIndication(AckType ack, FrameFormat format, N
     {
         HopCountType hopType = KNX_ANSWER_HOPTYPE(npdu);
         DptMedium mediumType = _netLayerEntities[srcIfIdx].mediumType();
+#ifdef KNX_IS_ROUTER
+        _broadcastIfIdx = srcIfIdx;
+#endif
 
         // for closed media like TP1 and IP
         if ( ((mediumType == DptMedium::KNX_TP1) || (mediumType == DptMedium::KNX_IP)) &&
@@ -943,6 +946,15 @@ void NetworkLayerCoupler::dataBroadcastRequest(AckType ack, HopCountType hopType
     else
         npdu.hopCount(hopCount());
 
+#ifdef KNX_IS_ROUTER
+    if (_broadcastHopZero)
+        npdu.hopCount(0);
+    if (_broadcastOnlyIf == kPrimaryIfIndex || _broadcastOnlyIf == kSecondaryIfIndex)
+    {
+        _netLayerEntities[_broadcastOnlyIf].sendDataRequest(npdu, ack, 0, _deviceObj.individualAddress(), priority, GroupAddress, Broadcast);
+        return;
+    }
+#endif
     CemiFrame tmpFrame(tpdu.frame());
 
     _netLayerEntities[kPrimaryIfIndex].sendDataRequest(npdu, ack, 0, _deviceObj.individualAddress(), priority, GroupAddress, Broadcast);

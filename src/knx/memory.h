@@ -80,6 +80,8 @@ class Memory
     bool olderBlockValid(TableObject* table, uint16_t memorySize);
 #if MASK_VERSION == 0x091A
     void unloadAndFill(TableObject* table);
+    uint16_t layoutFingerprintBefore57();
+    void takeOverBefore57(const uint8_t* buffer, uint8_t* metadataEnd, VersionCheckResult versionCheck);
 #endif
     void invalidateHeader();
     void refuseOlderImage();

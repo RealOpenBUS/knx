@@ -54,6 +54,21 @@ class NetworkLayerCoupler : public NetworkLayer
     bool answerAsIpSbc() const { return _answerAsIpSbc; }
     void answerAsIpSbc(bool on) { _answerAsIpSbc = on; }
 
+#ifdef KNX_IS_ROUTER
+    /** @brief Interface of the broadcast passed up last: 0 primary, 1 secondary (the side a request came from). */
+    uint8_t broadcastInterface() const { return _broadcastIfIdx; }
+    /**
+     * @brief The next broadcasts the local stack sends go out on this interface only, with hop count 0 if hopCountZero;
+     *        kBothInterfaces restores both sides and the hop count of the request.
+     */
+    void broadcastOnlyOn(uint8_t ifIdx, bool hopCountZero = false)
+    {
+        _broadcastOnlyIf = ifIdx;
+        _broadcastHopZero = hopCountZero;
+    }
+    static constexpr uint8_t kBothInterfaces = 0xFF;
+#endif
+
     /** @brief Routing-decision counters (ours, not spec); null on builds that do not keep them. */
     void setCounters(KnxIpCounters* counters) { _counters = counters; }
 
@@ -153,6 +168,11 @@ class NetworkLayerCoupler : public NetworkLayer
     RouterObject* _rtObjPrimary {nullptr};
     RouterObject* _rtObjSecondary {nullptr};
     bool _answerAsIpSbc = false; // a local response produced while handling an IP system broadcast goes back as one
+#ifdef KNX_IS_ROUTER
+    uint8_t _broadcastIfIdx = kPrimaryIfIndex;
+    uint8_t _broadcastOnlyIf = kBothInterfaces;
+    bool _broadcastHopZero = false;
+#endif
 
     // Read on the acknowledge path from the first frame on, so it must not start out indeterminate.
     // The mask defaults (15.15.0 on 091A/2920, device_object.h) do carry a device part of 0 and take a

@@ -668,6 +668,25 @@ void ApplicationLayer::ftcDeviceDescriptorReadConnected(const SecurityControl& s
 #endif
 
 //TODO: ApplicationLayer::systemNetworkParameterReadRequest() not implemented: requester-only, device responds and never sends. Not needed.
+#ifdef KNX_IS_ROUTER
+void ApplicationLayer::networkParameterWriteRequest(HopCountType hopType, const SecurityControl& secCtrl, uint16_t objectType, uint8_t propertyId,
+                                                    const uint8_t* value, uint8_t valueLength)
+{
+    // 03_03_07 3.2.7 p.29: object_type (2), PID (1), value; APCI 1111100100b.
+    if (valueLength > MAX_APDU_OCTET_COUNT - 4)
+        return;
+
+    CemiFrame frame(1 + 3 + valueLength);
+    APDU& apdu = frame.apdu();
+    apdu.type((ApduType)0x3E4);
+    uint8_t* data = apdu.data() + 1;
+    pushWord(objectType, data);
+    data[2] = propertyId;
+    memcpy(data + 3, value, valueLength);
+    dataBroadcastRequest(AckDontCare, hopType, SystemPriority, apdu, secCtrl);
+}
+#endif
+
 void ApplicationLayer::systemNetworkParameterReadResponse(Priority priority, HopCountType hopType, const SecurityControl &secCtrl,
                                                           uint16_t objectType, uint16_t propertyId,
                                                           uint8_t* testInfo, uint16_t testInfoLength,

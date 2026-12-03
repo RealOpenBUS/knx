@@ -47,14 +47,22 @@ void Memory::readMemory()
     const uint8_t* buffer = popWord(apiVersion, flashStart);
 
     // apiVersion 2 is the header before the layout word. Its records are the ones of this build minus the
-    // tables registered as new (compared against knx v1 2.4.0 and the 2026 product pins; the IP object has its
-    // own restoreLegacy()); a change to a record format must end this migration.
-    // The only older image migrated: no release carried an apiVersion 3 image of another layout.
+    // tables registered as new (compared against knx v1 2.4.0 and the 2026 product pins; the IP object and the
+    // Router Object of mask 091A have their own restoreLegacy()); a change to a record format must end this migration.
+    // Of the apiVersion 3 images only the router layout right before PID 57 is migrated (takeOverBefore57()). The router
+    // beta 8.2.0 (knx c4ce295) also wrote apiVersion 3 images; it was not shipped, and its images are taken over only
+    // when they carry the word before PID 57.
     const bool legacy = (apiVersion == kApiVersionWithoutLayoutWord);
 
     uint16_t layoutWord = 0;
     if (!legacy)
         buffer = popWord(layoutWord, buffer);
+#if MASK_VERSION == 0x091A
+    // A router image written before PID 57 was persisted is taken over once (takeOverBefore57()); no other word is.
+    const bool before57 = !legacy && layoutWord != layoutFingerprint() && layoutWord == layoutFingerprintBefore57();
+    if (before57)
+        layoutWord = layoutFingerprint(); // passes the layout check; the records are read in the layout before PID 57
+#endif
 
 
     uint16_t manufacturerId = 0;
@@ -116,6 +124,14 @@ void Memory::readMemory()
         return;
     }
 
+#if MASK_VERSION == 0x091A
+    if (before57)
+    {
+        takeOverBefore57(buffer, flashStart + metadataBlockSize, versionCheck);
+        return;
+    }
+#endif
+
     if (legacy)
         println("NVM: migrating older image");
 
@@ -146,7 +162,12 @@ void Memory::readMemory()
     {
         if (legacy && !_tableInOlderImages[i])
             continue; // no record in a legacy image: keeps its defaults
+#if MASK_VERSION == 0x091A
+        // the Router Object record of a legacy image has no PID 57
+        buffer = legacy ? _tableObjects[i]->restoreLegacy(buffer) : _tableObjects[i]->restore(buffer);
+#else
         buffer = _tableObjects[i]->restore(buffer);
+#endif
         uint16_t memorySize = 0;
         buffer = popWord(memorySize, buffer);
         // A static table's extent is a build constant, so the persisted word may describe the previous
@@ -352,6 +373,60 @@ bool Memory::takeOlderBlocks(const uint8_t* recordsEnd, const uint16_t* sizes, V
 }
 
 #if MASK_VERSION == 0x091A
+/** @brief layoutFingerprint() of the router image before PID 57 was persisted: the Router Object record without it. */
+uint16_t Memory::layoutFingerprintBefore57()
+{
+    uint32_t hash = 2166136261u; // FNV-1a offset basis
+
+    for (int i = 0; i < _saveCount; i++)
+        hash = mixRecord(hash, 0x0001, _saveRestores[i]);
+
+    for (int i = 0; i < _tableObjCount; i++)
+    {
+        const uint32_t tag = _tableObjects[i]->layoutTagBefore57();
+        hash = fnv1aWord(hash, 0x0002);
+        hash = fnv1aWord(hash, _tableObjects[i]->saveSizeBefore57());
+        hash = fnv1aWord(hash, (uint16_t)(tag >> 16));
+        hash = fnv1aWord(hash, (uint16_t)tag);
+    }
+    return (uint16_t)((hash >> 16) ^ (hash & 0xFFFF));
+}
+
+/**
+ * @brief Takes over a router image of the layout before PID 57 like a legacy image: the records in their order, the Router
+ *        Object through restoreLegacy() (PID 57 keeps its default 08h), the tables where they are; then the image is
+ *        stored in the current layout and the router starts again from it, as after a legacy image: the records were
+ *        read before takeOlderBlocks() checked the tables (TableObject::_unvalidatedImage), and the next start reads the
+ *        stored image the normal way instead of taking it over again.
+ */
+void Memory::takeOverBefore57(const uint8_t* buffer, uint8_t* metadataEnd, VersionCheckResult versionCheck)
+{
+    println("NVM: migrating the image before PID 57");
+    DataProperty::restoredOutOfStep = false;
+    for (int i = 0; i < _saveCount; i++)
+        buffer = _saveRestores[i]->restore(buffer);
+
+    uint16_t sizes[MAXTABLEOBJ] = {0};
+    TableObject::_unvalidatedImage = true; // no table uses its pointer before takeOlderBlocks() checked it
+    for (int i = 0; i < _tableObjCount; i++)
+    {
+        buffer = _tableObjects[i]->restoreLegacy(buffer);
+        buffer = popWord(sizes[i], buffer);
+    }
+
+    if (DataProperty::restoredOutOfStep || !takeOlderBlocks(buffer, sizes, versionCheck))
+    {
+        refuseOlderImage();
+        return;
+    }
+    // as in the legacy path; both tables of mask 091A are static (bau091A.cpp, application_program_object.cpp): nothing moves
+    reserveBelow(metadataEnd);
+    moveTablesAbove(metadataEnd);
+    writeMemory();
+    println("NVM: migrated");
+    _platform.restart();
+}
+
 /** @brief Unloads a table restored from an older firmware version and fills its data with FFh. */
 void Memory::unloadAndFill(TableObject* table)
 {

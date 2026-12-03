@@ -83,6 +83,20 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
   private:
     /** @brief Track the KNX-fault bit of PID_KNXNETIP_DEVICE_STATE and emit M_PropInfo.ind on a change. */
     void updateDeviceState();
+    /** @brief SNA read, server side (03_05_03 2.4.3); false if the request is no SNA read. */
+    bool snaReadIndication(const SecurityControl& secCtrl, uint16_t objectType, uint8_t propertyId, const uint8_t* testInfo,
+                           uint16_t testInfoLength);
+    /** @brief SNA update on power-up and on IA change, SNA heartbeat (03_05_03 2.4.4-2.4.6); main loop. */
+    void loopSna();
+    /** @brief NM_NetworkParameter_Write_R of the own SNA on the secondary side, broadcast, hop count 0 (03_05_03 2.4.4 p.25). */
+    void sendSnaUpdate();
+    /** @brief One A_NetworkParameter_Write broadcast on one side only; hop count 0 or that of the Network Layer. */
+    void networkParameterWriteOn(uint8_t side, bool hopCountZero, uint16_t objectType, uint8_t propertyId, uint8_t value);
+
+    uint16_t _snaIa = 0;              // IA the SNA functions last saw
+    bool _snaStarted = false;         // first loop pass done
+    bool _snaPowerUpPending = false;  // SNA update on power-up waits for the TP bus
+    uint32_t _snaHeartbeatDue = 0;    // millis() of the next SNA heartbeat
 
     KnxIpCounters _counters; // declared first: _ipParameters takes its address
     RouterObject _routerObj;

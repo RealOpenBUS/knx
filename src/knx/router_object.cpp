@@ -42,6 +42,45 @@ void RouterObject::initialize20(uint8_t objIndex, DptMedium mediumType, RouterOb
     initialize(CouplerModel::Model_20, objIndex, mediumType, rtType, maxApduSize);
 }
 
+#ifdef KNX_IS_ROUTER
+namespace
+{
+/**
+ * @brief PID_COUPL_SERV_CONTROL: one octet kept in NVM, saved after a change; a write that sets a bit this router does not
+ *        implement is refused (nr_of_elem 0), so the value always tells what the router does.
+ */
+class CouplServControlProperty : public DataProperty
+{
+  public:
+    explicit CouplServControlProperty(Memory& memory)
+        : DataProperty(PID_COUPLER_SERVICES_CONTROL, true, PDT_GENERIC_01, 1, ReadLv3 | WriteLv0, (uint8_t)RouterObject::kSnaRead),
+          _memory(memory)
+    {}
+    uint8_t write(uint16_t start, uint8_t count, const uint8_t* data) override
+    {
+        if (start != 0 && count >= 1 && (data[0] & ~RouterObject::kCouplServSupported) != 0)
+            return 0;
+        uint8_t before = 0;
+        Property::read(before);
+        const uint8_t written = DataProperty::write(start, count, data);
+        uint8_t after = 0;
+        Property::read(after);
+        if (after != before)
+            _memory.scheduleSave(); // a change survives a power cycle without a restart (09_03 4.7.5.3 step 5 p.135)
+        return written;
+    }
+    const uint8_t* restore(const uint8_t* buffer) override
+    {
+        return absentInImage ? buffer : DataProperty::restore(buffer); // an image without PID 57: the default stays
+    }
+    bool absentInImage = false;
+
+  private:
+    Memory& _memory;
+};
+} // namespace
+#endif
+
 void RouterObject::initialize(CouplerModel model, uint8_t objIndex, DptMedium mediumType, RouterObjectType rtType, uint16_t maxApduSize)
 {
     bool useHopCount = false;
@@ -71,8 +110,15 @@ void RouterObject::initialize(CouplerModel model, uint8_t objIndex, DptMedium me
         new DataProperty( PID_SUB_LCCONFIG, true, PDT_BITSET8, 1, ReadLv3 | WriteLv0, (uint8_t) (LCCONFIG::PHYS_FRAME_ROUT | LCCONFIG::PHYS_REPEAT | LCCONFIG::BROADCAST_REPEAT | LCCONFIG::GROUP_IACK_ROUT | LCCONFIG::PHYS_IACK_NORMAL) ), // Secondary: data individual (connless and connorient) + broadcast
         new DataProperty( PID_MAIN_LCGRPCONFIG, true, PDT_BITSET8, 1, ReadLv3 | WriteLv0, (uint8_t) (LCGRPCONFIG::GROUP_6FFFROUTE | LCGRPCONFIG::GROUP_7000UNLOCK | LCGRPCONFIG::GROUP_REPEAT)) , // Primary: data group
         new DataProperty( PID_SUB_LCGRPCONFIG, true, PDT_BITSET8, 1, ReadLv3 | WriteLv0, (uint8_t) (LCGRPCONFIG::GROUP_6FFFROUTE | LCGRPCONFIG::GROUP_7000UNLOCK | LCGRPCONFIG::GROUP_REPEAT)), // Secondary: data group
+#ifdef KNX_IS_ROUTER
+        // PID_COUPL_SERV_CONTROL (06 Profiles A.3.3 p.159 3/0, 03_05_01 4.5.8 p.99): default 08h, kept in NVM like the LCCONFIG
+        new CouplServControlProperty(_memory),
+#endif
     };
     uint8_t model1xPropertiesCount = sizeof(model1xProperties) / sizeof(Property*);
+#ifdef KNX_IS_ROUTER
+    _couplServ = (model == CouplerModel::Model_1x) ? model1xProperties[model1xPropertiesCount - 1] : nullptr;
+#endif
 
     // Only present if coupler model is 2.0
     // One router object per interface, currently only TP1/RF coupler specified
@@ -713,5 +759,55 @@ AccessPolicy RouterObject::accessPolicy(PropertyID id) const
     if (id == PID_MEDIUM_STATUS || id == PID_MAX_APDU_LENGTH_ROUTER)
         return Policy::Info;
     return Policy::Default;
+}
+#endif
+
+#ifdef KNX_IS_ROUTER
+uint8_t RouterObject::couplServControl()
+{
+    uint8_t value = 0;
+    Property* prop = property(PID_COUPLER_SERVICES_CONTROL);
+    if (prop != nullptr)
+        prop->read(value);
+    return value;
+}
+
+void RouterObject::resetCouplServControl()
+{
+    Property* prop = property(PID_COUPLER_SERVICES_CONTROL);
+    if (prop != nullptr)
+        prop->write((uint8_t)kSnaRead);
+}
+
+const uint8_t* RouterObject::restoreLegacy(const uint8_t* buffer)
+{
+    if (_couplServ == nullptr)
+        return restore(buffer);
+    CouplServControlProperty* prop = static_cast<CouplServControlProperty*>(_couplServ);
+    prop->absentInImage = true;
+    buffer = restore(buffer);
+    prop->absentInImage = false;
+    return buffer;
+}
+
+uint16_t RouterObject::saveSizeBefore57()
+{
+    return saveSize() - (_couplServ != nullptr ? _couplServ->saveSize() : 0);
+}
+
+/** @brief InterfaceObject::layoutTag() without the PID 57 record. */
+uint32_t RouterObject::layoutTagBefore57()
+{
+    uint32_t tag = 2166136261u; // FNV-1a offset basis
+    for (int i = 0; i < _propertyCount; i++)
+    {
+        Property* prop = _properties[i];
+        if (prop == _couplServ || !prop->WriteEnable() || prop->saveSize() == 0)
+            continue;
+        tag = fnv1aWord(tag, (uint16_t)prop->Id());
+        tag = fnv1aWord(tag, prop->MaxElements());
+        tag = fnv1aWord(tag, prop->ElementSize());
+    }
+    return tag;
 }
 #endif

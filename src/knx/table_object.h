@@ -31,6 +31,11 @@ class TableObject: public InterfaceObject
     uint8_t* save(uint8_t* buffer) override;
     const uint8_t* restore(const uint8_t* buffer) override;
     uint16_t saveSize() override;
+#if MASK_VERSION == 0x091A
+    /** @brief saveSize() and layoutTag() of this record in a router image before PID 57 (Memory::layoutFingerprintBefore57()). */
+    virtual uint16_t saveSizeBefore57() { return saveSize(); }
+    virtual uint32_t layoutTagBefore57() { return layoutTag(); }
+#endif
     // Master Reset (03_05_02 Management Procedures 3.7.1.2): erase this table for the erase codes that
     // apply to it -- ResetLinks for address/assoc tables, ResetAP/ResetParam for the application program,
     // ResetAP for the group-object table, and every table on a factory reset. Reuses the tested unload

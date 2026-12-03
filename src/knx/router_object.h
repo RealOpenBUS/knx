@@ -42,6 +42,24 @@ public:
 
   bool isRfSbcRoutingEnabled();
   bool isIpSbcRoutingEnabled();
+
+#ifdef KNX_IS_ROUTER
+  // PID_COUPL_SERV_CONTROL (03_05_01 4.5.8 p.99), coupler model 1.x only
+  static constexpr uint8_t kSnaHeartbeat = 0x02;   // EN_SNA_HEARTBEAT
+  static constexpr uint8_t kSnaUpdateWrite = 0x04; // EN_SNA_UPDATE_WRITE
+  static constexpr uint8_t kSnaRead = 0x08;        // EN_SNA_READ, the default (d)
+  static constexpr uint8_t kSublineStatus = 0x10;  // EN_SUBLINE_STATUS
+  /** @brief The bits a write may set: bit 0 (inconsistency check, not in Prof 5.5.6 p.62) and 5-7 (reserved) are refused. */
+  static constexpr uint8_t kCouplServSupported = kSnaHeartbeat | kSnaUpdateWrite | kSnaRead | kSublineStatus;
+  /** @brief Value of PID_COUPL_SERV_CONTROL; 0 if the object has none (coupler model 2.0). */
+  uint8_t couplServControl();
+  /** @brief Back to the default 08h, as a factory reset does (03_05_02 3.7.1.2 p.82). */
+  void resetCouplServControl();
+  /** @brief restore() of an image without PID 57 (apiVersion 2, and the layout before PID 57): PID 57 keeps its default. */
+  const uint8_t* restoreLegacy(const uint8_t* buffer) override;
+  uint16_t saveSizeBefore57() override;
+  uint32_t layoutTagBefore57() override;
+#endif
 #ifdef KNX_ACCESS_POLICY
   AccessPolicy accessPolicy(PropertyID id) const override;
 #endif
@@ -55,6 +73,9 @@ protected:
   void beforeStateChange(LoadState& newState) override;
 
 private:
+#ifdef KNX_IS_ROUTER
+  Property* _couplServ = nullptr; // PID 57 of coupler model 1.x, the one record images before it lack
+#endif
   // Function properties
   void functionRouteTableControl(bool isCommand, uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength);
   void functionRfEnableSbc(bool isCommand, uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength);

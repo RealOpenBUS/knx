@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include "config.h"
 #include "knx_types.h"
 #include "apdu.h"
 
@@ -185,6 +186,11 @@ class ApplicationLayer
     void networkParameterReadResponse(Priority priority, HopCountType hopType, const SecurityControl& secCtrl, uint16_t objectType,
                                       uint8_t propertyId, const uint8_t* testInfo, uint16_t testInfoLength,
                                       const uint8_t* testResult, uint16_t testResultLength);
+#ifdef KNX_IS_ROUTER
+    /** @brief A_NetworkParameter_Write.req in broadcast mode, system priority (03_03_07 3.2.7 p.29). */
+    void networkParameterWriteRequest(HopCountType hopType, const SecurityControl& secCtrl, uint16_t objectType, uint8_t propertyId,
+                                      const uint8_t* value, uint8_t valueLength);
+#endif
     void systemNetworkParameterReadResponse(Priority priority, HopCountType hopType, const SecurityControl& secCtrl, uint16_t objectType,
                                             uint16_t propertyId, uint8_t* testInfo, uint16_t testInfoLength,
                                             uint8_t* testResult, uint16_t testResultLength);
