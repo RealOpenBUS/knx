@@ -100,6 +100,9 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
 
     KnxIpCounters _counters; // declared first: _ipParameters takes its address
     RouterObject _routerObj;
+#ifdef KNX_ROUTER_OBJECT_SECONDARY
+    RouterObjectSecondary _routerObjSecondary; // instance 2: secondary side (TP); not registered for NVM
+#endif
     IpParameterObject _ipParameters;
     RouteRules _routeRules;
 #ifdef KNX_LTE_ROUTING

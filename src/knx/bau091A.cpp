@@ -47,7 +47,7 @@ Bau091A::Bau091A(Platform& platform)
     // Coupler model 1.x
     _routerObj.initialize1x(DptMedium::KNX_IP, 254);
 
-    // Mask 091A uses older coupler model 1.x which only uses one router object
+    // Mask 091A uses coupler model 1.x: routing and acknowledging read this router object only
     _netLayer.rtObj(_routerObj);
 #ifdef KNX_LTE_ROUTING
     _netLayer.lteObj(_lteObj);
@@ -117,12 +117,16 @@ Bau091A::Bau091A(Platform& platform)
     _deviceObj.maskVersion(0x091A);
 
     // The interface objects in index order: the position in this table is the object index (the number in
-    // the comment). PID_IO_LIST and getInterfaceObject(idx) are both built from it, so they cannot differ.
+    // the comment, "next" where it depends on the build). PID_IO_LIST and getInterfaceObject(idx) are both built
+    // from it, so they cannot differ.
     InterfaceObject* const objects[] = {
         &_deviceObj,         // 0  Device Object
-        &_routerObj,         // 1  Router Object
-        &_appProgram,        // 2  Application Program
-        &_ipParameters,      // 3  KNXnet/IP Parameter Object
+        &_routerObj,         // 1  Router Object, instance 1: primary side (IP)
+#ifdef KNX_ROUTER_OBJECT_SECONDARY
+        &_routerObjSecondary, // 2  Router Object, instance 2: secondary side (TP); 03_05_01 4.3.22.1: next index
+#endif
+        &_appProgram,        // next  Application Program
+        &_ipParameters,      // next  KNXnet/IP Parameter Object
 #ifdef USE_DATASECURE
         &_secIfObj,          // next  Security Interface Object
 #endif
@@ -139,8 +143,7 @@ Bau091A::Bau091A(Platform& platform)
 
 InterfaceObject* Bau091A::getInterfaceObject(ObjectType objectType, uint16_t objectInstance)
 {
-    // We do not use it right now. 
-    // Required for coupler mode as there are multiple router objects for example
+    // Only the Router Object can have a second instance (KNX_ROUTER_OBJECT_SECONDARY); otherwise the instance is not evaluated.
     (void) objectInstance;
 
     switch (objectType)
@@ -148,7 +151,15 @@ InterfaceObject* Bau091A::getInterfaceObject(ObjectType objectType, uint16_t obj
         case OT_DEVICE:
             return &_deviceObj;
         case OT_ROUTER:
+#ifdef KNX_ROUTER_OBJECT_SECONDARY
+            // Instance 1 = primary, 2 = secondary (AN192 2.3.1 p.21 for 091Ah with Security Proxy; AN195 2.8.4.1.3 p.38,
+            // Segment Coupler column). 0 is reserved (03_06_03 4.1.7.3.1 p.105) and taken as 1, as the product code passes it.
+            if (objectInstance <= 1)
+                return &_routerObj;
+            return objectInstance == 2 ? &_routerObjSecondary : nullptr;
+#else
             return &_routerObj;
+#endif
         case OT_APPLICATION_PROG:
             return &_appProgram;
         case OT_IP_PARAMETER:

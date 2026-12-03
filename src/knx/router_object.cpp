@@ -224,6 +224,17 @@ void RouterObject::initialize(CouplerModel model, uint8_t objIndex, DptMedium me
         InterfaceObject::initializeProperties(sizeof(allProperties), allProperties);
 }
 
+#ifdef KNX_ROUTER_OBJECT_SECONDARY
+RouterObjectSecondary::RouterObjectSecondary()
+{
+    Property* properties[] =
+    {
+        new DataProperty( PID_OBJECT_TYPE, false, PDT_UNSIGNED_INT, 1, ReadLv3 | WriteLv0, (uint16_t) OT_ROUTER ),
+    };
+    initializeProperties(sizeof(properties), properties);
+}
+#endif
+
 const uint8_t* RouterObject::restore(const uint8_t* buffer)
 {
     return TableObject::restore(buffer);

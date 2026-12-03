@@ -5,6 +5,10 @@
 #include "table_object.h"
 #include "knx_types.h"
 
+#if defined(KNX_ROUTER_OBJECT_SECONDARY) && !defined(KNX_IS_ROUTER)
+    #error "KNX_ROUTER_OBJECT_SECONDARY adds the Router Object of the secondary side to the KNXnet/IP router and needs KNX_IS_ROUTER (mask 091A)"
+#endif
+
 class Memory;
 
 enum CouplerModel
@@ -97,3 +101,16 @@ private:
   static constexpr uint32_t kIpSbcRoutingTimeoutMs = 20000;
   CouplerModel _model = CouplerModel::Model_20;
 };
+
+#ifdef KNX_ROUTER_OBJECT_SECONDARY
+/**
+ * @brief Router Object of the secondary side (TP) of mask 091A, next to the coupler model 1.x object of the primary side.
+ * @details Profile 091Ah has a single Router Object; the second one comes with the Security Proxy (AN192 2.3.1 p.21) and
+ *          the Segment Coupler (AN195 2.8.4.1.3 p.38). It holds only secondary-side resources and persists nothing.
+ */
+class RouterObjectSecondary : public InterfaceObject
+{
+  public:
+    RouterObjectSecondary();
+};
+#endif
