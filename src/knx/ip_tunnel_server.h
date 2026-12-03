@@ -219,7 +219,8 @@ class IpTunnelServer
         uint8_t queuePeak = 0;
         uint8_t queueDepth = 0; // FIFO slots this build provides, so "1 / 3" needs no constant in the UI
 #ifdef KNX_TUNNEL_ACCESS
-        uint16_t accessDenied = 0; // requests refused by the rights of the connection
+        uint16_t accessDenied = 0;     // requests refused by the rights of the connection
+        uint8_t accessProfile = 0xFF;  // TunnelAccess the connection is held to, ACCESS_NONE for a busmonitor or a refused connect
 #endif
 #ifdef KNX_TCP
         uint8_t tcpSlot = KnxIpTunnelConnection::NoTcp; // TCP connection (platform slot) it ran over; NoTcp: UDP
@@ -271,7 +272,7 @@ class IpTunnelServer
 
 #ifdef KNX_TUNNEL_ACCESS
     /** @brief Rights of a connection: everything, group addresses only, GroupValue_Read only, a group address range. */
-    enum TunnelAccess : uint8_t { ACCESS_FULL = 0, ACCESS_GROUP_ONLY = 1, ACCESS_READ_ONLY = 2, ACCESS_GA_RANGE = 3 };
+    enum TunnelAccess : uint8_t { ACCESS_FULL = 0, ACCESS_GROUP_ONLY = 1, ACCESS_READ_ONLY = 2, ACCESS_GA_RANGE = 3, ACCESS_NONE = 0xFF };
     /** @brief Service classes of the refusal mask, one bit each (03_03_07 Table 1 p.9-11). */
     enum TunnelDenyClass : uint8_t
     {
@@ -289,6 +290,18 @@ class IpTunnelServer
     void tunnelDenyMask(uint8_t mask) { _denyMask = mask; }
     /** @brief Rights of the device-management connection; anything but ACCESS_FULL refuses every write and transport service. */
     void devMgmtAccess(uint8_t profile) { _devMgmtAccess = profile; }
+    /** @brief Rights of tunnel slot `slot` as set, ACCESS_NONE past the slots. */
+    uint8_t slotAccess(uint8_t slot) const { return slot < KNX_TUNNELING ? _access[slot] : (uint8_t)ACCESS_NONE; }
+    /** @brief Group address range of tunnel slot `slot` as set; it counts only for ACCESS_GA_RANGE. 0-0 past the slots. */
+    void slotGaRange(uint8_t slot, uint16_t& from, uint16_t& to) const
+    {
+        from = slot < KNX_TUNNELING ? _accessGaFrom[slot] : 0;
+        to = slot < KNX_TUNNELING ? _accessGaTo[slot] : 0;
+    }
+    /** @brief Service classes refused on every tunnel slot (TunnelDenyClass bits). */
+    uint8_t denyMask() const { return _denyMask; }
+    /** @brief Rights of the device-management connection as set. */
+    uint8_t devMgmtProfile() const { return _devMgmtAccess; }
     /** @brief True for a connection without full rights (device management or the slot of a data tunnel): it may read only. */
     bool connectionReadOnly(uint8_t channelId) const;
     /**
@@ -438,6 +451,8 @@ class IpTunnelServer
     uint8_t _denyMask = 0;
     uint8_t _devMgmtAccess = 0;                 // ACCESS_FULL
     bool slotAllows(uint8_t slot, CemiFrame& frame);
+    /** @brief TunnelAccess connection c of tunnels[] is held to: its slot's, device management's, or full for no slot. */
+    uint8_t connectionProfile(const KnxIpTunnelConnection& c) const;
     bool devMgmtAllows(CemiFrame& frame) const;
     bool refusedByMask(ApduType type, bool toGroup) const;
 #endif

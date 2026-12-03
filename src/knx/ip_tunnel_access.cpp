@@ -188,6 +188,13 @@ bool IpTunnelServer::connectionReadOnly(uint8_t channelId) const
     return false;
 }
 
+uint8_t IpTunnelServer::connectionProfile(const KnxIpTunnelConnection& c) const
+{
+    if (c.IsConfig)
+        return _devMgmtAccess;
+    return c.AccessSlot < KNX_TUNNELING ? _access[c.AccessSlot] : (uint8_t)ACCESS_FULL; // as slotAllows() decides
+}
+
 bool IpTunnelServer::devMgmtAllows(CemiFrame& frame) const
 {
     if (_devMgmtAccess == ACCESS_FULL)

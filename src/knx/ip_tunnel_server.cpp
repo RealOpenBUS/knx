@@ -224,6 +224,7 @@ void IpTunnelServer::copyCounters(TunnelEvent& e, const KnxIpTunnelConnection& c
     e.queuePeak = c.StatQueuePeak;
 #ifdef KNX_TUNNEL_ACCESS
     e.accessDenied = c.StatAccessDenied;
+    e.accessProfile = connectionProfile(c);
 #endif
     e.queueDepth = TUNNEL_QUEUE_DEPTH;
     e.hbMillis = c.lastHeartbeat;
@@ -445,6 +446,9 @@ uint8_t IpTunnelServer::activeTunnels(TunnelEvent* out, uint8_t maxOut) const
 #endif
         copyCounters(out[n], _busMonTunnel[bm]);
         out[n].queueDepth = 0; // the busmonitor has no send FIFO -- its frames go out fire-and-forget
+#ifdef KNX_TUNNEL_ACCESS
+        out[n].accessProfile = ACCESS_NONE; // it sends nothing the rights decide on
+#endif
         if (readChannelId(_busMonTunnel[bm].ChannelId) != bmCh) continue; // torn: teardown ran during the copy
         n++;
     }
@@ -464,6 +468,10 @@ void IpTunnelServer::recordTunnelSession(uint32_t ip, uint16_t pa, uint8_t type,
         copyCounters(e, *conn);
         // Only known here, so keep it instead of leaving the history row at "none".
         e.resSlot = conn->ReservedSlot;
+#ifdef KNX_TUNNEL_ACCESS
+        if (type == TUN_BUSMON)
+            e.accessProfile = ACCESS_NONE; // it sends nothing the rights decide on
+#endif
 #ifdef KNX_TUNNEL_RESEND
         // Reset() throws the FIFO away, so what was queued behind the head is a real loss. The head
         // counts as delivered only if it reached the wire and the ending is not END_NOACK.
