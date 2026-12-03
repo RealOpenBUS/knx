@@ -576,7 +576,7 @@ void BauSystemB::propertyValueWriteIndication(Priority priority, HopCountType ho
     propertyValueReadIndication(priority, hopType, asap, secCtrl, objectIndex, propertyId, numberOfElements, startIndex);
 }
 
-void BauSystemB::propertyValueExtWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint8_t objectInstance,
+void BauSystemB::propertyValueExtWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint16_t objectInstance,
     uint8_t propertyId, uint8_t numberOfElements, uint16_t startIndex, uint8_t* data, uint8_t length, bool confirmed)
 {
     uint8_t returnCode = ReturnCodes::Success;
@@ -679,7 +679,7 @@ void BauSystemB::propertyValueReadIndication(Priority priority, HopCountType hop
                                         startIndex, data, size);
 }
 
-void BauSystemB::propertyValueExtReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint8_t objectInstance,
+void BauSystemB::propertyValueExtReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint16_t objectInstance,
     uint8_t propertyId, uint8_t numberOfElements, uint16_t startIndex)
 {
     uint8_t size = 0;
@@ -893,7 +893,7 @@ void BauSystemB::functionPropertyStateIndication(Priority priority, HopCountType
         applicationLayer().functionPropertyStateResponse(AckRequested, priority, hopType, asap, secCtrl, objectIndex, propertyId, resultData, resultLength);
 }
 
-void BauSystemB::functionPropertyExtCommandIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint8_t objectInstance,
+void BauSystemB::functionPropertyExtCommandIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint16_t objectInstance,
                                                       uint8_t propertyId, uint8_t* data, uint8_t length)
 {
 #ifdef KNX_GO_DIAGNOSTICS
@@ -974,7 +974,7 @@ void BauSystemB::functionPropertyExtCommandIndication(Priority priority, HopCoun
     applicationLayer().functionPropertyExtStateResponse(AckRequested, priority, hopType, asap, secCtrl, objectType, objectInstance, propertyId, resultData, resultLength);
 }
 
-void BauSystemB::functionPropertyExtStateIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint8_t objectInstance,
+void BauSystemB::functionPropertyExtStateIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint16_t objectInstance,
                                                     uint8_t propertyId, uint8_t* data, uint8_t length)
 {
 #ifdef KNX_GO_DIAGNOSTICS
@@ -1052,7 +1052,7 @@ void BauSystemB::functionPropertyExtStateIndication(Priority priority, HopCountT
 // 03_05_01 4.4.1.3 p.89 and 4.8.1.1.7 p.128-131: PID_OPERATION_MODE and PID_GO_DIAGNOSTICS answer a reserved octet
 // other than 00h and an empty request with their own return codes, so such a request reaches them unchecked.
 bool BauSystemB::functionPropertyExtSelfFramed(bool isCommand, Priority priority, HopCountType hopType, uint16_t asap,
-                                               const SecurityControl& secCtrl, ObjectType objectType, uint8_t objectInstance,
+                                               const SecurityControl& secCtrl, ObjectType objectType, uint16_t objectInstance,
                                                uint8_t propertyId, uint8_t* data, uint8_t length)
 {
     InterfaceObject* obj = getInterfaceObject(objectType, objectInstance);

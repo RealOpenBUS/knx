@@ -779,14 +779,14 @@ void ApplicationLayer::propertyValueReadResponse(AckType ack, Priority priority,
 }
 
 void ApplicationLayer::propertyValueExtReadResponse(AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl,
-    uint16_t objectType, uint8_t objectInstance, uint8_t propertyId, uint8_t numberOfElements, uint16_t startIndex, uint8_t* data, uint8_t length)
+    uint16_t objectType, uint16_t objectInstance, uint8_t propertyId, uint8_t numberOfElements, uint16_t startIndex, uint8_t* data, uint8_t length)
 {
     propertyExtDataSend(PropertyValueExtResponse, ack, priority, hopType, asap, secCtrl, objectType, objectInstance, propertyId, numberOfElements,
                         startIndex, data, length);
 }
 
 void ApplicationLayer::propertyValueExtWriteConResponse(AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl,
-    uint16_t objectType, uint8_t objectInstance, uint8_t propertyId, uint8_t numberOfElements, uint16_t startIndex, uint8_t returnCode)
+    uint16_t objectType, uint16_t objectInstance, uint8_t propertyId, uint8_t numberOfElements, uint16_t startIndex, uint8_t returnCode)
 {
     uint8_t noOfElem = (returnCode != ReturnCodes::Success) ? 0 : numberOfElements;
     propertyExtDataSend(PropertyValueExtWriteConResponse, ack, priority, hopType, asap, secCtrl, objectType, objectInstance, propertyId, noOfElem,
@@ -873,7 +873,7 @@ void ApplicationLayer::functionPropertyCommandRequest(AckType ack, Priority prio
 #endif
 
 void ApplicationLayer::functionPropertyExtStateResponse(AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl& secCtrl,
-                                                        uint16_t objectType, uint8_t objectInstance, uint16_t propertyId, uint8_t* resultData, uint8_t resultLength)
+                                                        uint16_t objectType, uint16_t objectInstance, uint16_t propertyId, uint8_t* resultData, uint8_t resultLength)
 {
     // Payload starts at buffer+16 -> at most 248 octets. Same reason as the plain response above.
     if (resultLength > 248)
@@ -1148,7 +1148,7 @@ void ApplicationLayer::propertyDataSend(ApduType type, AckType ack, Priority pri
 }
 
 void ApplicationLayer::propertyExtDataSend(ApduType type, AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl& secCtrl,
-    uint16_t objectType, uint8_t objectInstance, uint8_t propertyId, uint8_t numberOfElements, uint16_t startIndex, uint8_t* data, uint8_t length)
+    uint16_t objectType, uint16_t objectInstance, uint8_t propertyId, uint8_t numberOfElements, uint16_t startIndex, uint8_t* data, uint8_t length)
 {
     CemiFrame frame(9 + length);
     APDU& apdu = frame.apdu();
@@ -1343,7 +1343,7 @@ void ApplicationLayer::individualIndication(HopCountType hopType, Priority prior
             if (apdu.length() < 9) break;
 
             ObjectType objectType = (ObjectType)(((data[1] & 0xff) << 8) | (data[2] & 0xff));
-            uint8_t objectInstance = ((data[3] & 0xff) << 4) | ((data[4] & 0xff) >> 4);
+            uint16_t objectInstance = ((data[3] & 0xff) << 4) | ((data[4] & 0xff) >> 4);
             uint16_t propertyId = ((data[4] & 0xf) << 8) | (data[5] & 0xff);
             uint8_t numberOfElements = data[6];
             uint16_t startIndex = ((data[7] & 0xf) << 8) | (data[8] & 0xff);
@@ -1356,7 +1356,7 @@ void ApplicationLayer::individualIndication(HopCountType hopType, Priority prior
             if (apdu.length() < 9) break;
 
             ObjectType objectType = (ObjectType)(((data[1] & 0xff) << 8) | (data[2] & 0xff));
-            uint8_t objectInstance = ((data[3] & 0xff) << 4) | ((data[4] & 0xff) >> 4);
+            uint16_t objectInstance = ((data[3] & 0xff) << 4) | ((data[4] & 0xff) >> 4);
             uint16_t propertyId = ((data[4] & 0xf) << 8) | (data[5] & 0xff);
             uint8_t numberOfElements = data[6];
             uint16_t startIndex = ((data[7] & 0xf) << 8) | (data[8] & 0xff);
@@ -1387,7 +1387,7 @@ void ApplicationLayer::individualIndication(HopCountType hopType, Priority prior
             if (apdu.length() < 6) break;
 
             ObjectType objectType = (ObjectType)(((data[1] & 0xff) << 8) | (data[2] & 0xff));
-            uint8_t objectInstance = ((data[3] & 0xff) << 4) | ((data[4] & 0xff) >> 4);
+            uint16_t objectInstance = ((data[3] & 0xff) << 4) | ((data[4] & 0xff) >> 4);
             uint16_t propertyId = ((data[4] & 0xf) << 8) | (data[5] & 0xff);
             uint8_t* functionInput = &data[6];
             _bau.functionPropertyExtCommandIndication(priority, hopType, tsap, secCtrl, objectType, objectInstance, propertyId, functionInput, apdu.length() - 6);
@@ -1398,7 +1398,7 @@ void ApplicationLayer::individualIndication(HopCountType hopType, Priority prior
             if (apdu.length() < 6) break;
 
             ObjectType objectType = (ObjectType)(((data[1] & 0xff) << 8) | (data[2] & 0xff));
-            uint8_t objectInstance = ((data[3] & 0xff) << 4) | ((data[4] & 0xff) >> 4);
+            uint16_t objectInstance = ((data[3] & 0xff) << 4) | ((data[4] & 0xff) >> 4);
             uint16_t propertyId = ((data[4] & 0xf) << 8) | (data[5] & 0xff);
             uint8_t* functionInput = &data[6];
             _bau.functionPropertyExtStateIndication(priority, hopType, tsap, secCtrl, objectType, objectInstance, propertyId, functionInput, apdu.length() - 6);

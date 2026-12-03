@@ -161,11 +161,11 @@ class BauSystemB : protected BusAccessUnit
                                                    uint16_t objectType, uint16_t objectInstance, uint16_t propertyId, uint8_t descriptionType, uint16_t propertyIndex) override;
     void propertyValueWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t objectIndex,
                                       uint8_t propertyId, uint8_t numberOfElements, uint16_t startIndex, uint8_t* data, uint8_t length) override;
-    void propertyValueExtWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint8_t objectInstance,
-                                         uint8_t propertyId, uint8_t numberOfElements, uint16_t startIndex, uint8_t* data, uint8_t length, bool confirmed);
+    void propertyValueExtWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint16_t objectInstance,
+                                         uint8_t propertyId, uint8_t numberOfElements, uint16_t startIndex, uint8_t* data, uint8_t length, bool confirmed) override;
     void propertyValueReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t objectIndex,
                                      uint8_t propertyId, uint8_t numberOfElements, uint16_t startIndex) override;
-    void propertyValueExtReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint8_t objectInstance,
+    void propertyValueExtReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint16_t objectInstance,
                                         uint8_t propertyId, uint8_t numberOfElements, uint16_t startIndex) override;
     void functionPropertyCommandIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t objectIndex,
                                            uint8_t propertyId, uint8_t* data, uint8_t length) override;
@@ -185,14 +185,14 @@ class BauSystemB : protected BusAccessUnit
     void memoryReadAppLayerConfirm(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl,
                                    uint8_t number, uint16_t memoryAddress, uint8_t* data) override;
 #endif
-    void functionPropertyExtCommandIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint8_t objectInstance,
+    void functionPropertyExtCommandIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint16_t objectInstance,
                                                       uint8_t propertyId, uint8_t* data, uint8_t length) override;
-    void functionPropertyExtStateIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint8_t objectInstance,
+    void functionPropertyExtStateIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint16_t objectInstance,
                                                     uint8_t propertyId, uint8_t* data, uint8_t length) override;
 #ifdef KNX_GO_DIAGNOSTICS
     /** @brief Serves a property that frames its own result (Property::framesOwnResult); false for any other. */
     bool functionPropertyExtSelfFramed(bool isCommand, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl& secCtrl,
-                                       ObjectType objectType, uint8_t objectInstance, uint8_t propertyId, uint8_t* data, uint8_t length);
+                                       ObjectType objectType, uint16_t objectInstance, uint8_t propertyId, uint8_t* data, uint8_t length);
 #endif
 #if defined(KNX_GO_DIAGNOSTICS) && defined(USE_DATASECURE)
     /** @brief Security of the function property request being served, nullptr outside of one (03_05_01 4.8.1 p.124). */
