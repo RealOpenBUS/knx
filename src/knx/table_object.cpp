@@ -149,6 +149,15 @@ const uint8_t* TableObject::restore(const uint8_t* buffer)
 
     if (_staticTableAdr)
     {
+#if MASK_VERSION == 0x091A
+        // An image written while this table lay elsewhere (the parameter block of mask 091A moved from 0100h to
+        // KNX_091A_APPLICATION_PROGRAM_ADDR) does not hold its data at the address read now: unloaded, ETS loads it again.
+        if (_state == LS_LOADED && (relativeAddress != _staticTableAdr || _size != _staticTableSize))
+        {
+            println("static table stored at another address or size -- unloaded");
+            _state = LS_UNLOADED;
+        }
+#endif
         // A static table's address and size are build constants, not persisted state.
         if (staticTableFitsNvm())
         {
