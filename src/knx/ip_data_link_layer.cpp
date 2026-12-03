@@ -727,6 +727,10 @@ bool IpDataLinkLayer::loopReceive()
         case RemoteDiagnosticRequest:
         case RemoteBasicConfigurationRequest:
         case RemoteResetRequest:
+#ifdef USE_DATASECURE
+            if (!remoteConfOn())
+                break; // device Security Mode: the family is ignored (03_08_09 2.2.1.4.7 p.14)
+#endif
             if (_remoteConf)
                 handleRemote(code, buffer, (uint16_t)len, remoteAddr, remotePort);
             break;

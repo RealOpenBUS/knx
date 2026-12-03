@@ -140,6 +140,14 @@ class IpDataLinkLayer : public DataLinkLayer
     /** @brief Remote Diagnosis and Configuration (03_08_07): off = the family is not reported and 0740h-0743h are ignored. */
     void remoteConfDiag(bool on) { _remoteConf = on; }
     bool remoteConfDiag() const { return _remoteConf; }
+#ifdef USE_DATASECURE
+    /** @brief Device Security Mode: while on, the family is not reported and 0740h-0743h are ignored (03_08_09 2.2.1.4.7 p.14). */
+    void securityMode(bool (*on)(void* context), void* context)
+    {
+        _securityModeOn = on;
+        _securityModeContext = context;
+    }
+#endif
 #endif
 
 #ifdef KNX_IS_ROUTER
@@ -171,6 +179,10 @@ class IpDataLinkLayer : public DataLinkLayer
   private:
 #if KNX_SERVICE_FAMILY_REMOTE_CONF >= 1
     bool _remoteConf = false;
+#ifdef USE_DATASECURE
+    bool (*_securityModeOn)(void* context) = nullptr;
+    void* _securityModeContext = nullptr;
+#endif
     bool _remoteSaved = false;    // a remote configuration was saved since the start
     bool _remoteSaveDue = false;  // a remote configuration waits for its save
     uint32_t _remoteSavedAt = 0;  // millis() of the last save of a remote configuration
@@ -190,6 +202,10 @@ class IpDataLinkLayer : public DataLinkLayer
     bool remoteConfOn() const
     {
 #if KNX_SERVICE_FAMILY_REMOTE_CONF >= 1
+    #ifdef USE_DATASECURE
+        if (_securityModeOn != nullptr && _securityModeOn(_securityModeContext))
+            return false; // not foreseen with device Security Mode: not reported, 0740h-0743h ignored (03_08_09 2.2.1.4.7 p.14)
+    #endif
         return _remoteConf;
 #else
         return false;

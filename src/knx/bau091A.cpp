@@ -113,6 +113,9 @@ Bau091A::Bau091A(Platform& platform)
     _cemiServerObject.writeProperty(PID_COMM_MODES_SUPPORTED, 1, (uint8_t*)&suppCommModes, count); // set the properties Bit 0 to 1 meaning "LinkLayer supported"
 #endif
 
+#if defined(USE_DATASECURE) && KNX_SERVICE_FAMILY_REMOTE_CONF >= 1
+    _dlLayerPrimary.securityMode([](void* obj) { return static_cast<SecurityInterfaceObject*>(obj)->isSecurityModeEnabled(); }, &_secIfObj);
+#endif
     _memory.addSaveRestore(&_routerObj);
 
     _memory.addSaveRestore(&_ipParameters);

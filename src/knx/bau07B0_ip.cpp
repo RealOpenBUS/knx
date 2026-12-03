@@ -61,6 +61,10 @@ Bau07B0IP::Bau07B0IP(Platform& platform)
     _ipTunnelServer.setHwBusMonitorDll(&_tpLayer);
 #endif
 
+#if defined(USE_DATASECURE) && KNX_SERVICE_FAMILY_REMOTE_CONF >= 1
+    _ipLayer.securityMode([](void* obj) { return static_cast<SecurityInterfaceObject*>(obj)->isSecurityModeEnabled(); }, &_secIfObj);
+#endif
+
     // Set Mask Version in Device Object depending on the BAU
     _deviceObj.maskVersion(0x07B0);
 
