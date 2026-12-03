@@ -350,6 +350,8 @@ class IpTunnelServer
     void HandleConnectionStateRequest(uint8_t* buffer, uint16_t length, uint32_t src_addr, uint16_t src_port);
     void HandleDisconnectRequest(uint8_t* buffer, uint16_t length, uint32_t src_addr, uint16_t src_port);
     void HandleDeviceConfigurationRequest(uint8_t* buffer, uint16_t length, uint32_t src_addr);
+    /** @brief A DEVICE_CONFIGURATION_REQUEST accepted on UDP or TCP: its cEMI to the cEMI server, an L_Data.req dropped. */
+    void deviceConfigurationService(CemiFrame& frame, uint8_t channelId);
     void HandleTunnelingRequest(uint8_t* buffer, uint16_t length, uint32_t src_addr);
     /**
      * @brief Channel, sender and sequence check of a datagram with a connection header from a data tunnel, and its

@@ -2550,7 +2550,7 @@ void IpTunnelServer::HandleDeviceConfigurationRequest(uint8_t* buffer, uint16_t 
         // 03_08_03 p.7, 03_08_02 8.4.3.4.1 p.46: over TCP no sequence check and no DEVICE_CONFIGURATION_ACK
         tun->lastHeartbeat = millis();
         bumpTo(tun->StatFromClient);
-        _cemiServer.frameReceived(confReq.frame(), tun->ChannelId);
+        deviceConfigurationService(confReq.frame(), tun->ChannelId);
         return;
     }
 #endif
@@ -2589,16 +2589,22 @@ void IpTunnelServer::HandleDeviceConfigurationRequest(uint8_t* buffer, uint16_t 
     tun->SequenceCounter_R = sequence;
     tun->lastHeartbeat = millis();
     bumpTo(tun->StatFromClient);
+    deviceConfigurationService(confReq.frame(), tun->ChannelId);
+}
+
+void IpTunnelServer::deviceConfigurationService(CemiFrame& frame, uint8_t channelId)
+{
     // 03_08_03 4.2.5 p.23: a configuration message carries a local device management service. L_Data.req is none, so it
-    // is ignored after the ACK, as 03_08_03 2.6.1.2 p.18 does for an unsupported cEMI service, and never reaches the bus.
-    if (confReq.frame().messageCode() == L_data_req)
+    // is ignored (over UDP after the ACK, as 03_08_03 2.6.1.2 p.18 does for an unsupported cEMI service; over TCP there is
+    // no ACK) and never reaches the bus.
+    if (frame.messageCode() == L_data_req)
     {
 #ifdef KNX_LOG_TUNNELING
         println("device management: L_Data.req ignored");
 #endif
         return;
     }
-    _cemiServer.frameReceived(confReq.frame(), tun->ChannelId);
+    _cemiServer.frameReceived(frame, channelId);
 }
 
 KnxIpTunnelConnection* IpTunnelServer::acceptTunnelDatagram(uint8_t* buffer, uint32_t src_addr)
