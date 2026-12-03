@@ -779,14 +779,14 @@ void ApplicationLayer::propertyValueReadResponse(AckType ack, Priority priority,
 }
 
 void ApplicationLayer::propertyValueExtReadResponse(AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl,
-    uint16_t objectType, uint16_t objectInstance, uint8_t propertyId, uint8_t numberOfElements, uint16_t startIndex, uint8_t* data, uint8_t length)
+    uint16_t objectType, uint16_t objectInstance, uint16_t propertyId, uint8_t numberOfElements, uint16_t startIndex, uint8_t* data, uint8_t length)
 {
     propertyExtDataSend(PropertyValueExtResponse, ack, priority, hopType, asap, secCtrl, objectType, objectInstance, propertyId, numberOfElements,
                         startIndex, data, length);
 }
 
 void ApplicationLayer::propertyValueExtWriteConResponse(AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl,
-    uint16_t objectType, uint16_t objectInstance, uint8_t propertyId, uint8_t numberOfElements, uint16_t startIndex, uint8_t returnCode)
+    uint16_t objectType, uint16_t objectInstance, uint16_t propertyId, uint8_t numberOfElements, uint16_t startIndex, uint8_t returnCode)
 {
     uint8_t noOfElem = (returnCode != ReturnCodes::Success) ? 0 : numberOfElements;
     propertyExtDataSend(PropertyValueExtWriteConResponse, ack, priority, hopType, asap, secCtrl, objectType, objectInstance, propertyId, noOfElem,
@@ -1148,7 +1148,7 @@ void ApplicationLayer::propertyDataSend(ApduType type, AckType ack, Priority pri
 }
 
 void ApplicationLayer::propertyExtDataSend(ApduType type, AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl& secCtrl,
-    uint16_t objectType, uint16_t objectInstance, uint8_t propertyId, uint8_t numberOfElements, uint16_t startIndex, uint8_t* data, uint8_t length)
+    uint16_t objectType, uint16_t objectInstance, uint16_t propertyId, uint8_t numberOfElements, uint16_t startIndex, uint8_t* data, uint8_t length)
 {
     CemiFrame frame(9 + length);
     APDU& apdu = frame.apdu();

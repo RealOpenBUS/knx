@@ -162,11 +162,11 @@ class BauSystemB : protected BusAccessUnit
     void propertyValueWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t objectIndex,
                                       uint8_t propertyId, uint8_t numberOfElements, uint16_t startIndex, uint8_t* data, uint8_t length) override;
     void propertyValueExtWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint16_t objectInstance,
-                                         uint8_t propertyId, uint8_t numberOfElements, uint16_t startIndex, uint8_t* data, uint8_t length, bool confirmed) override;
+                                         uint16_t propertyId, uint8_t numberOfElements, uint16_t startIndex, uint8_t* data, uint8_t length, bool confirmed) override;
     void propertyValueReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t objectIndex,
                                      uint8_t propertyId, uint8_t numberOfElements, uint16_t startIndex) override;
     void propertyValueExtReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint16_t objectInstance,
-                                        uint8_t propertyId, uint8_t numberOfElements, uint16_t startIndex) override;
+                                        uint16_t propertyId, uint8_t numberOfElements, uint16_t startIndex) override;
     void functionPropertyCommandIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t objectIndex,
                                            uint8_t propertyId, uint8_t* data, uint8_t length) override;
     void functionPropertyStateIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t objectIndex,
@@ -186,13 +186,15 @@ class BauSystemB : protected BusAccessUnit
                                    uint8_t number, uint16_t memoryAddress, uint8_t* data) override;
 #endif
     void functionPropertyExtCommandIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint16_t objectInstance,
-                                                      uint8_t propertyId, uint8_t* data, uint8_t length) override;
+                                                      uint16_t propertyId, uint8_t* data, uint8_t length) override;
     void functionPropertyExtStateIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint16_t objectInstance,
-                                                    uint8_t propertyId, uint8_t* data, uint8_t length) override;
+                                                    uint16_t propertyId, uint8_t* data, uint8_t length) override;
+    /** @brief Object of an extended property service; nullptr also for a property id beyond 8 bits, which no property has. */
+    InterfaceObject* extObject(ObjectType objectType, uint16_t objectInstance, uint16_t propertyId);
 #ifdef KNX_GO_DIAGNOSTICS
     /** @brief Serves a property that frames its own result (Property::framesOwnResult); false for any other. */
     bool functionPropertyExtSelfFramed(bool isCommand, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl& secCtrl,
-                                       ObjectType objectType, uint16_t objectInstance, uint8_t propertyId, uint8_t* data, uint8_t length);
+                                       ObjectType objectType, uint16_t objectInstance, uint16_t propertyId, uint8_t* data, uint8_t length);
 #endif
 #if defined(KNX_GO_DIAGNOSTICS) && defined(USE_DATASECURE)
     /** @brief Security of the function property request being served, nullptr outside of one (03_05_01 4.8.1 p.124). */
