@@ -229,6 +229,33 @@ void IpTunnelServer::copyCounters(TunnelEvent& e, const KnxIpTunnelConnection& c
     e.hbMillis = c.lastHeartbeat;
 }
 
+// Slot a is reserved (PID 201 bit 7) for clientIp (PID 202); clientIp 0 is a requester whose HPAI points elsewhere and is
+// matched by no reservation. resCtrl/resIp: KNX_TUNNELING elements each, or nullptr.
+static bool reservedFor(uint8_t a, const uint8_t* resCtrl, const uint8_t* resIp, uint32_t clientIp)
+{
+    if (resCtrl == nullptr || resIp == nullptr || !(resCtrl[a] & 0x80))
+        return false;
+    uint32_t reservedIp = 0;
+    popInt(reservedIp, resIp + 4 * a);
+    return clientIp != 0 && clientIp == reservedIp;
+}
+
+// The IA is reserved on at least one slot and no reservation of it names this client. A repeated PID 53 entry that is
+// reserved on one slot and free on another is refused this way too, although a Basic CRI hands the free one out.
+static bool reservedForOther(uint16_t ia, const uint16_t slotPa[KNX_TUNNELING], const uint8_t* resCtrl, const uint8_t* resIp,
+                             uint32_t clientIp)
+{
+    bool reserved = false;
+    for (uint8_t a = 0; resCtrl != nullptr && resIp != nullptr && a < KNX_TUNNELING; a++)
+        if ((resCtrl[a] & 0x80) && slotPa[a] == ia)
+        {
+            if (reservedFor(a, resCtrl, resIp, clientIp))
+                return false;
+            reserved = true;
+        }
+    return reserved;
+}
+
 #if KNX_SERVICE_FAMILY_TUNNELING >= 2
 uint8_t IpTunnelServer::extendedCriRefusal(uint16_t ia, const uint16_t slotPa[KNX_TUNNELING], const uint8_t* resCtrl, const uint8_t* resIp,
                                            uint32_t clientIp)
@@ -246,15 +273,10 @@ uint8_t IpTunnelServer::extendedCriRefusal(uint16_t ia, const uint16_t slotPa[KN
     if (!tunnelAddressAuthorised(ia, rxSession(), rxUser()))
         return E_AUTHORISATION_ERROR;
 
-    // the IA of a reserved slot stays with the client the reservation names
-    for (uint8_t a = 0; resCtrl != nullptr && a < KNX_TUNNELING; a++)
-        if ((resCtrl[a] & 0x80) && slotPa[a] == ia)
-        {
-            uint32_t reservedIp = 0;
-            popInt(reservedIp, resIp + 4 * a);
-            if (clientIp == 0 || clientIp != reservedIp)
-                return E_CONNECTION_IN_USE;
-        }
+    // 5.4.3.3.3 p.30: the IA of a reserved slot stays with the client the reservation names; the code that says so is
+    // E_AUTHORISATION_ERROR (03_08_02 Table 8 p.39), checked with step 7, before step 8 asks whether the IA is in use
+    if (reservedForOther(ia, slotPa, resCtrl, resIp, clientIp))
+        return E_AUTHORISATION_ERROR;
 
     // step 8 p.29: in use by another or by the same connection -> E_CONNECTION_IN_USE
     for (int t = 0; t < KNX_TUNNELING; t++)
@@ -283,11 +305,30 @@ bool IpTunnelServer::tunnelAddressAuthorised(uint16_t ia, uint16_t sessionId, ui
 }
 
 uint8_t IpTunnelServer::tunnellingSlots(uint16_t ia[KNX_TUNNELING], uint16_t status[KNX_TUNNELING], uint8_t* id, uint8_t* holder,
-                                        uint8_t sessionUser) const
+                                        uint8_t sessionUser, const uint32_t* client) const
 {
     // the same addresses PID 79 lists and the connect path hands out
-    const uint8_t n = _ipParameters.tunnellingAddresses(ia, id);
+    uint8_t ownId[KNX_TUNNELING];
+    uint8_t* const slotId = id != nullptr ? id : ownId; // the PID 53 element of each slot, for its own reservation
+    const uint8_t n = _ipParameters.tunnellingAddresses(ia, slotId);
     bool claimed[KNX_TUNNELING] = {};
+
+    // the reservations, read only for a DIB that goes to a client
+    uint16_t slotPa[KNX_TUNNELING];
+    const uint8_t* resCtrl = nullptr;
+    const uint8_t* resIp = nullptr;
+    if (client != nullptr)
+    {
+        _ipParameters.tunnelSlotTable(slotPa);
+        uint16_t count = 0;
+        _ipParameters.readPropertyLength(PID_CUSTOM_RESERVED_TUNNELS_CTRL, count);
+        if (count == KNX_TUNNELING)
+            resCtrl = _ipParameters.propertyData(PID_CUSTOM_RESERVED_TUNNELS_CTRL);
+        count = 0;
+        _ipParameters.readPropertyLength(PID_CUSTOM_RESERVED_TUNNELS_IP, count);
+        if (count == KNX_TUNNELING)
+            resIp = _ipParameters.propertyData(PID_CUSTOM_RESERVED_TUNNELS_IP);
+    }
 
     for (uint8_t k = 0; k < n; k++)
     {
@@ -332,6 +373,16 @@ uint8_t IpTunnelServer::tunnellingSlots(uint16_t ia[KNX_TUNNELING], uint16_t sta
             word |= 0x0004;
         else
             word |= 0x0001 | (inUse ? 0 : 0x0004);
+
+        // not usable for this client (03_08_04 5.4.3.3.3 p.30), free or held: the slot is reserved for another client, or its
+        // IA is reserved and no reservation of it names this client (the Extended CRI answers 28h then)
+        if (client != nullptr && resCtrl != nullptr && resIp != nullptr)
+        {
+            const uint8_t elem = (uint8_t)(slotId[k] - 1);
+            const bool slotForOther = elem < KNX_TUNNELING && (resCtrl[elem] & 0x80) && !reservedFor(elem, resCtrl, resIp, *client);
+            if (slotForOther || reservedForOther(slot, slotPa, resCtrl, resIp, *client))
+                word &= (uint16_t)~0x0004;
+        }
 
 #ifdef OPENKNX_HW_BUSMON
         // no tunnel can open while the chip monitors the bus (5.4.3.3.3 p.30): no slot is usable (Figure 22 p.29)
@@ -1963,7 +2014,7 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
 
         // the client's own reservation for this IA keeps its connection object (extendedCriRefusal passed only then)
         for (int a = 0; extRefusal == 0 && resTunActive && a < KNX_TUNNELING; a++)
-            if ((*(tunCtrlBytes + a) & 0x80) && slotPa[a] == extIa)
+            if (slotPa[a] == extIa && reservedFor((uint8_t)a, tunCtrlBytes, tunCtrlIp, resMatchIp))
             {
                 tunResSlot = (uint8_t)a;
                 if (tunnels[a].ChannelId == 0)

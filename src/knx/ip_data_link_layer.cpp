@@ -864,14 +864,18 @@ void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t 
     // (06 Profiles 5.8.3.3.2 p.67 no. 4), one slot per address PID 79 lists
     uint16_t tunnelIa[KNX_TUNNELING];
     uint16_t tunnelStatus[KNX_TUNNELING];
+    // bit U of a reserved slot for this requester, matched as the connect path matches it: the source (the TCP peer over
+    // TCP), and only if the HPAI is route back or points there (03_08_04 5.4.3.3.3 p.30)
+    const uint32_t searchHpaiIp = searchRequest.hpai().ipAddress();
+    const uint32_t requester = (searchHpaiIp == 0 || searchHpaiIp == remoteAddr) ? remoteAddr : 0;
     // inside a secure session bit A tells this user's rights (03_08_02 7.5.4.8 p.30)
     const uint8_t tunnelSlotCount = _ipTunnelServer.tunnellingSlots(tunnelIa, tunnelStatus, nullptr, nullptr,
 #ifdef KNX_TCP
-                                                                     _replySessionId != 0 ? _replyUserId : 0
+                                                                     _replySessionId != 0 ? _replyUserId : 0,
 #else
-                                                                     0
+                                                                     0,
 #endif
-    );
+                                                                     &requester);
     dibLength += 4 + tunnelSlotCount * 4;
 #endif
 
@@ -1715,7 +1719,7 @@ void IpDataLinkLayer::dispatchTcpFrame(uint8_t* frame, uint16_t length, uint8_t 
         case SearchRequestExt:
             // to the control endpoint over UDP or TCP (03_08_02 7.6.3.1 p.33)
             if (length >= KNXIP_HEADER_LEN + LEN_IPHPAI)
-                loopHandleSearchRequestExtended(frame, length, 0, 0);
+                loopHandleSearchRequestExtended(frame, length, _platform.tcpRemoteIp(slot), 0); // the peer: the requester of a reserved slot
             break;
 #endif
         // Discovery is UDP only (7.6.1 p.31, 8.6.3.2 p.50); routing is multicast (8.4.1 p.43). Skipped, the

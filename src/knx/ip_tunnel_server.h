@@ -73,10 +73,12 @@ class IpTunnelServer
      * @param ia the IA reported per slot; status its status word (Figure 22 p.29); id, if not null, its PID 79 identifier;
      *        holder, if not null, the index in the connection table of the connection holding the slot, 0xFF for none.
      *        sessionUser: User ID of the secure session the DIB goes to, 0 outside a session (bit A, p.30).
+     *        client: IPv4 of the client the DIB goes to, matched like the connect path (0: not identified); a slot reserved
+     *        for another client reads Usable = 0 (03_08_04 5.4.3.3.3 p.30). nullptr: reservations not applied.
      * @return the slot count. Reads the live connections: KNX loop only.
      */
     uint8_t tunnellingSlots(uint16_t ia[KNX_TUNNELING], uint16_t status[KNX_TUNNELING], uint8_t* id = nullptr,
-                            uint8_t* holder = nullptr, uint8_t sessionUser = 0) const;
+                            uint8_t* holder = nullptr, uint8_t sessionUser = 0, const uint32_t* client = nullptr) const;
     /**
      * The constructor.
      * @param bau methods are called here depending of the content of the APDU
