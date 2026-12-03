@@ -314,6 +314,16 @@ void Memory::writeMemory()
 
         flashPos = _platform.writeNonVolatileMemory(flashPos, buffer, bufferPos - buffer);
     }
+#ifdef USE_DATASECURE
+    // a shorter stream leaves the end of the previous one behind: the keys of a cleared table would stay in the flash
+    const uint32_t end = recordsEnd();
+    memset(buffer, 0xFF, writeBufferSize);
+    while (flashPos < end)
+    {
+        const uint32_t n = (end - flashPos < writeBufferSize) ? end - flashPos : writeBufferSize;
+        flashPos = _platform.writeNonVolatileMemory(flashPos, buffer, n);
+    }
+#endif
     
     _platform.commitNonVolatileMemory();
 }

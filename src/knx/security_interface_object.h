@@ -45,6 +45,8 @@ public:
 
 private:
   void setSecurityMode(bool enabled);
+  /** @brief Empties a key or link table (Master Reset), its octets overwritten first. */
+  void clearResource(PropertyID id);
 
   void clearFailureLog();
   void getFailureCounters(uint8_t* data);

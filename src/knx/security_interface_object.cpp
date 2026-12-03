@@ -358,15 +358,42 @@ void SecurityInterfaceObject::errorCode(ErrorCode errorCode)
     prop->write(data);
 }
 
+void SecurityInterfaceObject::clearResource(PropertyID id)
+{
+    // the key octets are overwritten before the memory is given back
+    const uint8_t* data = propertyData(id);
+    if (data != nullptr)
+    {
+        volatile uint8_t* wipe = const_cast<uint8_t*>(data);
+        const uint32_t n = (uint32_t)getNumberOfElements(id) * propertySize(id);
+        for (uint32_t i = 0; i < n; i++)
+            wipe[i] = 0;
+    }
+    static_cast<DataProperty*>(property(id))->clear();
+}
+
 void SecurityInterfaceObject::masterReset(EraseCode eraseCode, uint8_t channel)
 {
-    // 03_05_01 6.1.4 p.324: 02h and 07h make the FDSK active again, 01h, 05h and 06h leave it
-    if (eraseCode == FactoryReset || eraseCode == FactoryResetWithoutIA)
+    const bool factory = eraseCode == FactoryReset || eraseCode == FactoryResetWithoutIA;
+    // 03_05_01 6.3.6-6.3.15 p.332-349: 02h and 07h clear the P2P keys and the Security IA Table; with 06h as well the
+    // group keys, the zone keys and the Group Object Security Flags; 01h and 05h change none of them
+    if (factory)
     {
-        // TODO handle different erase codes
+        clearResource(PID_P2P_KEY_TABLE);
+        clearResource(PID_SECURITY_INDIVIDUAL_ADDRESS_TABLE);
+    }
+    if (factory || eraseCode == ResetLinks)
+    {
+        clearResource(PID_GRP_KEY_TABLE);
+        clearResource(PID_ZONE_KEY_TABLE);
+        clearResource(PID_GO_SECURITY_FLAGS);
+    }
+    // 03_05_01 6.1.4 p.324: 02h and 07h make the FDSK active again, 01h, 05h and 06h leave it
+    if (factory)
+    {
         println("Factory reset of security interface object requested.");
         setSecurityMode(false);
-        static_cast<DataProperty*>(property(PID_TOOL_KEY))->clear();
+        clearResource(PID_TOOL_KEY);
     }
 }
 
