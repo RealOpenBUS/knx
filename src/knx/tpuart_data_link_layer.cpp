@@ -272,6 +272,16 @@ void TpUartDataLinkLayer::processDroppedFrame(TPUart::Frame &tpFrame)
 {
     // A frame the transmitter threw away (chip reset, watchdog, monitor exit). It got no confirmation,
     // so the layer above must be told -- otherwise it waits for a confirmation that can never come.
+#ifdef TPUART_TX_ORDER
+    const bool overflow = _tpuart.overflowDrop(); // cast off by a full queue for a higher priority (03_08_05 3.7.3 p.13)
+    if (_counters != nullptr)
+    {
+        // reset() drops the frames a busmonitor held back while the state is still BUSMONITOR; a chip that leaves it by itself is CONNECTED first.
+        if (!_tpuart.isMonitoring())
+            _counters->incrementOverflowToKnx(); // dropped by the transmitter, counted as lost
+        _counters->incrementNotSentToKnx(overflow ? KnxIpCounters::NotSentQueueFull : KnxIpCounters::NotSentDropped);
+    }
+#else
     if (_counters != nullptr)
     {
         // reset() drops the frames a busmonitor held back while the state is still BUSMONITOR; a chip that leaves it by itself is CONNECTED first.
@@ -279,6 +289,7 @@ void TpUartDataLinkLayer::processDroppedFrame(TPUart::Frame &tpFrame)
             _counters->incrementOverflowToKnx(); // dropped by the transmitter, counted as lost
         _counters->incrementNotSentToKnx(KnxIpCounters::NotSentDropped);
     }
+#endif
 #if defined(TPUART_API_LEVEL) && TPUART_API_LEVEL >= 6
     uint8_t cemiData[TPUART_CEMI_MAX_SIZE]; // on the stack: no heap allocation per dropped telegram
     const uint16_t cemiSize = tpFrame.cemiData(cemiData, sizeof(cemiData));
@@ -292,6 +303,10 @@ void TpUartDataLinkLayer::processDroppedFrame(TPUart::Frame &tpFrame)
     const uint16_t cemiSize = tpFrame.cemiSize();
 #endif
     CemiFrame cemiFrame(cemiData, cemiSize);
+#ifdef TPUART_TX_ORDER
+    if (overflow)
+        castOff(cemiFrame);
+#endif
     dataConReceived(cemiFrame, false);
 }
 

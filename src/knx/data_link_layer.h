@@ -90,4 +90,12 @@ class DataLinkLayer
     bool _forwardToTunnel = false;
   public:
     void forwardToTunnel(bool value) { _forwardToTunnel = value; }
+    /** @brief Told about a telegram that a full queue casts off after it was routed (03_08_05 3.7.3 p.13), before its L_Data.con. */
+    using CastOffHook = void (*)(void* context, CemiFrame& frame);
+    void castOffHook(CastOffHook hook, void* context) { _castOffHook = hook; _castOffContext = context; }
+  protected:
+    void castOff(CemiFrame& frame) { if (_castOffHook) _castOffHook(_castOffContext, frame); }
+  private:
+    CastOffHook _castOffHook = nullptr;
+    void* _castOffContext = nullptr;
 };

@@ -240,7 +240,8 @@
 #define KNX_IP_TX_QUEUE_SIZE 30
 #endif
 
-// KNX_IP_TX_QUEUE_TUNNEL_MAX - entries of that queue frames from a tunnel may hold (1..KNX_IP_TX_QUEUE_SIZE).
+// KNX_IP_TX_QUEUE_TUNNEL_MAX - entries of that queue frames from a tunnel may hold (1..KNX_IP_TX_QUEUE_SIZE) while it is not
+// full; a full queue with priority/FIFO casts off by priority alone (03_08_05 3.7.3), so tunnel entries can exceed it there.
 #ifndef KNX_IP_TX_QUEUE_TUNNEL_MAX
 #define KNX_IP_TX_QUEUE_TUNNEL_MAX (KNX_IP_TX_QUEUE_SIZE - KNX_IP_TX_QUEUE_SIZE / 3)
 #endif

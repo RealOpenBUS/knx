@@ -111,7 +111,10 @@ bool IpDataLinkLayer::sendFrame(CemiFrame& frame)
 #else
     const bool fromTunnel = false;
 #endif
-    uint8_t* copy = indicationFits(fromTunnel) ? new (std::nothrow) uint8_t[packet.totalLength()] : nullptr;
+    const uint8_t rank = priorityRank(frame.priority());
+    const bool fits = indicationFits(fromTunnel);
+    const int victim = fits ? -1 : txVictim(fromTunnel, rank);
+    uint8_t* copy = (fits || victim >= 0) ? new (std::nothrow) uint8_t[packet.totalLength()] : nullptr;
     if (copy == nullptr)
     {
         if (_counters != nullptr)
@@ -120,12 +123,27 @@ bool IpDataLinkLayer::sendFrame(CemiFrame& frame)
         return false;
     }
     memcpy(copy, packet.data(), packet.totalLength());
-    const uint8_t tail = (uint8_t)((_txHead + _txCount) % kTxQueueSize);
+    uint8_t* dropped = nullptr;
+    uint16_t droppedLen = 0;
+    if (victim >= 0)
+        txRemove((uint8_t)victim, dropped, droppedLen);
+    const uint8_t tail = txSlot(_txCount);
     _txQueue[tail] = copy;
     _txLen[tail] = packet.totalLength();
     _txFromTunnel[tail] = fromTunnel;
+    _txRank[tail] = rank;
     _txTunnelCount += fromTunnel ? 1 : 0;
     _txCount++;
+    if (dropped != nullptr)
+    {
+        // 03_08_05 3.7.3 p.13: the telegram routed last goes; its negative L_Data.con follows the push, so the queue is consistent for a frame sent from it.
+        if (_counters != nullptr)
+            _counters->incrementOverflowToIp();
+        CemiFrame lost(dropped + LEN_KNXIP_HEADER, droppedLen - LEN_KNXIP_HEADER);
+        castOff(lost);
+        dataConReceived(lost, false);
+        delete[] dropped;
+    }
     return true; // the L_Data.con follows when the datagram leaves or is discarded (confirmQueued())
 #else
     // only send 50 packet per second: see KNX 3.2.6 p.6
@@ -208,21 +226,81 @@ void IpDataLinkLayer::loopTxQueue()
     if (_txCount == 0 || !canSendIndication(now))
         return;
 
-    const SendResult result = sendIndicationNow(_txQueue[_txHead], _txLen[_txHead]);
+    const uint8_t pos = txNext();
+    const uint8_t slot = txSlot(pos);
+    const SendResult result = sendIndicationNow(_txQueue[slot], _txLen[slot]);
     if (result == RiHeld)
-        return; // stays at the head; the ROUTING_BUSY is read in the next pass
-    confirmQueued(result == RiSent);
+        return; // stays queued; the ROUTING_BUSY is read in the next pass
+    confirmQueued(result == RiSent, pos);
 }
 
-// Dequeues the head before its L_Data.con: a frame sent from within the con finds a consistent queue.
-void IpDataLinkLayer::confirmQueued(bool success)
+// 03_08_05 3.7.2 p.13: normal FIFO takes the oldest; priority/FIFO (PID 71) the oldest of the highest priority.
+uint8_t IpDataLinkLayer::txNext() const
 {
-    uint8_t* const datagram = _txQueue[_txHead];
-    const uint16_t len = _txLen[_txHead];
-    _txQueue[_txHead] = nullptr;
-    _txTunnelCount -= _txFromTunnel[_txHead] ? 1 : 0;
-    _txHead = (uint8_t)((_txHead + 1) % kTxQueueSize);
+    if (!_ipParameters.priorityFifo())
+        return 0;
+    uint8_t best = 0;
+    for (uint8_t pos = 0; pos < _txCount && _txRank[txSlot(best)] != 0; pos++)
+        if (_txRank[txSlot(pos)] < _txRank[txSlot(best)])
+            best = pos;
+    return best;
+}
+
+// Priority/FIFO, the entry that goes instead of a new telegram of rank; -1 = the new one goes (normal FIFO, or nothing below it).
+// Full queue: 03_08_05 3.7.3 p.13 for every telegram, the newest entry of the lowest priority below rank, tunnel or routed;
+// a tunnel telegram may then take a routed one's place, so the tunnel entries can exceed their share until they leave.
+// Not full, tunnel over its share: the share is a limit of this router and must not cost a routed telegram its place, so
+// only a tunnel entry of a lower priority may go.
+int IpDataLinkLayer::txVictim(bool fromTunnel, uint8_t rank) const
+{
+    if (!_enabled || !_ipParameters.priorityFifo())
+        return -1;
+    const bool full = _txCount >= kTxQueueSize;
+    if (!full && !(fromTunnel && _txTunnelCount >= kTxTunnelMax))
+        return -1;
+    int victim = -1;
+    for (uint8_t pos = 0; pos < _txCount; pos++)
+    {
+        const uint8_t at = txSlot(pos);
+        if (_txRank[at] > rank && (full || _txFromTunnel[at]) && (victim < 0 || _txRank[at] >= _txRank[txSlot((uint8_t)victim)]))
+            victim = pos;
+    }
+    return victim;
+}
+
+// Takes the entry pos places behind the head out of the queue; the younger ones move up a place, so the order stays.
+void IpDataLinkLayer::txRemove(uint8_t pos, uint8_t*& datagram, uint16_t& len)
+{
+    const uint8_t at = txSlot(pos);
+    datagram = _txQueue[at];
+    len = _txLen[at];
+    _txTunnelCount -= _txFromTunnel[at] ? 1 : 0;
+    if (pos == 0)
+    {
+        _txQueue[at] = nullptr;
+        _txHead = (uint8_t)((_txHead + 1) % kTxQueueSize);
+    }
+    else
+    {
+        for (uint8_t p = pos; p + 1 < _txCount; p++)
+        {
+            const uint8_t to = txSlot(p), from = txSlot((uint8_t)(p + 1));
+            _txQueue[to] = _txQueue[from];
+            _txLen[to] = _txLen[from];
+            _txFromTunnel[to] = _txFromTunnel[from];
+            _txRank[to] = _txRank[from];
+        }
+        _txQueue[txSlot((uint8_t)(_txCount - 1))] = nullptr;
+    }
     _txCount--;
+}
+
+// Dequeues the entry before its L_Data.con: a frame sent from within the con finds a consistent queue.
+void IpDataLinkLayer::confirmQueued(bool success, uint8_t pos)
+{
+    uint8_t* datagram = nullptr;
+    uint16_t len = 0;
+    txRemove(pos, datagram, len);
     CemiFrame frame(datagram + LEN_KNXIP_HEADER, len - LEN_KNXIP_HEADER);
     dataConReceived(frame, success);
     delete[] datagram;

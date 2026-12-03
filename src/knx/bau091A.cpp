@@ -8,6 +8,11 @@
 
 using namespace std;
 
+// PID 70 bit 2 and PID 71 promise both forwarding rules on the queue to TP as well: the router env sets TPUART_TX_ORDER.
+#if !defined(TPUART_API_LEVEL) || TPUART_API_LEVEL < 7 || !defined(TPUART_TX_ORDER)
+#error "mask 091A needs TPUart API level 7 built with TPUART_TX_ORDER (transmit queue order) for PID_PRIORITY_FIFO_ENABLED"
+#endif
+
 /* ToDos
 Announce the line status of sec side 03_05_01 4.4.3
 implement PID_COUPLER_SERVICES_CONTROL 03_05_01 4.4.7
@@ -53,6 +58,11 @@ Bau091A::Bau091A(Platform& platform)
 
     // One counter object behind every point that puts a telegram on IP or TP.
     _netLayer.setCounters(&_counters);
+#ifdef OPENKNX_ROUTE_TRACE
+    // A routed telegram that a full queue casts off later (03_08_05 3.7.3 p.13) is not shown as routed.
+    _dlLayerPrimary.castOffHook([](void* net, CemiFrame& f) { ((NetworkLayerCoupler*)net)->routeTrace().castOff(f.sourceAddress(), f.destinationAddress(), true); }, &_netLayer);
+    _dlLayerSecondary.castOffHook([](void* net, CemiFrame& f) { ((NetworkLayerCoupler*)net)->routeTrace().castOff(f.sourceAddress(), f.destinationAddress(), false); }, &_netLayer);
+#endif
     _dlLayerPrimary.setCounters(&_counters);
 #ifdef USE_CEMI_SERVER
     _dlLayerPrimary.cemiServerObject(_cemiServerObject);
@@ -204,6 +214,8 @@ void Bau091A::loop()
 #ifdef KNX_TCP
     _dlLayerPrimary.loopTcp(); // KNXnet/IP over TCP (03_08_02 8.4.3)
 #endif
+    // PID 71 picks the forwarding rule of the queue to TP (03_08_05 3.7.2 p.13); the IP queue reads it itself.
+    _dlLayerSecondary.getTPUart().setTxOrder(_ipParameters.priorityFifo() ? TPUart::TxOrder::Priority : TPUart::TxOrder::Fifo);
     _dlLayerSecondary.loop();
     _dlLayerPrimary.loopRoutingBusy(_dlLayerSecondary.transmitQueueSize());
     BauSystemBCoupler::loop();
@@ -230,15 +242,16 @@ void Bau091A::updateDeviceState()
 #endif
 }
 
-// A tunnelled frame for IP is queued while it fits, also in a ROUTING_BUSY pause (03_08_05 3.7.1 p.13). An individual frame only
-// IP carries (kept off TP by KNX_TUNNELING_STRICT_TOPOLOGY, not for a tunnel) is refused when it does not fit; not counted in PID 72.
+// A tunnelled frame for IP is queued while the queue takes it, also in a ROUTING_BUSY pause (03_08_05 3.7.1 p.13). An individual
+// frame only IP carries (kept off TP by KNX_TUNNELING_STRICT_TOPOLOGY, not for a tunnel) is refused when it neither fits nor
+// casts off a queued one of a lower priority (3.7.3 p.13); not counted in PID 72.
 bool Bau091A::refuseTunnelFrameToIp(CemiFrame& frame)
 {
 #if defined(KNX_TUNNELING) && defined(KNX_TUNNELING_STRICT_TOPOLOGY)
     const uint16_t destination = frame.destinationAddress();
     if (frame.addressType() == GroupAddress || frame.hopCount() == 0 || !_dlLayerSecondary.isRoutedPA(destination)
         || _dlLayerSecondary.isTunnelingPA(destination) || _appProgram.applicationStopped()
-        || _dlLayerPrimary.indicationFits(_dlLayerSecondary.isTunnelingPA(frame.sourceAddress())))
+        || _dlLayerPrimary.indicationAdmits(_dlLayerSecondary.isTunnelingPA(frame.sourceAddress()), frame.priority()))
         return false;
     // Same decision as NetworkLayerCoupler::routeDataIndividual() for a frame from TP.
     uint8_t lcconfig = LCCONFIG::PHYS_FRAME_ROUT;

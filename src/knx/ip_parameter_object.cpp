@@ -194,8 +194,25 @@ IpParameterObject::IpParameterObject(DeviceObject& deviceObject, Platform& platf
                 pushInt(io->_counters ? io->_counters->transmitToKnx() : 0, data);
                 return 1;
             }),
-        // 03_08_03 2.5.21 Table 4 p.14, routers only: bit 0 PID 72/73, bit 1 PID 74/75 (74 every datagram sent, 75 acknowledged on TP); bits 2-4 not implemented.
-        new DataProperty(PID_KNXNETIP_ROUTING_CAPABILITIES, false, PDT_UNSIGNED_CHAR, 1, ReadLv3 | WriteLv0, (uint8_t)0x03),
+        // 03_08_03 2.5.21 Table 4 p.14, routers only: bit 0 PID 72/73, bit 1 PID 74/75 (74 every datagram sent, 75 acknowledged on TP),
+        // bit 2 priority/FIFO beside normal FIFO (PID 71); bits 3-4 not implemented.
+        new DataProperty(PID_KNXNETIP_ROUTING_CAPABILITIES, false, PDT_UNSIGNED_CHAR, 1, ReadLv3 | WriteLv0, (uint8_t)0x07),
+        // 03_08_03 2.5.22 p.15, levels 3/3 (06 Profiles A.4 p.184): 1 = priority/FIFO, 0 = normal FIFO (03_08_05 3.7.2 p.13) for the
+        // queues to TP and to IP. Kept in RAM like PID 78: a persisted writable property changes the NVM layout.
+        new CallbackProperty<IpParameterObject>(this, PID_PRIORITY_FIFO_ENABLED, true, PDT_BINARY_INFORMATION, 1, ReadLv3 | WriteLv3,
+            [](IpParameterObject* io, uint16_t start, uint8_t count, uint8_t* data) -> uint8_t
+            {
+                if (start == 0) { pushWord(1, data); return 1; }
+                data[0] = io->_priorityFifo ? 1 : 0;
+                return 1;
+            },
+            [](IpParameterObject* io, uint16_t start, uint8_t count, const uint8_t* data) -> uint8_t
+            {
+                if (start != 1 || count != 1 || data[0] > 1)
+                    return 0;
+                io->_priorityFifo = data[0] == 1;
+                return 1;
+            }),
         // 03_08_03 2.5.28 p.16, default 100 ms: tw of the ROUTING_BUSY we send, 20..100 ms (03_08_05 p.11). Writable but
         // kept in RAM: a persisted writable property changes the NVM layout and discards the ETS configuration.
         new CallbackProperty<IpParameterObject>(this, PID_ROUTING_BUSY_WAIT_TIME, true, PDT_UNSIGNED_INT, 1, ReadLv3 | WriteLv3,

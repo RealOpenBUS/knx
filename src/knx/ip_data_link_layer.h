@@ -145,6 +145,10 @@ class IpDataLinkLayer : public DataLinkLayer
     bool routingPaused() const { return _busyHold && (int32_t)(millis() - _busyUntil) < 0; }
     /** @brief True while sendFrame() takes one more frame; one from a tunnel also needs room in the tunnel share. */
     bool indicationFits(bool fromTunnel) const { return _enabled && _txCount < kTxQueueSize && (!fromTunnel || _txTunnelCount < kTxTunnelMax); }
+    /** @brief The queue takes a ROUTING_INDICATION of this priority: it fits, or priority/FIFO casts off a queued one for it. */
+    bool indicationAdmits(bool fromTunnel, Priority priority) const { return indicationFits(fromTunnel) || txVictim(fromTunnel, priorityRank(priority)) >= 0; }
+    /** @brief 0 system, 1 urgent, 2 normal, 3 low: the order of priority/FIFO (03_08_05 3.7.2 p.13). */
+    static uint8_t priorityRank(Priority p) { return p == SystemPriority ? 0 : p == UrgentPriority ? 1 : p == NormalPriority ? 2 : 3; }
 #endif
 #ifdef KNX_IP_SECURE_ROUTING
     /** @brief Secure multicast of the routing endpoint: backbone key (PID 91), PID 95/96, mc_timer storage. */
@@ -258,7 +262,12 @@ class IpDataLinkLayer : public DataLinkLayer
     static_assert(KNX_IP_TX_QUEUE_TUNNEL_MAX >= 1 && KNX_IP_TX_QUEUE_TUNNEL_MAX <= KNX_IP_TX_QUEUE_SIZE, "tunnel share within the queue");
     static constexpr uint8_t kTxTunnelMax = KNX_IP_TX_QUEUE_TUNNEL_MAX;
     bool _txFromTunnel[kTxQueueSize] = {false}; // entry was sent by a tunnel client
+    uint8_t _txRank[kTxQueueSize] = {0};        // 0 system, 1 urgent, 2 normal, 3 low: the order of priority/FIFO (PID 71)
     uint8_t _txTunnelCount = 0;                 // entries with _txFromTunnel set
+    uint8_t txSlot(uint8_t pos) const { return (uint8_t)((_txHead + pos) % kTxQueueSize); }
+    uint8_t txNext() const;
+    int txVictim(bool fromTunnel, uint8_t rank) const;
+    void txRemove(uint8_t pos, uint8_t*& datagram, uint16_t& len);
     volatile bool _busyHold = false;  // a ROUTING_BUSY wait is running; cleared once it expired
     volatile uint32_t _busyUntil = 0; // no ROUTING_INDICATION before this time (tw + trandom); read by the TP ACK decision
     uint32_t _busyWaitEnd = 0;        // end of tw alone, for the "higher remaining time" rule
@@ -275,7 +284,7 @@ class IpDataLinkLayer : public DataLinkLayer
     bool _busyEpisode = false;        // the TP queue is above the threshold and a ROUTING_BUSY went out for it
     bool _busyDecaying = false;       // N decay running (from the resume on)
     void flushTxQueue();
-    void confirmQueued(bool success); // dequeues the head and emits its L_Data.con
+    void confirmQueued(bool success, uint8_t pos = 0); // dequeues the entry pos places behind the head and emits its L_Data.con
     static constexpr uint8_t kSbcSlots = 2;      // 03_08_05 3.7.1 p.13: queues of at least two telegrams
     uint8_t* _sbcPending[kSbcSlots] = {};        // ROUTING_SYSTEM_BROADCASTs held for the pause after a ROUTING_INDICATION, oldest first
     uint16_t _sbcPendingLen[kSbcSlots] = {};

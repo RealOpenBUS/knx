@@ -21,7 +21,7 @@ enum class RouteReason : uint8_t
     IpSystemBroadcast,   // 0533h frame: IP system broadcast routing off or service not eligible
     HopCount,            // hop count 0 on arrival
     Halted,              // application stopped, coupling held
-    NotSent,             // routed, but the other data link layer refused it at once (full queue, no memory, not ready, too long)
+    NotSent,             // routed, but the other data link layer refused it (full queue, no memory, not ready, too long) or a full queue cast it off
     Rule,                // an extra routing rule decided (Entry::rule names it)
     Hand,                // manual operation passed it
     Loop                 // sender blocked after a routing loop
@@ -98,6 +98,24 @@ class RouteTrace
         // as routed, as the routed counter of KnxIpCounters does.
         if (group && dst != 0 && (dec == ROUTED || dec == FILTERED || dec == NOT_SENT))
             bump(dec == FILTERED ? _topFiltered : _topRouted, dst, toIp);
+    }
+
+    /**
+     * @brief A routed telegram a full queue cast off later: the newest ROUTED entry of src, dst and direction becomes NOT_SENT.
+     * Entries with the same addresses cannot be told apart; one of them changes, which keeps the counts right.
+     */
+    void castOff(uint16_t src, uint16_t dst, bool toIp)
+    {
+        for (uint8_t i = 0; i < _count; i++)
+        {
+            Entry &e = _entries[(uint8_t)((_next + TRACE_SIZE - 1 - i) % TRACE_SIZE)];
+            if ((e.flags & 0x07) == ROUTED && e.src == src && e.dst == dst && ((e.flags & 0x08) != 0) == toIp)
+            {
+                e.flags = (uint8_t)((e.flags & ~0x07) | NOT_SENT);
+                e.why = RouteReason::NotSent;
+                return;
+            }
+        }
     }
 
     /** @brief Short code of a reason for the web page; "" for None or an unknown value. */

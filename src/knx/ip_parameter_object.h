@@ -162,12 +162,19 @@ class IpParameterObject : public InterfaceObject
      * Returns true when an M_PropInfo.ind of PID_KNXNETIP_DEVICE_STATE is due. The first call only seeds.
      */
     bool updateDeviceState(bool busOperational);
+#ifdef KNX_IS_ROUTER
+    /** @brief PID_PRIORITY_FIFO_ENABLED (03_08_03 2.5.22 p.15): forwarding rule of both routing queues, true = priority/FIFO. */
+    bool priorityFifo() const { return _priorityFifo; }
+#endif
 
   private:
     // Written through the property write callback as well, so a module that only has the generic
     // propertyValueWrite() path (OFM-Network for the IP fault bit) can reach it.
     uint8_t _deviceState = 0;
     uint16_t _busyWaitTime = 100; // PID_ROUTING_BUSY_WAIT_TIME, RAM only
+#ifdef KNX_IS_ROUTER
+    bool _priorityFifo = true; // PID_PRIORITY_FIFO_ENABLED, RAM only
+#endif
 #ifndef KNX_IS_ROUTER
     uint32_t _routingMulticastRam = 0; // PID_ROUTING_MULTICAST_ADDRESS on a non-router, RAM only, never persisted
 #endif
