@@ -9,6 +9,9 @@
 #ifdef KNX_LTE_ROUTING
 #include "lte_routing_table_object.h"
 #endif
+#ifdef KNX_SEGMENT_COUPLER
+#include "segment_coupler.h"
+#endif
 
 NetworkLayerCoupler::NetworkLayerCoupler(DeviceObject &deviceObj,
                                          TransportLayer& layer) :
@@ -82,7 +85,13 @@ void NetworkLayerCoupler::evaluateCouplerType()
         // Not a coupler address: the device part is non-zero. Nothing of anyone else's is routed or
         // acknowledged; frames this device originates still go out, see routeDataIndividual(). Leaving the
         // member alone kept the previous type across a move to a device address.
+#ifdef KNX_SEGMENT_COUPLER
+        // AN195 2.3.3.1 p.9: Device Address != 0 -> by PID_COUPLER_TYPE; 091Ah has no TP1 Bridge or Repeater (NOTE 9 p.24),
+        // so every value routes as Segment Coupler ("default" of the pseudo code). One write: the TP receive side reads it.
+        _couplerType = (_segment != nullptr) ? SegmentCouplerType : UnknownCoupler;
+#else
         _couplerType = UnknownCoupler;
+#endif
 
         // Device is not a router, check if TP1 bridge or TP1 repeater
 /*
@@ -233,6 +242,14 @@ bool NetworkLayerCoupler::isRoutedIndividualAddress(uint16_t individualAddress, 
             return false;
         }
     }
+#ifdef KNX_SEGMENT_COUPLER
+    else if (_couplerType == SegmentCouplerType)
+    {
+        if (srcIfIndex != kPrimaryIfIndex && srcIfIndex != kSecondaryIfIndex)
+            return false;
+        return _segment->routesIndividual(individualAddress, _deviceObj.individualAddress(), srcIfIndex == kPrimaryIfIndex);
+    }
+#endif
     else
     {
         // No coupler type: the device address carries a device part, so this is not a coupler (yet).
@@ -544,6 +561,7 @@ void NetworkLayerCoupler::routeDataIndividual(AckType ack, uint16_t destination,
         // dropping it left the device acknowledging on layer 2 and then answering nothing.
         // The mask is derived from the address as DataLinkLayer::isRoutedPA() does it, so the two
         // address-derived topology rules cannot contradict each other: x.0.0 area mask, x.y.0 subnet mask.
+        // Not so for a Segment Coupler: there isRoutedPA() follows PID_DA_FILTER_TABLE, this mask does not.
         const uint16_t ownMask = ((ownAddress & 0x0F00) == 0x0) ? 0xF000 : 0xFF00;
         const uint16_t netaddr = ownAddress & ownMask;
         const uint16_t Z = destination & ownMask;

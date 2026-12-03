@@ -21,6 +21,9 @@ implement PID_COUPLER_SERVICES_CONTROL 03_05_01 4.4.7
 Bau091A::Bau091A(Platform& platform)
     : BauSystemBCoupler(platform),
       _routerObj(memory(), 0x200, 0x2000),  // the Filtertable of 0x091A IP Routers is fixed at 0x200 and 0x2000 long
+#ifdef KNX_SEGMENT_COUPLER
+      _segmentCoupler(memory()),
+#endif
       _ipParameters(_deviceObj, platform, &_counters),
 #ifdef KNX_LTE_ROUTING
       _lteObj(memory()),
@@ -71,6 +74,19 @@ Bau091A::Bau091A(Platform& platform)
 #ifdef KNX_TUNNELING
     _ipTunnelServer.setCounters(&_counters);
 #endif
+#ifdef KNX_SEGMENT_COUPLER
+    // AN195 2.8.4.1.3 p.38: PID 59 in instance 1 only; 5, 68 and 69 in instance 2 only; 70 in both.
+    Property* const primaryProps[] = {_segmentCoupler.createCouplerTypeProperty(), _segmentCoupler.createSegmentStatusProperty(1)};
+    Property* const secondaryProps[] = {_segmentCoupler.createLoadStateProperty(), _segmentCoupler.createDaFilterTableProperty(),
+                                        _segmentCoupler.createTempDaFilterControlProperty(), _segmentCoupler.createSegmentStatusProperty(2)};
+    _routerObj.appendProperties(primaryProps, sizeof(primaryProps) / sizeof(primaryProps[0]));
+    _routerObjSecondary.appendProperties(secondaryProps, sizeof(secondaryProps) / sizeof(secondaryProps[0]));
+    _segmentCoupler.statusSource(segmentCommunicationImpossible, this);
+    _netLayer.segmentCoupler(_segmentCoupler);
+#ifdef KNX_TUNNELING
+    _dlLayerSecondary.segmentRouting(&_netLayer);
+#endif
+#endif
 
     _netLayer.getPrimaryInterface().dataLinkLayer(_dlLayerPrimary);
     _netLayer.getSecondaryInterface().dataLinkLayer(_dlLayerSecondary);
@@ -103,6 +119,24 @@ Bau091A::Bau091A(Platform& platform)
 #ifdef KNX_LTE_ROUTING
     // A new record: the NVM layout word changes, an image of a build without it is not restored.
     _memory.addSaveRestore(&_lteObj);
+#endif
+#ifdef KNX_SEGMENT_COUPLER
+    // Memory drops a record past MAXSAVE without a word (memory.cpp addSaveRestore): count every plain record of the device,
+    // KnxFacade included (knx_facade.h registers itself after the BAU; the host harness has none, so it counts one more).
+    static constexpr uint8_t kSaveRecords = 1 /* KnxFacade */ + 1 /* Device Object */
+#ifdef USE_DATASECURE
+                                            + 1 /* Security Interface Object */
+#endif
+#ifdef USE_CEMI_SERVER
+                                            + 1 /* cEMI Server Object */
+#endif
+                                            + 1 /* KNXnet/IP Parameter Object */
+#ifdef KNX_LTE_ROUTING
+                                            + 1 /* LTE Address Routing Table Object */
+#endif
+                                            + 1 /* Segment Coupler */;
+    static_assert(kSaveRecords <= MAXSAVE, "more NVM records than MAXSAVE (memory.h)");
+    _memory.addSaveRestore(&_segmentCoupler); // PID 5 and 68 of instance 2, PID 59 of instance 1: one record
 #endif
 
 #ifdef KNX_TUNNELING
@@ -193,6 +227,9 @@ void Bau091A::doMasterReset(EraseCode eraseCode, uint8_t channel)
 #ifdef KNX_LTE_ROUTING
     _lteObj.masterReset(eraseCode, channel);
 #endif
+#ifdef KNX_SEGMENT_COUPLER
+    _segmentCoupler.masterReset(eraseCode);
+#endif
 }
 
 bool Bau091A::enabled()
@@ -238,6 +275,10 @@ void Bau091A::loop()
     updateDeviceState();
     _dlLayerPrimary.loopLostMessage(); // after updateDeviceState(): the report carries the current PID 69
     loopSna();
+#ifdef KNX_SEGMENT_COUPLER
+    _segmentCoupler.loop();
+    sendDueCouplerScans();
+#endif
 }
 
 // PID_KNXNETIP_DEVICE_STATE (03_08_03 2.5.20): KNX fault = the TP secondary side. Non-blocking: on an edge one
@@ -348,6 +389,21 @@ void Bau091A::sendSnaUpdate()
 // casts off a queued one of a lower priority (3.7.3 p.13); not counted in PID 72.
 bool Bau091A::refuseTunnelFrameToIp(CemiFrame& frame)
 {
+#if defined(KNX_TUNNELING) && defined(KNX_SEGMENT_COUPLER)
+    // A Segment Coupler ignores a frame for beyond its segment under PHYS_FRAME_LOCK, also one of its additional IAs (AN195
+    // 2.3.3.2.2.3 p.13): refused here, so the tunnel client gets a negative L_Data.con instead of the positive one of a routed frame.
+    if (frame.addressType() == IndividualAddress && (_deviceObj.individualAddress() & 0x00FF) != 0 && !_netLayer.handMode().passIndividual())
+    {
+        uint8_t sub = LCCONFIG::PHYS_FRAME_ROUT;
+        Property* subProp = _routerObj.property(PID_SUB_LCCONFIG);
+        if (subProp)
+            subProp->read(sub);
+        const uint16_t dst = frame.destinationAddress();
+        if ((sub & LCCONFIG::PHYS_FRAME) == LCCONFIG::PHYS_FRAME_LOCK && dst != _deviceObj.individualAddress() &&
+            _dlLayerSecondary.isRoutedPA(dst) && !_dlLayerSecondary.isTunnelingPA(dst))
+            return true;
+    }
+#endif
 #if defined(KNX_TUNNELING) && defined(KNX_TUNNELING_STRICT_TOPOLOGY)
     const uint16_t destination = frame.destinationAddress();
     if (frame.addressType() == GroupAddress || frame.hopCount() == 0 || !_dlLayerSecondary.isRoutedPA(destination)
@@ -420,6 +476,16 @@ TPAckType Bau091A::isAckRequired(uint16_t address, bool isGrpAddr)
             ack = TPAckType::AckReqNack;
         else
         {
+#ifdef KNX_SEGMENT_COUPLER
+            // A Segment Coupler acknowledges as it routes (AN195 2.3.3.2.2.3 p.13): PHYS_FRAME_LOCK ignores totally (no ACK),
+            // PHYS_FRAME_UNLOCK routes or ignores acknowledged. A coupler with device address 0 keeps the topology rule here
+            // (03_03_03 2.4.2.4.5.1 p.15); manual operation keeps it as well.
+            const uint8_t physFrame = lcconfig & LCCONFIG::PHYS_FRAME;
+            if ((physFrame == LCCONFIG::PHYS_FRAME_LOCK || physFrame == LCCONFIG::PHYS_FRAME_UNLOCK) &&
+                (_deviceObj.individualAddress() & 0x00FF) != 0 && !_netLayer.handMode().passIndividual())
+                routed = physFrame == LCCONFIG::PHYS_FRAME_UNLOCK;
+            else
+#endif
             routed = _netLayer.isRoutedIndividualAddress(address, 1);
             if(routed || address == _deviceObj.individualAddress()) // Also ACK for our own individual address
                 ack = TPAckType::AckReqAck;
@@ -486,6 +552,10 @@ void Bau091A::domainAddressSerialNumberWriteIpIndication(Priority priority, HopC
 void Bau091A::networkParameterReadIndication(Priority priority, HopCountType hopType, const SecurityControl &secCtrl, uint16_t objectType,
                                              uint8_t propertyId, const uint8_t* testInfo, uint16_t testInfoLength)
 {
+#ifdef KNX_SEGMENT_COUPLER
+    if (couplerScanIndication(secCtrl, objectType, propertyId, testInfo, testInfoLength))
+        return;
+#endif
     if (snaReadIndication(secCtrl, objectType, propertyId, testInfo, testInfoLength))
         return;
     if (objectType != OT_DEVICE || propertyId != PID_SERIAL_NUMBER || testInfoLength < 1 || testInfo[0] != 0x01 || !_deviceObj.progMode())
@@ -538,6 +608,102 @@ bool Bau091A::secureRouting(const uint8_t backboneKey[16], uint16_t latencyToler
 void Bau091A::beforePlatformRestart()
 {
     _dlLayerPrimary.closeAllTcp(); // A_Restart / Master Reset close every KNX TCP connection (03_08_02 8.4.3.2d p.44)
+}
+#endif
+#ifdef KNX_SEGMENT_COUPLER
+// PID_SEGMENT_STATUS bit 0 (AN195 2.4.2.4.3 p.27): primary = the KNXnet/IP endpoint, secondary = the TP1 bus.
+bool Bau091A::segmentCommunicationImpossible(void* ctx, uint8_t side)
+{
+    Bau091A* bau = static_cast<Bau091A*>(ctx);
+    if (side == 1)
+        return !bau->_dlLayerPrimary.enabled();
+    return !bau->_dlLayerSecondary.getTPUart().busOperational();
+}
+
+bool Bau091A::couplerScanIndication(const SecurityControl& secCtrl, uint16_t objectType, uint8_t propertyId, const uint8_t* testInfo,
+                                    uint16_t testInfoLength)
+{
+    if (objectType != OT_ROUTER || propertyId != PID_OBJECT_TYPE || testInfoLength < 1)
+        return false;
+
+    if (testInfo[0] == 0x00)
+    {
+        // NM_Coupler_Scan_LocalSubnetwork (03_05_02 2.23.5 p.64): test_result = 0006h, hop count of the Network Layer.
+        // 2.23.5.2 p.65: with more than one Router Object one single response, on the interface of the request.
+        if (testInfoLength == 1)
+        {
+            const uint8_t result[2] = {0x00, (uint8_t)OT_ROUTER};
+            _netLayer.broadcastOnlyOn(_netLayer.broadcastInterface());
+            applicationLayer().networkParameterReadResponse(SystemPriority, NetworkLayerParameter, secCtrl, OT_ROUTER, PID_OBJECT_TYPE,
+                                                            testInfo, 1, result, sizeof(result));
+            _netLayer.broadcastOnlyOn(NetworkLayerCoupler::kBothInterfaces);
+        }
+        return true;
+    }
+
+    // NM_Coupler_Scan_Directed (AN195 2.5.1.3.2 p.30-31): test_info 01h, random wait time, hcr; reserved bits != 0 -> ignore.
+    if (testInfo[0] != 0x01 || testInfoLength != 3 || (testInfo[2] & 0xFE) != 0)
+        return true;
+    const uint8_t side = _netLayer.broadcastInterface() == 0 ? 0 : 1;
+    CouplerScanResponse& r = _couplerScan[side];
+    if (r.pending)
+        return true; // a repeat while waiting: implementation specific (p.31), the first one stays
+    // Random time from 0 to random_wait_time seconds, spread by the serial number and the arrival time.
+    const uint8_t* sn = _deviceObj.propertyData(PID_SERIAL_NUMBER);
+    uint32_t seed = millis();
+    for (uint8_t i = 0; i < 6; i++)
+        seed = (seed << 5) ^ (seed >> 27) ^ sn[i];
+    const uint32_t hash = seed * 2654435761u;
+    r.dueAt = millis() + (uint32_t)(((uint64_t)hash * ((uint32_t)testInfo[1] * 1000u + 1u)) >> 32);
+    memcpy(r.testInfo, testInfo, sizeof(r.testInfo));
+    r.secCtrl = secCtrl;
+    r.pending = true;
+    return true;
+}
+
+void Bau091A::sendDueCouplerScans()
+{
+    for (uint8_t side = 0; side < 2; side++)
+    {
+        CouplerScanResponse& r = _couplerScan[side];
+        if (!r.pending || (int32_t)(millis() - r.dueAt) < 0)
+            continue;
+        r.pending = false;
+        // test_result: object index primary, secondary, PID_COUPLER_TYPE, Rx side 1h/2h (AN195 2.5.1.3.1 p.29).
+        uint8_t result[4] = {0xFF, 0xFF, _segmentCoupler.couplerType(), (uint8_t)(side + 1)};
+        for (uint8_t idx = 0;; idx++)
+        {
+            InterfaceObject* obj = BauSystemB::getInterfaceObject(idx);
+            if (obj == nullptr)
+                break;
+            if (obj == &_routerObj)
+                result[0] = idx;
+            else if (obj == &_routerObjSecondary)
+                result[1] = idx;
+        }
+        // On the side of reception only, as 03_05_02 2.23.5.2 p.65 requires for the local scan; AN195 does not name the side.
+        _netLayer.broadcastOnlyOn(side, r.testInfo[2] == 0); // hcr 0: hop count 0 (AN195 2.3.4 p.14)
+        applicationLayer().networkParameterReadResponse(SystemPriority, NetworkLayerParameter, r.secCtrl,
+                                                        OT_ROUTER, PID_OBJECT_TYPE, r.testInfo, sizeof(r.testInfo), result, sizeof(result));
+        _netLayer.broadcastOnlyOn(NetworkLayerCoupler::kBothInterfaces);
+    }
+}
+
+// AN195 2.4.2.1.3 p.17: element 0 of PID_DA_FILTER_TABLE is fixed; A_PropertyExtValue_WriteCon to it gets nr_of_elem 0, the
+// requested start_index and E_WRITE_ACCESS_DENIED (= E_ACCESS_READ_ONLY, 3.1 p.39), the unconfirmed write is ignored.
+void Bau091A::propertyValueExtWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl,
+                                              ObjectType objectType, uint16_t objectInstance, uint16_t propertyId, uint8_t numberOfElements,
+                                              uint16_t startIndex, uint8_t* data, uint8_t length, bool confirmed)
+{
+    if (startIndex == 0 && propertyId == PID_DA_FILTER_TABLE && getInterfaceObject(objectType, objectInstance) == &_routerObjSecondary)
+    {
+        if (confirmed)
+            applicationLayer().propertyValueExtWriteConResponse(AckRequested, priority, hopType, asap, secCtrl, objectType, objectInstance,
+                                                                propertyId, 0, startIndex, ReturnCodes::AccessReadOnly);
+        return;
+    }
+    BauSystemBCoupler::propertyValueExtWriteIndication(priority, hopType, asap, secCtrl, objectType, objectInstance, propertyId,
+                                                       numberOfElements, startIndex, data, length, confirmed);
 }
 #endif
 #endif

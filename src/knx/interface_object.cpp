@@ -245,3 +245,16 @@ const uint8_t* InterfaceObject::propertyData(PropertyID id, uint16_t elementInde
         return nullptr;
     return ((DataProperty*)prop)->data(elementIndex);
 }
+
+#ifdef KNX_SEGMENT_COUPLER
+void InterfaceObject::appendProperties(Property* const* properties, uint8_t count)
+{
+    Property** all = new Property*[_propertyCount + count];
+    if (_propertyCount > 0)
+        memcpy(all, _properties, _propertyCount * sizeof(Property*));
+    memcpy(all + _propertyCount, properties, count * sizeof(Property*));
+    delete[] _properties;
+    _properties = all;
+    _propertyCount += count;
+}
+#endif

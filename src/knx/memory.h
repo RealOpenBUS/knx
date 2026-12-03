@@ -6,8 +6,11 @@
 #include "device_object.h"
 #include "table_object.h"
 
-#ifdef KNX_LTE_ROUTING
-// 091A with Data Secure: Device, Security, cEMI Server, KNXnet/IP Parameter, LTE object and the KnxFacade record
+#if defined(KNX_LTE_ROUTING) && defined(KNX_SEGMENT_COUPLER)
+// 091A with Data Secure: Device, Security, cEMI Server, KNXnet/IP Parameter, LTE object, Segment Coupler and the KnxFacade record
+#define MAXSAVE 7
+#elif defined(KNX_LTE_ROUTING) || defined(KNX_SEGMENT_COUPLER)
+// 091A with Data Secure: Device, Security, cEMI Server, KNXnet/IP Parameter, LTE object or Segment Coupler and the KnxFacade record
 #define MAXSAVE 6
 #else
 #define MAXSAVE 5

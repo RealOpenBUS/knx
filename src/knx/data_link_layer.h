@@ -11,6 +11,9 @@
 #include "ip_tunnel_server.h"
 
 class Platform;
+#ifdef KNX_SEGMENT_COUPLER
+class NetworkLayerCoupler;
+#endif
 
 typedef void (*ActivityCallback)(uint8_t info);
 
@@ -80,6 +83,12 @@ class DataLinkLayer
   public:
     bool isTunnelingPA(uint16_t pa);
     bool isRoutedPA(uint16_t pa);
+#ifdef KNX_SEGMENT_COUPLER
+    /** @brief The coupler whose segment this link carries; isRoutedPA() then follows its routing (AN195 2.3.3.2.2.3). */
+    void segmentRouting(NetworkLayerCoupler* nl) { _segmentRouting = nl; }
+  private:
+    NetworkLayerCoupler* _segmentRouting = nullptr;
+#endif
 #endif
   protected:
     // Single-interface devices (a TP device with an IP tunnel front-end) have their bus link at entity

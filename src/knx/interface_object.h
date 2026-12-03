@@ -215,6 +215,11 @@ class InterfaceObject : public SaveRestore
     uint16_t saveSize() override;
     uint32_t layoutTag() override;
 
+#ifdef KNX_SEGMENT_COUPLER
+    /** @brief Adds properties another resource serves (AN195); construction time only, never freed (as the others). */
+    void appendProperties(Property* const* properties, uint8_t count);
+#endif
+
   protected:
     /**
      * Intializes the Property-array the the supplied values.

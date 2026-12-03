@@ -1,4 +1,7 @@
 #include "data_link_layer.h"
+#ifdef KNX_SEGMENT_COUPLER
+#include "network_layer_coupler.h"
+#endif
 
 #include "bits.h"
 #include "platform.h"
@@ -374,6 +377,13 @@ bool DataLinkLayer::isRoutedPA(uint16_t pa)
 {
     uint16_t ownpa = _deviceObject.individualAddress();
     uint16_t own_sm;
+
+#ifdef KNX_SEGMENT_COUPLER
+    // A Segment Coupler shares its subnetwork with the primary segment: routed means "not on this segment", as the
+    // coupler decides it for a frame from here (secondary side, AN195 2.3.3.2.2.3 p.13, also for its additional IAs).
+    if (_segmentRouting != nullptr && (ownpa & 0x00FF) != 0)
+        return pa != ownpa && _segmentRouting->isRoutedIndividualAddress(pa, 1); // own IA: FORWARD_LOCALLY (p.13)
+#endif
 
     if ((ownpa & 0x0F00) == 0x0)
         own_sm = 0xF000;

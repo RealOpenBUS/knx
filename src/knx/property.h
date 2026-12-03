@@ -221,6 +221,11 @@ enum PropertyID
     PID_HOP_COUNT = 61,                         // Only interesting in primary if other medium(secondary) is open medium without hopcount
     PID_MEDIUM = 63,
     PID_FILTER_TABLE_USE = 67,
+#ifdef KNX_SEGMENT_COUPLER
+    PID_DA_FILTER_TABLE = 68,                   // Secondary Router Object, AN195 2.4.2.1
+    PID_TEMP_DA_FILTER_CONTROL = 69,            // Secondary Router Object (PDT_FUNCTION), AN195 2.4.2.2
+    PID_SEGMENT_STATUS = 70,                    // Both Router Objects, AN195 2.4.2.4
+#endif
     PID_RF_ENABLE_SBC = 112,                    // Exists only if medium for this router object is RF (PDT_FUNCTION)
     PID_IP_ENABLE_SBC = 120,                    // Exists only if medium for this router object is IP (PDT_FUNCTION)
 

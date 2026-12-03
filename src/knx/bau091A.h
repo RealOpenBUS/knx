@@ -14,6 +14,13 @@
 #ifdef KNX_LTE_ROUTING
 #include "lte_routing_table_object.h"
 #endif
+#ifdef KNX_SEGMENT_COUPLER
+#include "segment_coupler.h"
+#endif
+
+#if defined(KNX_SEGMENT_COUPLER) && !defined(KNX_ROUTER_OBJECT_SECONDARY)
+#error "KNX_SEGMENT_COUPLER needs KNX_ROUTER_OBJECT_SECONDARY: PID 5, 68 and 69 live in the second Router Object (AN195 2.4.2.1.2)"
+#endif
 
 class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLinkLayerCallbacks
 {
@@ -80,7 +87,29 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
     bool refuseTunnelFrameToIp(CemiFrame& frame) override;
 
     void doMasterReset(EraseCode eraseCode, uint8_t channel) override;
+#ifdef KNX_SEGMENT_COUPLER
+    void propertyValueExtWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType,
+                                         uint16_t objectInstance, uint16_t propertyId, uint8_t numberOfElements, uint16_t startIndex, uint8_t* data,
+                                         uint8_t length, bool confirmed) override;
+#endif
   private:
+#ifdef KNX_SEGMENT_COUPLER
+    /** @brief NM_Coupler_Scan_Directed / _LocalSubnetwork (AN195 2.5.1.3, 03_05_02 2.23.5); false if not one. */
+    bool couplerScanIndication(const SecurityControl& secCtrl, uint16_t objectType, uint8_t propertyId, const uint8_t* testInfo,
+                               uint16_t testInfoLength);
+    void sendDueCouplerScans();
+    static bool segmentCommunicationImpossible(void* ctx, uint8_t side);
+
+    /** @brief One pending NM_Coupler_Scan_Directed response per side of reception. */
+    struct CouplerScanResponse
+    {
+        bool pending = false;
+        uint32_t dueAt = 0;
+        uint8_t testInfo[3] = {};
+        SecurityControl secCtrl;
+    };
+    CouplerScanResponse _couplerScan[2];
+#endif
     /** @brief Track the KNX-fault bit of PID_KNXNETIP_DEVICE_STATE and emit M_PropInfo.ind on a change. */
     void updateDeviceState();
     /** @brief SNA read, server side (03_05_03 2.4.3); false if the request is no SNA read. */
@@ -102,6 +131,9 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
     RouterObject _routerObj;
 #ifdef KNX_ROUTER_OBJECT_SECONDARY
     RouterObjectSecondary _routerObjSecondary; // instance 2: secondary side (TP); not registered for NVM
+#endif
+#ifdef KNX_SEGMENT_COUPLER
+    SegmentCoupler _segmentCoupler;
 #endif
     IpParameterObject _ipParameters;
     RouteRules _routeRules;

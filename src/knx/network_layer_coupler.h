@@ -14,6 +14,9 @@
 
 class DeviceObject;
 class RouterObject;
+#ifdef KNX_SEGMENT_COUPLER
+class SegmentCoupler;
+#endif
 class ApplicationProgramObject;
 #ifdef KNX_LTE_ROUTING
 class LteRoutingTableObject;
@@ -69,6 +72,15 @@ class NetworkLayerCoupler : public NetworkLayer
     static constexpr uint8_t kBothInterfaces = 0xFF;
 #endif
 
+#ifdef KNX_SEGMENT_COUPLER
+    /** @brief Resources of a Segment Coupler; with a device address != 0 the coupler routes as one (AN195 2.3.3.1). */
+    void segmentCoupler(SegmentCoupler& sc)
+    {
+        _segment = &sc;
+        evaluateCouplerType();
+    }
+#endif
+
     /** @brief Routing-decision counters (ours, not spec); null on builds that do not keep them. */
     void setCounters(KnxIpCounters* counters) { _counters = counters; }
 
@@ -114,6 +126,9 @@ class NetworkLayerCoupler : public NetworkLayer
         BackboneCoupler,
         TP1Bridge,
         TP1Repeater
+#ifdef KNX_SEGMENT_COUPLER
+        , SegmentCouplerType
+#endif
     };
 
     static constexpr uint8_t kPrimaryIfIndex = 0;
@@ -168,6 +183,9 @@ class NetworkLayerCoupler : public NetworkLayer
     RouterObject* _rtObjPrimary {nullptr};
     RouterObject* _rtObjSecondary {nullptr};
     bool _answerAsIpSbc = false; // a local response produced while handling an IP system broadcast goes back as one
+#ifdef KNX_SEGMENT_COUPLER
+    SegmentCoupler* _segment = nullptr;
+#endif
 #ifdef KNX_IS_ROUTER
     uint8_t _broadcastIfIdx = kPrimaryIfIndex;
     uint8_t _broadcastOnlyIf = kBothInterfaces;
