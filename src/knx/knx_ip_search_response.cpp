@@ -1,8 +1,8 @@
 #include "knx_ip_search_response.h"
 #ifdef USE_IP
 
-KnxIpSearchResponse::KnxIpSearchResponse(IpParameterObject& parameters, DeviceObject& deviceObject)
-    : KnxIpFrame(LEN_KNXIP_HEADER + LEN_IPHPAI + LEN_DEVICE_INFORMATION_DIB + LEN_SUPP_SVC_DIB),
+KnxIpSearchResponse::KnxIpSearchResponse(IpParameterObject& parameters, DeviceObject& deviceObject, bool remoteConf)
+    : KnxIpFrame(LEN_KNXIP_HEADER + LEN_IPHPAI + LEN_DEVICE_INFORMATION_DIB + lenSuppSvcDib(LEN_SUPP_SVC_DIB, remoteConf)),
       _controlEndpoint(_data + LEN_KNXIP_HEADER), _deviceInfo(_data + LEN_KNXIP_HEADER + LEN_IPHPAI),
       _supportedServices(_data + LEN_KNXIP_HEADER + LEN_IPHPAI + LEN_DEVICE_INFORMATION_DIB)
 {
@@ -40,7 +40,7 @@ KnxIpSearchResponse::KnxIpSearchResponse(IpParameterObject& parameters, DeviceOb
     prop->read(1, LEN_FRIENDLY_NAME, friendlyName);
     _deviceInfo.friendlyName(friendlyName);
 
-    _supportedServices.length(LEN_SUPP_SVC_DIB);
+    _supportedServices.length(lenSuppSvcDib(LEN_SUPP_SVC_DIB, remoteConf));
     _supportedServices.code(SUPP_SVC_FAMILIES);
     _supportedServices.serviceVersion(Core, KNX_SERVICE_FAMILY_CORE);
 #ifdef KNX_TUNNELING
@@ -50,6 +50,8 @@ KnxIpSearchResponse::KnxIpSearchResponse(IpParameterObject& parameters, DeviceOb
 #if KNX_SERVICE_FAMILY_COUNT_ROUTING
     _supportedServices.serviceVersion(Routing, KNX_SERVICE_FAMILY_ROUTING);
 #endif
+    if (remoteConf)
+        _supportedServices.serviceVersion(RemoteConfigDiag, KNX_SERVICE_FAMILY_REMOTE_CONF);
 }
 
 

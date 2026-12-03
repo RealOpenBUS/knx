@@ -420,6 +420,26 @@ void BauSystemB::restartRequestIndication(Priority priority, HopCountType hopTyp
     _platform.restart();
 }
 
+void BauSystemB::remoteResetIndication(uint8_t command)
+{
+    if (_beforeRestart != 0)
+        _beforeRestart();
+    // 02h: "reset to factory default settings and then restarted" (03_08_07 4.7 p.10)
+    if (command == 0x02)
+        doMasterReset(EraseCode::FactoryReset, 0);
+    _memory.writeMemory(); // also a remote configuration whose save is still due (IpDataLinkLayer::remoteSave())
+#ifdef KNX_TCP
+    beforePlatformRestart();
+#endif
+    _platform.restart();
+}
+
+void BauSystemB::remoteConfigurationWritten()
+{
+    // at once; IpDataLinkLayer::remoteSave() limits it to one write per 5 s
+    _memory.writeMemory();
+}
+
 void BauSystemB::authorizeIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint32_t key)
 {
     applicationLayer().authorizeResponse(AckRequested, priority, hopType, asap, secCtrl, 0);

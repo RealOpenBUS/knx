@@ -189,6 +189,10 @@ class BusAccessUnit
     virtual void propertyValueWrite(ObjectType objectType, uint8_t objectInstance, uint8_t propertyId,
                                     uint8_t& numberOfElements, uint16_t startIndex,
                                     uint8_t* data, uint32_t length);
+    /** @brief REMOTE_RESET_REQUEST (03_08_07 4.7 p.10): 01h restart, 02h master reset then restart; runs at once. */
+    virtual void remoteResetIndication(uint8_t command);
+    /** @brief REMOTE_BASIC_CONFIGURATION_REQUEST wrote device data that has to survive a restart: save it now. */
+    virtual void remoteConfigurationWritten();
     virtual void beforeRestartCallback(BeforeRestartCallback func);
     virtual BeforeRestartCallback beforeRestartCallback();
     virtual void functionPropertyCallback(FunctionPropertyCallback func);

@@ -35,10 +35,15 @@
 #if KNX_SERVICE_FAMILY_CORE >= 2
 // Highest version this device supports for a service family, -1 if not supported. Device Management and
 // Tunnelling are served by the tunnel server only, Routing only by a router.
-static int supportedFamilyVersion(uint8_t family)
+static int supportedFamilyVersion(uint8_t family, bool remoteConf)
 {
+    (void)remoteConf; // only with KNX_SERVICE_FAMILY_REMOTE_CONF
     switch (family)
     {
+#if KNX_SERVICE_FAMILY_REMOTE_CONF >= 1
+        case RemoteConfigDiag:
+            return remoteConf ? KNX_SERVICE_FAMILY_REMOTE_CONF : -1;
+#endif
         case Core:
             return KNX_SERVICE_FAMILY_CORE;
 #ifdef KNX_TUNNELING
@@ -426,6 +431,9 @@ void IpDataLinkLayer::loopRoutingBusy(uint16_t txQueueFill)
 
 void IpDataLinkLayer::loop()
 {
+#if KNX_SERVICE_FAMILY_REMOTE_CONF >= 1
+    remoteSaveLoop();
+#endif
     if (!_enabled)
         return;
     if (_groupChangePending)
@@ -582,7 +590,7 @@ bool IpDataLinkLayer::loopReceive()
                 break;
 
             KnxIpSearchRequest searchRequest(buffer, len);
-            KnxIpSearchResponse searchResponse(_ipParameters, _deviceObject);
+            KnxIpSearchResponse searchResponse(_ipParameters, _deviceObject, remoteConfOn());
 
             auto hpai = searchRequest.hpai();
             if (hpai.code() != IPV4_UDP) break; // 03_08_02 Core 7.6.1: discovery is UDP-only -> discard a TCP-HPAI SEARCH_REQUEST
@@ -609,7 +617,7 @@ bool IpDataLinkLayer::loopReceive()
                 break;
             const uint32_t addr = descReq.hpaiCtrl().ipAddress() ? descReq.hpaiCtrl().ipAddress() : remoteAddr;
             const uint16_t port = descReq.hpaiCtrl().ipPortNumber() ? descReq.hpaiCtrl().ipPortNumber() : remotePort;
-            KnxIpDescriptionResponse descRes(_ipParameters, _deviceObject);
+            KnxIpDescriptionResponse descRes(_ipParameters, _deviceObject, remoteConfOn());
 #ifdef KNX_ACTIVITYCALLBACK
             if(_dllcb)
                 _dllcb->activity((_netIndex << KNX_ACTIVITYCALLBACK_NET) | (KNX_ACTIVITYCALLBACK_DIR_SEND << KNX_ACTIVITYCALLBACK_DIR) | (KNX_ACTIVITYCALLBACK_IPUNICAST));
@@ -715,6 +723,16 @@ bool IpDataLinkLayer::loopReceive()
                 _counters->incrementLostMessageRx(getWord(buffer + KNXIP_HEADER_LEN + 2));
             break;
         }
+#if KNX_SERVICE_FAMILY_REMOTE_CONF >= 1
+        case RemoteDiagnosticRequest:
+        case RemoteBasicConfigurationRequest:
+        case RemoteResetRequest:
+            if (_remoteConf)
+                handleRemote(code, buffer, (uint16_t)len, remoteAddr, remotePort);
+            break;
+        case RemoteDiagnosticResponse:
+            break; // a server answers none (08_TSSH 7.3.1 p.127)
+#endif
 #ifdef KNX_IP_SECURE_ROUTING
         case SecureWrapper:
         case TimerNotify:
@@ -786,7 +804,7 @@ void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t 
     }
 
     //defaults: "Device Information DIB", "Extended Device Information DIB" and "Supported Services DIB".
-    int dibLength = LEN_DEVICE_INFORMATION_DIB + LEN_SUPP_SVC_DIB_EXT + LEN_EXTENDED_DEVICE_INFORMATION_DIB;
+    int dibLength = LEN_DEVICE_INFORMATION_DIB + lenSuppSvcDib(LEN_SUPP_SVC_DIB_EXT, remoteConfOn()) + LEN_EXTENDED_DEVICE_INFORMATION_DIB;
 
     // every Select By Service SRP on its own (03_08_02 7.6.3.3.1 p.34); the parser has checked each block fits
     for (uint16_t pos = 0; searchRequest.srpByService && pos + 2 <= searchRequest.srpLength; pos += searchRequest.srpBegin[pos])
@@ -801,7 +819,7 @@ void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t 
             uint8_t serviceFamily = (currentPos + i*2)[0];
             uint8_t version = (currentPos + i*2)[1];
             // 03_08_02 7.6.3.3.5: not supported, or supported only in a lower version -> no response.
-            const int supported = supportedFamilyVersion(serviceFamily);
+            const int supported = supportedFamilyVersion(serviceFamily, remoteConfOn());
             if (supported < 0 || version > supported) return;
         }
     }
@@ -860,7 +878,7 @@ void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t 
     KnxIpSearchResponseExtended searchResponse(_ipParameters, _deviceObject, dibLength);
 
     searchResponse.setDeviceInfo(_ipParameters, _deviceObject); //DescriptionTypeCode::DeviceInfo 1
-    searchResponse.setSupportedServices(); //DescriptionTypeCode::SUPP_SVC_FAMILIES 2
+    searchResponse.setSupportedServices(remoteConfOn()); //DescriptionTypeCode::SUPP_SVC_FAMILIES 2
     // DIB APDU limits from PID 68/69; an unwired server keeps the encoder default.
     uint16_t busApduLength = MAX_APDU_OCTET_COUNT;
     uint16_t localApduLength = MAX_APDU_OCTET_COUNT;
@@ -1689,7 +1707,7 @@ void IpDataLinkLayer::dispatchTcpFrame(uint8_t* frame, uint16_t length, uint8_t 
             KnxIpDescriptionRequest descReq(frame, length);
             if (descReq.hpaiCtrl().code() != IPV4_TCP || descReq.hpaiCtrl().ipAddress() != 0 || descReq.hpaiCtrl().ipPortNumber() != 0)
                 break;
-            KnxIpDescriptionResponse descRes(_ipParameters, _deviceObject);
+            KnxIpDescriptionResponse descRes(_ipParameters, _deviceObject, remoteConfOn());
             sendControlUniCast(0, 0, descRes.data(), descRes.totalLength());
             break;
         }

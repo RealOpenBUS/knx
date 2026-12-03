@@ -2,15 +2,15 @@
 #include "service_families.h"
 #ifdef USE_IP
 
-KnxIpDescriptionResponse::KnxIpDescriptionResponse(IpParameterObject& parameters, DeviceObject& deviceObject)
+KnxIpDescriptionResponse::KnxIpDescriptionResponse(IpParameterObject& parameters, DeviceObject& deviceObject, bool remoteConf)
     // EXTENDED_DEVICE_INFO (0x08) is NOT allowed in a DESCRIPTION_RESPONSE (03_08_02 Core Table 5) -- it is only
     // permitted in SEARCH_RESPONSE_EXTENDED. Disabled here (allocation term, init and fill all commented out) so
     // the frame stays conformant; re-enable it ONLY on the extended-search path, not here (transport/TCP is irrelevant).
-    : KnxIpFrame(LEN_KNXIP_HEADER + LEN_DEVICE_INFORMATION_DIB + LEN_SUPP_SVC_DIB
+    : KnxIpFrame(LEN_KNXIP_HEADER + LEN_DEVICE_INFORMATION_DIB + lenSuppSvcDib(LEN_SUPP_SVC_DIB, remoteConf)
                  + LEN_IP_CURRENT_CONFIG_DIB /* + LEN_EXTENDED_DEVICE_INFORMATION_DIB */),
       _deviceInfo(_data + LEN_KNXIP_HEADER),
       _supportedServices(_data + LEN_KNXIP_HEADER + LEN_DEVICE_INFORMATION_DIB),
-      _ipCurrentConfig(_data + LEN_KNXIP_HEADER + LEN_DEVICE_INFORMATION_DIB + LEN_SUPP_SVC_DIB, true)
+      _ipCurrentConfig(_data + LEN_KNXIP_HEADER + LEN_DEVICE_INFORMATION_DIB + lenSuppSvcDib(LEN_SUPP_SVC_DIB, remoteConf), true)
       // _extendedDeviceInfo(_data + LEN_KNXIP_HEADER + LEN_DEVICE_INFORMATION_DIB + LEN_SUPP_SVC_DIB + LEN_IP_CURRENT_CONFIG_DIB)
 {
     serviceTypeIdentifier(DescriptionResponse);
@@ -42,7 +42,7 @@ KnxIpDescriptionResponse::KnxIpDescriptionResponse(IpParameterObject& parameters
     prop->read(1, LEN_FRIENDLY_NAME, friendlyName);
     _deviceInfo.friendlyName(friendlyName);
 
-    _supportedServices.length(LEN_SUPP_SVC_DIB);
+    _supportedServices.length(lenSuppSvcDib(LEN_SUPP_SVC_DIB, remoteConf));
     _supportedServices.code(SUPP_SVC_FAMILIES);
     _supportedServices.serviceVersion(Core, KNX_SERVICE_FAMILY_CORE);
 #ifdef KNX_TUNNELING
@@ -52,6 +52,8 @@ KnxIpDescriptionResponse::KnxIpDescriptionResponse(IpParameterObject& parameters
 #if KNX_SERVICE_FAMILY_COUNT_ROUTING
     _supportedServices.serviceVersion(Routing, KNX_SERVICE_FAMILY_ROUTING);
 #endif
+    if (remoteConf)
+        _supportedServices.serviceVersion(RemoteConfigDiag, KNX_SERVICE_FAMILY_REMOTE_CONF);
 
     // IP Current Config DIB (0x04) — current IP address / subnet / gateway / assignment method. Mirrors
     // KnxIpSearchResponseExtended::setIpCurrentConfig so a plain DESCRIPTION_RESPONSE also carries the network

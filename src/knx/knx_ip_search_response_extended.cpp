@@ -51,11 +51,11 @@ void KnxIpSearchResponseExtended::setDeviceInfo(IpParameterObject& parameters, D
     currentPos += LEN_DEVICE_INFORMATION_DIB;
 }
 
-void KnxIpSearchResponseExtended::setSupportedServices()
+void KnxIpSearchResponseExtended::setSupportedServices(bool remoteConf)
 {
     //println("setSupportedServices");
     KnxIpSupportedServiceDIB _supportedServices(_data + currentPos);
-    _supportedServices.length(LEN_SUPP_SVC_DIB_EXT);
+    _supportedServices.length(lenSuppSvcDib(LEN_SUPP_SVC_DIB_EXT, remoteConf));
     _supportedServices.code(SUPP_SVC_FAMILIES);
     _supportedServices.serviceVersion(Core, KNX_SERVICE_FAMILY_CORE);
 #ifdef KNX_TUNNELING
@@ -68,7 +68,9 @@ void KnxIpSearchResponseExtended::setSupportedServices()
 #ifdef KNX_IP_SECURE
     _supportedServices.serviceVersion(Security, KNX_SERVICE_FAMILY_SECURITY);
 #endif
-    currentPos += LEN_SUPP_SVC_DIB_EXT;
+    if (remoteConf)
+        _supportedServices.serviceVersion(RemoteConfigDiag, KNX_SERVICE_FAMILY_REMOTE_CONF);
+    currentPos += lenSuppSvcDib(LEN_SUPP_SVC_DIB_EXT, remoteConf);
 }
 
 #ifdef KNX_IP_SECURE

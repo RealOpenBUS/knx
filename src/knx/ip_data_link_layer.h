@@ -136,6 +136,12 @@ class IpDataLinkLayer : public DataLinkLayer
     /** @brief M_Reset.req: applies PID 67 and the routing group (03_05_02 3.7.1.1.1); re-joins only when one of them requires it. */
     void reinitialise();
 
+#if KNX_SERVICE_FAMILY_REMOTE_CONF >= 1
+    /** @brief Remote Diagnosis and Configuration (03_08_07): off = the family is not reported and 0740h-0743h are ignored. */
+    void remoteConfDiag(bool on) { _remoteConf = on; }
+    bool remoteConfDiag() const { return _remoteConf; }
+#endif
+
 #ifdef KNX_IS_ROUTER
     /** @brief Report LAN->KNX losses with ROUTING_LOST_MESSAGE (03_08_05 2.3.4), about once per second (08_TSSH 6.2.2). */
     void loopLostMessage();
@@ -163,6 +169,32 @@ class IpDataLinkLayer : public DataLinkLayer
 #endif
 
   private:
+#if KNX_SERVICE_FAMILY_REMOTE_CONF >= 1
+    bool _remoteConf = false;
+    bool _remoteSaved = false;    // a remote configuration was saved since the start
+    bool _remoteSaveDue = false;  // a remote configuration waits for its save
+    uint32_t _remoteSavedAt = 0;  // millis() of the last save of a remote configuration
+    /** @brief Saves a remote configuration at once when the last such save is 5 s ago or none was made since the start;
+     *         else at that save + 5 s (remoteSaveLoop()). Nothing moves that time. */
+    void remoteSave();
+    /** @brief Writes the memory and stamps the time. */
+    void remoteSaveNow();
+    /** @brief Writes a due remote configuration 5 s after the last save; runs in loop(), also with the endpoint down. */
+    void remoteSaveLoop();
+    /** @brief 0740h, 0742h and 0743h (03_08_07 4.4 p.6-8); len is the checked datagram length. */
+    void handleRemote(uint16_t code, const uint8_t* buffer, uint16_t len, uint32_t remoteAddr, uint16_t remotePort);
+    bool remoteSelectorMatches(const uint8_t* selector);
+    /** @brief Applies the DIBs of a REMOTE_BASIC_CONFIGURATION_REQUEST; false if one of them does not fit the datagram. */
+    bool remoteConfigure(const uint8_t* dibs, uint16_t length, bool apply);
+#endif
+    bool remoteConfOn() const
+    {
+#if KNX_SERVICE_FAMILY_REMOTE_CONF >= 1
+        return _remoteConf;
+#else
+        return false;
+#endif
+    }
     bool joinMultiCast();        // join _joinedGroup
     static uint32_t usableGroup(uint32_t group); // the group, or 224.0.23.12 outside 224.0.0.0/4 or in 224.0.0.0/24
     uint32_t multiCastAddress(); // property source; read once at enable, then latched

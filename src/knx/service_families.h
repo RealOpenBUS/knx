@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stdint.h>
+
 #include "config.h"
 
 #ifndef KNX_SERVICE_FAMILY_CORE
@@ -25,6 +27,15 @@
 #endif
 #if KNX_SERVICE_FAMILY_TUNNELING >= 2 && KNX_SERVICE_FAMILY_DEVICE_MANAGEMENT < 2
     #error "KNX_SERVICE_FAMILY_TUNNELING >= 2 needs KNX_SERVICE_FAMILY_DEVICE_MANAGEMENT >= 2 (KNX_CEMI_TRANSPORT_LAYER, 06 Profiles 5.8.3.3.1)"
+#endif
+
+#ifndef KNX_SERVICE_FAMILY_REMOTE_CONF
+// Remote Diagnosis and Configuration (03_08_07): 0 = not built, 1 = version 1, served and reported only while
+// the product switches it on (IpDataLinkLayer::remoteConfDiag()).
+#define KNX_SERVICE_FAMILY_REMOTE_CONF 0
+#endif
+#if KNX_SERVICE_FAMILY_REMOTE_CONF > 1
+#error "KNX_SERVICE_FAMILY_REMOTE_CONF: 03_08_07 defines version 1 only"
 #endif
 
 #ifndef KNX_SERVICE_FAMILY_ROUTING
@@ -64,3 +75,9 @@
 // SEARCH_RESPONSE_EXTENDED: all supported families (03_08_02 Table 3, p.26). Device Management is served by the
 // tunnel server only, so it is listed only with KNX_TUNNELING.
 #define LEN_SUPP_SVC_DIB_EXT (LEN_SUPP_SVC_DIB + KNX_SERVICE_FAMILY_COUNT_SECURITY * LEN_SERVICE_FAMILIES)
+
+/** @brief Length of a Supported Service Families DIB of `base` octets with Remote Diagnosis and Configuration listed or not. */
+constexpr uint8_t lenSuppSvcDib(uint8_t base, bool remoteConf)
+{
+    return (uint8_t)(base + (remoteConf ? LEN_SERVICE_FAMILIES : 0));
+}

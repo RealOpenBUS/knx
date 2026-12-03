@@ -22,7 +22,8 @@ class KnxIpSearchResponseExtended : public KnxIpFrame
     KnxIpSearchResponseExtended(IpParameterObject& parameters, DeviceObject& deviceObj, int dibLength);
     IpHostProtocolAddressInformation& controlEndpoint();
     void setDeviceInfo(IpParameterObject& parameters, DeviceObject& deviceObject);
-    void setSupportedServices();
+    /** @param remoteConf lists Remote Diagnosis and Configuration among the service families. */
+    void setSupportedServices(bool remoteConf = false);
     void setIpConfig(IpParameterObject& parameters);
     void setIpCurrentConfig(IpParameterObject& parameters);
     void setKnxAddresses(IpParameterObject& parameters, DeviceObject& deviceObject);

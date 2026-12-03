@@ -378,6 +378,14 @@ void BusAccessUnit::propertyValueWrite(ObjectType objectType, uint8_t objectInst
 {
 }
 
+void BusAccessUnit::remoteResetIndication(uint8_t)
+{
+}
+
+void BusAccessUnit::remoteConfigurationWritten()
+{
+}
+
 void BusAccessUnit::beforeRestartCallback(BeforeRestartCallback func)
 {
 }

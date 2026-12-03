@@ -2,6 +2,7 @@
 
 #include "cemi_frame.h"
 #include "config.h"
+#include "service_families.h"
 #ifdef USE_IP
 
 #define LEN_KNXIP_HEADER 0x6
@@ -43,12 +44,20 @@ enum KnxIpServiceType
     SessionAuthenticate = 0x953,      // 03_08_09 2.2.3.8 p.32
     SessionStatus = 0x954,            // 03_08_09 2.2.3.9 p.35
     TimerNotify = 0x955,              // 03_08_09 2.2.2.4 p.22
+    RemoteDiagnosticRequest = 0x740,  // 03_08_07 4.4.1-4.4.4 p.6-8
+    RemoteDiagnosticResponse = 0x741,
+    RemoteBasicConfigurationRequest = 0x742,
+    RemoteResetRequest = 0x743,
 };
 
 /** @brief Services a router takes from the system setup group when it routes on another group (03_02_06 4.3.5.2, 03_08_02). */
 inline bool knxIpSetupGroupService(uint16_t code)
 {
-    return code == RoutingSystemBroadcast || code == SearchRequest || code == SearchRequestExt;
+    return code == RoutingSystemBroadcast || code == SearchRequest || code == SearchRequestExt
+#if KNX_SERVICE_FAMILY_REMOTE_CONF >= 1
+           || (code >= RemoteDiagnosticRequest && code <= RemoteResetRequest) // sent to 224.0.23.12 (03_08_07 5.1 p.11)
+#endif
+        ;
 }
 
 class KnxIpFrame

@@ -12,7 +12,8 @@
 class KnxIpDescriptionResponse : public KnxIpFrame
 {
   public:
-    KnxIpDescriptionResponse(IpParameterObject& parameters, DeviceObject& deviceObj);
+    /** @param remoteConf lists Remote Diagnosis and Configuration among the service families. */
+    KnxIpDescriptionResponse(IpParameterObject& parameters, DeviceObject& deviceObj, bool remoteConf = false);
     KnxIpDeviceInformationDIB& deviceInfo();
     KnxIpSupportedServiceDIB& supportedServices();
   private:
