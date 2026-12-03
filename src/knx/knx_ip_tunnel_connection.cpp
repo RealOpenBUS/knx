@@ -28,6 +28,9 @@ void KnxIpTunnelConnection::Reset()
     IndividualAddress = 0;
     IsConfig = false;
     ReservedSlot = 0xFF;
+#ifdef KNX_TUNNEL_ACCESS
+    AccessSlot = 0xFF;
+#endif
     // Not cleared, like connectStart: every connect overwrites it, and a zero would make a row read
     // during teardown say "connected since boot" -- a stale stamp is merely the previous session's.
     StatToClient = 0;
@@ -39,6 +42,9 @@ void KnxIpTunnelConnection::Reset()
     StatTxDrop = 0;
     StatGrpDrop = 0;
     StatQueuePeak = 0;
+#ifdef KNX_TUNNEL_ACCESS
+    StatAccessDenied = 0;
+#endif
 #if KNX_SERVICE_FAMILY_TUNNELING >= 2
     FeatureInfoEnable = false;
     SlotIa = 0;

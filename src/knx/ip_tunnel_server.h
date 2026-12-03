@@ -216,6 +216,9 @@ class IpTunnelServer
         uint16_t grpDrop = 0;
         uint8_t queuePeak = 0;
         uint8_t queueDepth = 0; // FIFO slots this build provides, so "1 / 3" needs no constant in the UI
+#ifdef KNX_TUNNEL_ACCESS
+        uint16_t accessDenied = 0; // requests refused by the rights of the connection
+#endif
 #ifdef KNX_TCP
         uint8_t tcpSlot = KnxIpTunnelConnection::NoTcp; // TCP connection (platform slot) it ran over; NoTcp: UDP
 #endif
@@ -264,6 +267,34 @@ class IpTunnelServer
      */
     uint8_t closeAllTunnels(uint8_t reason = END_LOCAL, bool withBusMon = true, uint8_t* sent = nullptr);
 
+#ifdef KNX_TUNNEL_ACCESS
+    /** @brief Rights of a connection: everything, group addresses only, GroupValue_Read only, a group address range. */
+    enum TunnelAccess : uint8_t { ACCESS_FULL = 0, ACCESS_GROUP_ONLY = 1, ACCESS_READ_ONLY = 2, ACCESS_GA_RANGE = 3 };
+    /** @brief Service classes of the refusal mask, one bit each (03_03_07 Table 1 p.9-11). */
+    enum TunnelDenyClass : uint8_t
+    {
+        DENY_MEMORY_WRITE = 0x01,   // A_Memory_Write, A_MemoryExtended_Write, A_UserMemory_Write, A_MemoryBit_Write, A_UserMemoryBit_Write, USERMSG
+        DENY_ADDRESS_WRITE = 0x02,  // A_IndividualAddress_Write, A_IndividualAddressSerialNumber_Write
+        DENY_RESTART = 0x04,        // A_Restart (basic restart and master reset, reserved bits ignored), M_Reset.req on a data tunnel
+        DENY_PROPERTY_WRITE = 0x08, // A_PropertyValue_Write, A_PropertyExtValue_WriteCon/-UnCon, A_FunctionPropertyCommand, -ExtCommand
+        DENY_AUTHORIZE = 0x10,      // A_Authorize_Request, A_Key_Write
+        DENY_COUPLER = 0x20,        // A_FilterTable_Open, A_FilterTable_Write, A_RouterMemory_Write, A_RouterStatus_Write
+        DENY_NETWORK_PARAM = 0x40,  // A_NetworkParameter_Write, A_SystemNetworkParameter_Write, A_Link_Write, A_DomainAddress_Write, A_DomainAddressSerialNumber_Write
+    };
+    /** @brief Rights of tunnel slot `slot` (index of its IA in PID 53); gaFrom/gaTo only count for ACCESS_GA_RANGE. */
+    void tunnelAccess(uint8_t slot, uint8_t profile, uint16_t gaFrom = 0, uint16_t gaTo = 0);
+    /** @brief Service classes refused on every tunnel slot, full rights included, never on device management. */
+    void tunnelDenyMask(uint8_t mask) { _denyMask = mask; }
+    /** @brief Rights of the device-management connection; anything but ACCESS_FULL refuses every write and transport service. */
+    void devMgmtAccess(uint8_t profile) { _devMgmtAccess = profile; }
+    /** @brief True for a connection without full rights (device management or the slot of a data tunnel): it may read only. */
+    bool connectionReadOnly(uint8_t channelId) const;
+    /**
+     * @brief True when the request from this channel may be served. A tunnel has the rights of its reserved slot, else of
+     *        the slot of the IA it got at connect. A refusal counts on the connection. KNX loop only.
+     */
+    bool accessAllows(uint8_t channelId, CemiFrame& frame);
+#endif
     /** @brief Send one cEMI frame to every open device management connection (evented M_PropInfo.ind). */
     void dataRequestToAllDevMgmt(CemiFrame& frame);
 
@@ -398,6 +429,16 @@ class IpTunnelServer
 
 
     KnxIpTunnelConnection tunnels[KNX_TUNNELING+KNX_TUNNELING_DEVMGMT];
+#ifdef KNX_TUNNEL_ACCESS
+    uint8_t _access[KNX_TUNNELING] = {};       // TunnelAccess per slot, ACCESS_FULL until the product sets it
+    uint16_t _accessGaFrom[KNX_TUNNELING] = {};
+    uint16_t _accessGaTo[KNX_TUNNELING] = {};
+    uint8_t _denyMask = 0;
+    uint8_t _devMgmtAccess = 0;                 // ACCESS_FULL
+    bool slotAllows(uint8_t slot, CemiFrame& frame);
+    bool devMgmtAllows(CemiFrame& frame) const;
+    bool refusedByMask(ApduType type, bool toGroup) const;
+#endif
     uint8_t _lastChannelId = 0;
 #ifdef KNX_TUNNEL_SPILL
     uint8_t _spillCount = 0;           // nodes in the spill list, over all tunnels

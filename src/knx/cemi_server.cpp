@@ -179,6 +179,14 @@ static const char* cemiErrorName(uint8_t code)
 
 void CemiServer::frameReceived(CemiFrame& frame, uint8_t channelId)
 {
+#ifdef KNX_TUNNEL_ACCESS
+    // rights of the tunnel slot or of the device-management connection, before anything is served
+    if (!_ipTunnelServer.accessAllows(channelId, frame))
+    {
+        refuse(frame, channelId);
+        return;
+    }
+#endif
     switch(frame.messageCode())
     {
         case L_data_req:
@@ -245,6 +253,70 @@ void CemiServer::frameReceived(CemiFrame& frame, uint8_t channelId)
             break;
     }
 }
+
+#ifdef KNX_TUNNEL_ACCESS
+void CemiServer::refuse(CemiFrame& frame, uint8_t channelId)
+{
+    switch (frame.messageCode())
+    {
+        case L_data_req:
+        {
+            // 03_06_03 4.1.5.3.4 p.80: L_Data.con with the confirm flag set (1 = error), the frame did not reach the bus.
+            // Only a data tunnel gets here: device management drops L_Data.req before (IpTunnelServer::deviceConfigurationService).
+            frame.messageCode(L_data_con);
+            frame.confirm(ConfirmError);
+            _ipTunnelServer.dataRequestToChannelId(frame, channelId);
+            break;
+        }
+        case M_PropWrite_req:
+        {
+            // the negative M_PropWrite.con (4.1.7.3.5 p.107): NoE 0, start index as in the .req; the first failing step of
+            // 4.1.7.3.7.3 p.109 as handleMPropWrite checks it: 1 Void DP, 2 Property Index/Range Error, else 3 Read Only
+            if (frame.dataLength() < 7)
+                return;
+            uint16_t objectType;
+            popWord(objectType, &frame.data()[1]);
+            Property* prop = _bau.property((ObjectType)objectType, frame.data()[3], frame.data()[4]);
+            const uint8_t count = frame.data()[5] >> 4;
+            const uint16_t start = frame.data()[6] | ((frame.data()[5] & 0x0F) << 8);
+            uint8_t responseData[7 + 1];
+            memcpy(responseData, frame.data(), 7);
+            responseData[5] &= 0x0F;
+            responseData[7] = prop == nullptr ? Void_DP
+                              : (count == 0 || (start == 0 && count != 1) || start + count > prop->MaxElements() + 1) ? Prop_Index_Range_Error
+                                                                                                                      : Read_Only;
+            CemiFrame responseFrame(responseData, sizeof(responseData));
+            responseFrame.messageCode(M_PropWrite_con);
+            _ipTunnelServer.dataRequestToChannelId(responseFrame, channelId);
+            break;
+        }
+        case M_FuncPropCommand_req:
+        case M_FuncPropStateRead_req:
+        {
+            // a function property answers return code FCh, access denied (03_03_07 3.4.5.5 p.78); any other property the
+            // answer without return code and data of 03_06_03 4.1.7.4.5 p.111
+            if (frame.dataLength() < 5)
+                return;
+            uint16_t objectType;
+            popWord(objectType, &frame.data()[1]);
+            const Property* prop = _bau.property((ObjectType)objectType, frame.data()[3], frame.data()[4]);
+            const bool function = prop != nullptr && prop->Type() == PDT_FUNCTION;
+            uint8_t responseData[5 + 1];
+            memcpy(responseData, frame.data(), 5);
+            responseData[5] = 0xFC;
+            CemiFrame responseFrame(responseData, function ? 6 : 5);
+            responseFrame.messageCode(M_FuncPropCommand_con);
+            _ipTunnelServer.dataRequestToChannelId(responseFrame, channelId);
+            break;
+        }
+        default:
+            // M_PropRead_req, refused only on a data tunnel, gets no answer there (no tunnelling service, 03_08_04 2.2.1
+            // p.6); the local transport services have no confirmation (4.1.6.2 p.101); an M_Reset.req refused by class 2
+            // is not executed, and M_Reset.ind follows only an executed request (4.1.7.5.2 p.112)
+            break;
+    }
+}
+#endif
 
 void CemiServer::handleLData(CemiFrame& frame)
 {
@@ -701,6 +773,10 @@ void CemiServer::handleMReset(CemiFrame& frame, uint8_t channelId)
     println("M_Reset_req: sending M_Reset_ind, then the implemented steps of a Basic Restart");
     // 03_06_03 4.1.7.5.1: the implemented steps of a Basic Restart (03_05_02 3.7.1.1.1), done in software: the
     // device keeps running, so a client sending M_Reset between its steps finds it answering again at once.
+#ifdef KNX_TUNNEL_ACCESS
+    // a connection without full rights cannot change what is saved; without this, each of its M_Reset.req wrote the flash
+    if (!_ipTunnelServer.connectionReadOnly(channelId))
+#endif
     _bau.writeMemory();
     // Prepare response
     uint8_t responseData[1];

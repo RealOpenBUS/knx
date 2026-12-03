@@ -125,6 +125,12 @@
 #define KNX_TUNNELING_DEVMGMT 1
 #endif
 
+// KNX_TUNNEL_ACCESS — rights per tunnel slot and for the device-management connection (profile, GA range,
+// refused service classes), set by the product from its parameters. Without it every connection has full rights.
+#if defined(KNX_TUNNEL_ACCESS) && !defined(KNX_TUNNELING)
+#error "KNX_TUNNEL_ACCESS needs KNX_TUNNELING"
+#endif
+
 // KNX_CEMI_TRANSPORT_STRICT — refuse a Device-Management connect while ANY transport connection is open,
 // including the requesting client's own. Default OFF: only a FOREIGN peer is refused.
 //

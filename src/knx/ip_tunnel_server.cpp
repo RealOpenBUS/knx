@@ -222,6 +222,9 @@ void IpTunnelServer::copyCounters(TunnelEvent& e, const KnxIpTunnelConnection& c
     e.txDrop = c.StatTxDrop;
     e.grpDrop = c.StatGrpDrop;
     e.queuePeak = c.StatQueuePeak;
+#ifdef KNX_TUNNEL_ACCESS
+    e.accessDenied = c.StatAccessDenied;
+#endif
     e.queueDepth = TUNNEL_QUEUE_DEPTH;
     e.hbMillis = c.lastHeartbeat;
 }
@@ -2281,6 +2284,14 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
     tun->FeatureInfoEnable = false; // 03_08_04 3.6.9 p.17: Disable when the connection opens
     tun->SlotIa = tun->IndividualAddress; // the slot this connection holds, whatever feature 06h sets later
     tun->ExtendedCri = extIa != 0;
+#endif
+#ifdef KNX_TUNNEL_ACCESS
+    // Rights follow the reserved slot, else the slot of the IA handed out: the first unreserved entry with it, as the
+    // free-pool scan and an Extended CRI pick it. The index in tunnels[] can differ from that slot.
+    tun->AccessSlot = tun->IsConfig ? 0xFF : tunResSlot;
+    for (uint8_t a = 0; !tun->IsConfig && tun->AccessSlot >= KNX_TUNNELING && a < KNX_TUNNELING; a++)
+        if (slotPa[a] == tun->IndividualAddress && !(resTunActive && (tunCtrlBytes[a] & 0x80)))
+            tun->AccessSlot = a;
 #endif
     tun->ChannelId = chanId;
 

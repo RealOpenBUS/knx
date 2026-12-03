@@ -35,6 +35,9 @@ class KnxIpTunnelConnection
     // here because only the connect knows it: the reservation is matched against the UDP source, and only
     // when both HPAIs point at that source or are 0.
     uint8_t ReservedSlot = 0xFF;
+#ifdef KNX_TUNNEL_ACCESS
+    uint8_t AccessSlot = 0xFF; // slot whose rights apply: the reserved slot, else the slot of the IA handed out at connect
+#endif
 #if KNX_SERVICE_FAMILY_TUNNELING >= 2
     bool FeatureInfoEnable = false; // Interface Feature 08h of this connection, Disable at open and close (03_08_04 3.6.9 p.17)
     uint16_t SlotIa = 0;            // slot-table IA handed out at connect; IndividualAddress differs after a SET of feature 06h
@@ -59,6 +62,9 @@ class KnxIpTunnelConnection
     uint16_t StatGrpDrop = 0;   // group frames dropped because the FIFO was full -- best-effort by design
                                 // (03_08_04 2.6.1), kept apart so one does not paint a loaded tunnel red
     uint8_t StatQueuePeak = 0;  // deepest send-FIFO fill reached (stays 0 without KNX_TUNNEL_RESEND)
+#ifdef KNX_TUNNEL_ACCESS
+    uint16_t StatAccessDenied = 0; // requests refused by the rights of the slot or of device management
+#endif
 
 #ifdef KNX_TUNNEL_RESEND
     // Server->client TUNNELLING_REQUEST reliability (KNX 03_08_04 Tunnelling §2.6.1 p.9): a per-tunnel FIFO

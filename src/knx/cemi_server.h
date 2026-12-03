@@ -81,6 +81,10 @@ class CemiServer
     void handleMPropRead(CemiFrame& frame, uint8_t channelId);
     void handleMPropWrite(CemiFrame& frame, uint8_t channelId);
     void handleMReset(CemiFrame& frame, uint8_t channelId);
+#ifdef KNX_TUNNEL_ACCESS
+    /** @brief Answers a request the rights of its connection refuse; nothing of it is served. */
+    void refuse(CemiFrame& frame, uint8_t channelId);
+#endif
 #ifdef KNX_CEMI_TRANSPORT_LAYER
     void handleLocalTransport(CemiFrame& frame, uint8_t channelId, bool connected);
 #endif
