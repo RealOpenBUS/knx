@@ -162,12 +162,24 @@ SecurityInterfaceObject::SecurityInterfaceObject()
         new DataProperty( PID_TOOL_KEY, true, PDT_GENERIC_16, 1, ReadLv3 | WriteLv0 ), // no element until ETS programs the tool key; until then the FDSK applies
         new DataProperty( PID_SECURITY_REPORT, true, PDT_BITSET8, 1, ReadLv3 | WriteLv0, _secReport ), // Not implemented
         new DataProperty( PID_SECURITY_REPORT_CONTROL, true, PDT_BINARY_INFORMATION, 1, ReadLv3 | WriteLv0, _secReportCtrl ), // Not implemented
-        new DataProperty( PID_SEQUENCE_NUMBER_SENDING, true, PDT_GENERIC_06, 1, ReadLv3 | WriteLv0 ), // Updated by our device accordingly
+        // the SeqNr of the next frame; a write is used at once (03_05_01 6.3.13.3 p.347), 0 is refused (TSSJ 3.8.15.8 p.177)
+        new CallbackProperty<SecurityInterfaceObject>(this, PID_SEQUENCE_NUMBER_SENDING, true, PDT_GENERIC_06, 1, ReadLv3 | WriteLv0,
+            [](SecurityInterfaceObject* obj, uint16_t start, uint8_t, uint8_t* data) -> uint8_t {
+                if (start == 0)
+                {
+                    pushWord(1, data);
+                    return 1;
+                }
+                sixBytesFromUInt64(obj->_sequenceNumberSending, data);
+                return 1;
+            },
+            [](SecurityInterfaceObject* obj, uint16_t start, uint8_t, const uint8_t* data) -> uint8_t {
+                return start == 1 && obj->sequenceNumberSending(sixBytesToUInt64((uint8_t*)data)) ? 1 : 0;
+            }),
         new DataProperty( PID_ZONE_KEY_TABLE, true, PDT_GENERIC_19, 1, ReadLv3 | WriteLv0 ), // written by ETS
         new DataProperty( PID_GO_SECURITY_FLAGS, true, PDT_GENERIC_01, 256, ReadLv3 | WriteLv0 ), // written by ETS
         new DataProperty( PID_ROLE_TABLE, true, PDT_GENERIC_01, 1, ReadLv3 | WriteLv0 ), // written by ETS
-        new DataProperty( PID_ERROR_CODE, false, PDT_ENUM8, 1, ReadLv3 | WriteLv0, (uint8_t)E_NO_FAULT),
-        new DataProperty( PID_TOOL_SEQUENCE_NUMBER_SENDING, true, PDT_GENERIC_06, 1, ReadLv3 | WriteLv0 ) // Updated by our device accordingly (non-standardized!)
+        new DataProperty( PID_ERROR_CODE, false, PDT_ENUM8, 1, ReadLv3 | WriteLv0, (uint8_t)E_NO_FAULT)
     };
     initializeProperties(sizeof(properties), properties);
 }
@@ -505,19 +517,78 @@ uint16_t SecurityInterfaceObject::indAddressIndex(uint16_t indAddr)
     return 0;
 }
 
-void SecurityInterfaceObject::setSequenceNumber(bool toolAccess, uint64_t seqNum)
+void SecurityInterfaceObject::counterStorage(const SecureCounterStorage* storage)
 {
-    uint8_t seqBytes[6] = {0x00};
-    sixBytesFromUInt64(seqNum, seqBytes);
+    _counterStorage = storage;
+    _sendReservation = SecureCounterReservation(storage, SecureCounterStorage::SequenceNumberSending, CounterInterval, CounterLead);
+    _toolReservation = SecureCounterReservation(storage, SecureCounterStorage::SequenceNumberToolAccess, CounterInterval, CounterLead);
+    _sendStarted = false;
+    _toolStarted = false;
+}
 
-    if (toolAccess)
+bool SecurityInterfaceObject::countersReady()
+{
+    if (_sendStarted && _toolStarted)
+        return true;
+    // values up to stored + D may have been used before a power loss: the start lies above them
+    uint64_t first = 0;
+    if (!_sendStarted && _sendReservation.start(0, first))
     {
-        property(PID_TOOL_SEQUENCE_NUMBER_SENDING)->write(1, 1, seqBytes);
+        _sequenceNumberSending = first;
+        _sendStarted = true;
     }
-    else
+    if (!_toolStarted && _toolReservation.start(0, first))
     {
-        property(PID_SEQUENCE_NUMBER_SENDING)->write(1, 1, seqBytes);
+        _lastValidToolSequenceNumber = first - 1; // first >= 1: a value above every one taken before
+        _toolStarted = true;
     }
+    return _sendStarted && _toolStarted;
+}
+
+bool SecurityInterfaceObject::sendable()
+{
+    // FFFFFFFFFFFFh is never sent and never left (03_03_07 5.3.1 p.155)
+    if (!countersReady() || _sequenceNumberSending >= 0xFFFFFFFFFFFFull)
+        return false;
+    if (_sendReservation.covered(_sequenceNumberSending))
+        return true;
+    _sendReservation.reached(_sequenceNumberSending); // stored before it is used; this frame is not sent
+    return false;
+}
+
+void SecurityInterfaceObject::sequenceNumberSent()
+{
+    _sendReservation.reached(_sequenceNumberSending);
+    if (_sequenceNumberSending < 0xFFFFFFFFFFFFull)
+        _sequenceNumberSending++;
+}
+
+bool SecurityInterfaceObject::sequenceNumberSending(uint64_t seqNum)
+{
+    if (seqNum == 0 || seqNum > 0xFFFFFFFFFFFFull || !countersReady())
+        return false;
+    _sequenceNumberSending = seqNum;
+    _sendReservation.reached(seqNum); // above stored + D - lead: asked to be stored, sent once it is
+    return true;
+}
+
+void SecurityInterfaceObject::lastValidToolSequenceNumber(uint64_t seqNum)
+{
+    if (!_toolStarted || seqNum <= _lastValidToolSequenceNumber)
+        return;
+    _lastValidToolSequenceNumber = seqNum;
+    _toolReservation.reached(seqNum); // above stored + D: stored at once
+}
+
+void SecurityInterfaceObject::beforeRestart()
+{
+    if (_counterStorage == nullptr || _counterStorage->requestExact == nullptr)
+        return;
+    // the next start takes these as they are: the SeqNr of the next frame, the first SeqNr not taken from the tool
+    if (_sendStarted)
+        _counterStorage->requestExact(_counterStorage->context, SecureCounterStorage::SequenceNumberSending, _sequenceNumberSending);
+    if (_toolStarted)
+        _counterStorage->requestExact(_counterStorage->context, SecureCounterStorage::SequenceNumberToolAccess, _lastValidToolSequenceNumber + 1);
 }
 
 uint16_t SecurityInterfaceObject::getNumberOfElements(PropertyID propId)
@@ -620,7 +691,6 @@ AccessPolicy SecurityInterfaceObject::accessPolicy(PropertyID id) const
         case PID_SEQUENCE_NUMBER_SENDING:
         case PID_ZONE_KEY_TABLE:
         case PID_GO_SECURITY_FLAGS:
-        case PID_TOOL_SEQUENCE_NUMBER_SENDING: // not standardised, as PID_SEQUENCE_NUMBER_SENDING
             return Policy::ToolOnly;
         case PID_SECURITY_FAILURES_LOG:
         case PID_SECURITY_REPORT:

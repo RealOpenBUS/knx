@@ -228,6 +228,10 @@ class BauSystemB : protected BusAccessUnit
     /** @brief Right before the platform restart (A_Restart, Master Reset): close KNX TCP connections (03_08_02 8.4.3.2d p.44). */
     virtual void beforePlatformRestart() {}
 #endif
+#ifdef USE_DATASECURE
+    /** @brief Before the application saves for a restart: the KNX Secure counters are kept as they are (03_03_07 5.3.1 p.156). */
+    virtual void beforeSecureRestart() {}
+#endif
     bool _softRestartPending = false;
     uint32_t _softRestartAt = 0;
     void flushBeforeRead(); // write back a pending NVM sector so a management read sees what was written

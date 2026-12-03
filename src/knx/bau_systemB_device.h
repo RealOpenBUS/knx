@@ -26,6 +26,10 @@ class BauSystemBDevice : public BauSystemB
     void loop() override;
     bool configured() override;
     GroupObjectTableObject& groupObjectTable();
+#ifdef USE_DATASECURE
+    /** @brief Storage of the Data Secure counters (03_03_07 5.3.1 p.156); without it no secure frame is sent or taken. */
+    void dataSecureCounterStorage(const SecureCounterStorage* storage) { _secIfObj.counterStorage(storage); }
+#endif
 #ifdef KNX_GO_DIAGNOSTICS
     void goDiagnosticsCommand(uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength) override;
     void goDiagnosticsState(uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength) override;
@@ -35,6 +39,9 @@ class BauSystemBDevice : public BauSystemB
   protected:
     void softRestart() override;
     ApplicationLayer& applicationLayer() override;
+#ifdef USE_DATASECURE
+    void beforeSecureRestart() override { _secIfObj.beforeRestart(); }
+#endif
 
     void groupValueWriteLocalConfirm(AckType ack, uint16_t asap, Priority priority, HopCountType hopType, const SecurityControl &secCtrl,
                                      uint8_t* data, uint8_t dataLength, bool status) override;

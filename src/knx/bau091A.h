@@ -45,6 +45,8 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
 
     /** @brief Router object, for reading the filter table in diagnostics. */
     RouterObject& getRouterObject() { return _routerObj; }
+    /** @brief KNXnet/IP Parameter Object, for the key and counter store of the application. */
+    IpParameterObject& getIpParameters() { return _ipParameters; }
 
 #ifdef OPENKNX_ROUTE_TRACE
     /** @brief Routing decisions of the coupler network layer. */

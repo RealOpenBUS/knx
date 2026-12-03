@@ -23,6 +23,10 @@ class BauSystemBCoupler : public BauSystemB
 
     /** @brief Manual operation of the coupler (filter table and locks bypassed for a limited time). */
     CouplerHandMode& handMode() { return _netLayer.handMode(); }
+#ifdef USE_DATASECURE
+    /** @brief Storage of the Data Secure counters (03_03_07 5.3.1 p.156); without it no secure frame is sent or taken. */
+    void dataSecureCounterStorage(const SecureCounterStorage* storage) { _secIfObj.counterStorage(storage); }
+#endif
 
   protected:
     void softRestart() override;
@@ -33,6 +37,7 @@ class BauSystemBCoupler : public BauSystemB
     void doMasterReset(EraseCode eraseCode, uint8_t channel) override;
 #ifdef USE_DATASECURE
     bool securityModeEnabled() override;
+    void beforeSecureRestart() override { _secIfObj.beforeRestart(); }
 #endif
 
     Platform& _platform;

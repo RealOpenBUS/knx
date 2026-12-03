@@ -16,6 +16,7 @@ bool SecureCounterReservation::refresh()
     uint64_t value = 0;
     _hasStored = _storage->stored(_storage->context, _counter, value);
     _stored = _hasStored ? value : 0;
+    _exact = _hasStored && _storage->exact != nullptr && _storage->exact(_storage->context, _counter);
     return true;
 }
 
@@ -23,7 +24,8 @@ bool SecureCounterReservation::start(uint64_t factory, uint64_t& first)
 {
     if (!refresh() || _storage->request == nullptr)
         return false;
-    first = (_hasStored ? _stored : factory) + _interval + 1;
+    // an exact value was not used before the restart; it is stored again as a reservation before its first use
+    first = _exact ? _stored : (_hasStored ? _stored : factory) + _interval + 1;
     _requested = first;
     _hasRequested = true;
     _storage->request(_storage->context, _counter, first);
@@ -34,18 +36,18 @@ bool SecureCounterReservation::covered(uint64_t value)
 {
     if (value > 0xFFFFFFFFFFFFull || !refresh())
         return false; // a frame carries 48 bits
-    return _hasStored && value <= _stored + _interval;
+    return _hasStored && !_exact && value <= _stored + _interval;
 }
 
 void SecureCounterReservation::reached(uint64_t value)
 {
-    if (_hasStored && value <= _stored + _interval - _lead)
+    if (!_exact && _hasStored && value <= _stored + _interval - _lead)
         return;
-    if (_hasRequested && value <= _requested)
+    if (!_exact && _hasRequested && value <= _requested)
         return;
     if (!refresh() || _storage->request == nullptr)
         return;
-    if (_hasStored && value <= _stored + _interval - _lead)
+    if (!_exact && _hasStored && value <= _stored + _interval - _lead)
         return;
     _requested = value;
     _hasRequested = true;

@@ -29,6 +29,10 @@ struct SecureCounterStorage
     bool (*stored)(void* context, uint8_t counter, uint64_t& value);
     /** @brief Asks to keep value (48 bits); the last request wins, also a lower one. */
     void (*request)(void* context, uint8_t counter, uint64_t value);
+    /** @brief As request(), for the value of a controlled restart: the next start takes it as it is. null: not kept. */
+    void (*requestExact)(void* context, uint8_t counter, uint64_t value);
+    /** @brief The stored value came from requestExact(). null: never. */
+    bool (*exact)(void* context, uint8_t counter);
 };
 
 /**
@@ -44,11 +48,11 @@ class SecureCounterReservation
     SecureCounterReservation(const SecureCounterStorage* storage, uint8_t counter, uint64_t interval, uint64_t lead);
 
     /**
-     * @brief First value after a start: stored + interval + 1, or ex-factory + interval + 1 when nothing is stored;
-     *        asks to store it. false: no storage or not ready yet, no value may be used; call again later.
+     * @brief First value after a start: stored + interval + 1, or ex-factory + interval + 1 when nothing is stored, or
+     *        an exact stored value as it is; asks to store it. false: no storage or not ready yet, no value may be used.
      */
     bool start(uint64_t factory, uint64_t& first);
-    /** @brief value may be used: it is at most stored + interval and fits 48 bits. */
+    /** @brief value may be used: it is at most stored + interval, the stored value is no exact one, and it fits 48 bits. */
     bool covered(uint64_t value);
     /** @brief The counter reached value (to be sent, or received): asks to store it once it is within lead of the edge. */
     void reached(uint64_t value);
@@ -62,6 +66,7 @@ class SecureCounterReservation
     uint64_t _lead;
     uint64_t _stored = 0;
     bool _hasStored = false;
+    bool _exact = false;
     uint64_t _requested = 0;
     bool _hasRequested = false;
 };

@@ -5,6 +5,7 @@
 
 #include "interface_object.h"
 #include "knx_types.h"
+#include "secure_counter_storage.h"
 
 class SecurityInterfaceObject: public InterfaceObject
 {
@@ -32,7 +33,32 @@ public:
 
   uint16_t indAddressIndex(uint16_t indAddr);         // returns 1-based index of address in security IA table
 
-  void setSequenceNumber(bool toolAccess, uint64_t seqNum);
+  /**
+   * @brief Storage of Sequence Number Sending and of the Sequence Number for Tool Access (03_03_07 5.3.1 p.156).
+   * Without it, or before it is ready, no secure frame is sent or taken.
+   */
+  void counterStorage(const SecureCounterStorage* storage);
+  /** @brief Starts both counters from the storage (once per start); true while they run. */
+  bool countersReady();
+  /** @brief Sequence Number Sending may go out now: counters run, below FFFFFFFFFFFFh, stored ahead; else asks to store it. */
+  bool sendable();
+  /** @brief Sequence Number Sending: the SeqNr of the next secure frame (PID_SEQUENCE_NUMBER_SENDING). */
+  uint64_t sequenceNumberSending() const { return _sequenceNumberSending; }
+  /** @brief A frame left with sequenceNumberSending(): counts it up (03_03_07 5.3.1 p.155). */
+  void sequenceNumberSent();
+  /** @brief Sets Sequence Number Sending (S-A_Sync, PID 59); false for 0 or before the counters run. */
+  bool sequenceNumberSending(uint64_t seqNum);
+  /** @brief Sequence Number for Tool Access: the last SeqNr taken with the Tool Access flag (03_05_01 6.2 p.325). */
+  uint64_t lastValidToolSequenceNumber() const { return _lastValidToolSequenceNumber; }
+  /** @brief Raises the Sequence Number for Tool Access and asks to store it past stored + D - lead. */
+  void lastValidToolSequenceNumber(uint64_t seqNum);
+  /** @brief Asks to store both counters as they are, for a controlled restart (03_03_07 5.3.1 p.156 power down). */
+  void beforeRestart();
+
+  // reservation as for mc_timer (03_08_09 2.2.4.2 p.36), in frames: a value above stored + D is used only once stored
+  static constexpr uint64_t CounterInterval = 0x100000; // D
+  static constexpr uint64_t CounterLead = 0x40000;      // frames before stored + D the next value is asked to be stored
+
   uint64_t getLastValidSequenceNumber(uint16_t deviceAddr);
   void setLastValidSequenceNumber(uint16_t deviceAddr, uint64_t seqNum);
 
@@ -66,6 +92,14 @@ private:
   bool _securityModeEnabled {false};
 
   uint16_t getNumberOfElements(PropertyID propId);
+
+  const SecureCounterStorage* _counterStorage = nullptr;
+  SecureCounterReservation _sendReservation{nullptr, SecureCounterStorage::SequenceNumberSending, CounterInterval, CounterLead};
+  SecureCounterReservation _toolReservation{nullptr, SecureCounterStorage::SequenceNumberToolAccess, CounterInterval, CounterLead};
+  bool _sendStarted = false;
+  bool _toolStarted = false;
+  uint64_t _sequenceNumberSending = 0;
+  uint64_t _lastValidToolSequenceNumber = 0;
 
   // Our FDSK; never part of a property (03_05_01 6.1.3)
   static uint8_t _fdsk[16];

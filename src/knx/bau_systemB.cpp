@@ -388,6 +388,9 @@ void BauSystemB::restartRequestIndication(Priority priority, HopCountType hopTyp
     if (restartType == RestartType::BasicRestart)
     {
         println("Basic restart requested");
+#ifdef USE_DATASECURE
+        beforeSecureRestart();
+#endif
         if (_beforeRestart != 0)
             _beforeRestart();
         // A master reset still waiting for its response to leave was already confirmed with 00h: carry it out.
@@ -434,6 +437,9 @@ void BauSystemB::restartRequestIndication(Priority priority, HopCountType hopTyp
 
 void BauSystemB::remoteResetIndication(uint8_t command)
 {
+#ifdef USE_DATASECURE
+    beforeSecureRestart();
+#endif
     if (_beforeRestart != 0)
         _beforeRestart();
     // 02h: "reset to factory default settings and then restarted" (03_08_07 4.7 p.10)
@@ -1427,6 +1433,9 @@ void BauSystemB::nextRestartState()
     {
         _selfResetPending = false;
         // as for a basic restart: the application saves before the restart, while its parameters are still loaded
+#ifdef USE_DATASECURE
+        beforeSecureRestart();
+#endif
         if (_beforeRestart != 0)
             _beforeRestart();
         doMasterReset(_selfResetErase, _selfResetChannel);

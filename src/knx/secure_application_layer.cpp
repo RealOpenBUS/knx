@@ -594,41 +594,24 @@ const uint8_t* SecureApplicationLayer::securityKey(uint16_t addr, bool isGroupAd
     return nullptr;
 }
 
-// returns next outgoing sequence number for secure communication
+// one Sequence Number Sending for all secure communication, tool access included (03_03_07 5.3.1 p.154)
 uint64_t SecureApplicationLayer::nextSequenceNumber(bool toolAccess)
 {
-    return toolAccess ? _sequenceNumberToolAccess : _sequenceNumber;
+    (void)toolAccess;
+    return _secIfObj.sequenceNumberSending();
 }
 
-// stores next outgoing sequence number for secure communication
 void SecureApplicationLayer::updateSequenceNumber(bool toolAccess, uint64_t seqNum)
 {
-    if (toolAccess)
-    {
-        _sequenceNumberToolAccess = seqNum;
-    }
-    else
-    {
-        _sequenceNumber = seqNum;
-    }
-
-    // Also update the properties accordingly
-    _secIfObj.setSequenceNumber(toolAccess, seqNum);
+    (void)toolAccess;
+    _secIfObj.sequenceNumberSending(seqNum);
 }
 
 uint64_t SecureApplicationLayer::lastValidSequenceNumber(bool toolAccess, uint16_t srcAddr)
 {
     if (toolAccess)
-    {
-        // TODO: check if we really have to support multiple tools at the same time
-        return _lastValidSequenceNumberTool;
-    }
-    else
-    {
-        return _secIfObj.getLastValidSequenceNumber(srcAddr);
-    }
-
-    return 0;
+        return _secIfObj.lastValidToolSequenceNumber(); // one tool (03_05_01 6.2 p.325)
+    return _secIfObj.getLastValidSequenceNumber(srcAddr);
 }
 
 void SecureApplicationLayer::updateLastValidSequence(bool toolAccess, uint16_t remoteAddr, uint64_t seqNo)
@@ -638,8 +621,7 @@ void SecureApplicationLayer::updateLastValidSequence(bool toolAccess, uint16_t r
         return;
 
     if (toolAccess)
-        // TODO: check if we really have to support multiple tools at the same time
-        _lastValidSequenceNumberTool = seqNo;
+        _secIfObj.lastValidToolSequenceNumber(seqNo);
     else
     {
         _secIfObj.setLastValidSequenceNumber(remoteAddr, seqNo);
@@ -722,6 +704,8 @@ void SecureApplicationLayer::sendSyncResponse(uint16_t dstAddr, bool dstAddrIsGr
     }
 
     uint64_t ourNextSeqNum = nextSequenceNumber(secCtrl.toolAccess);
+    if (ourNextSeqNum >= 0xFFFFFFFFFFFFull)
+        return; // FFFFFFFFFFFFh: no further secure frame (5.3.1 p.155)
 
     uint8_t asdu[12];
     sixBytesFromUInt64(ourNextSeqNum, &asdu[0]);
@@ -897,6 +881,10 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
         println(toolAccess ? "true" : "false");
         return false;
     }
+
+    // Without the stored counters a frame taken before a power loss could be taken again (03_03_07 5.3.1 p.156)
+    if (!_secIfObj.countersReady())
+        return false;
 
     uint8_t seqNum[6];
     pBuf = popByteArray(seqNum, 6, pBuf);
@@ -1324,17 +1312,18 @@ bool SecureApplicationLayer::createSecureApdu(APDU& plainApdu, APDU& secureApdu,
     // Summary: effectively only the "NUMBERED" flag (bit6) and the SeqNumber (bit5-2) are used from transport layer.
     //          In T_DATA_* services the bits1-0 of TPCI octet are used as bits9-8 for APCI type which is fixed to 0x03. SecureService APCI is 0x03F1.
 
+    // Sequence Number Sending stored ahead of its use; else the frame is not sent (5.2.1.4 p.154)
+    if (!_secIfObj.sendable())
+    {
+        println("createSecureApdu: Sequence Number Sending not stored yet");
+        return false;
+    }
+
     // FIXME: when cEMI class is refactored, there might be additional info fields in cEMI (fixed APDU_LPDU_DIFF)
     // We are starting from TPCI octet (including): plainApdu.frame().data()+APDU_LPDU_DIFF
     if(secure(secureApdu.frame().data()+APDU_LPDU_DIFF, kSecureDataPdu, srcAddress, dstAddress, isDstAddrGroupAddr, tpci, plainApdu.frame().data()+APDU_LPDU_DIFF, plainApdu.length()+1, secCtrl, isSystemBroadcast))
     {
-        print("Update our next ");
-        print(secCtrl.toolAccess ? "tool access" : "");
-        print(" seq from ");
-        print(srcAddress, HEX);
-        print(" -> (+1) ");
-        println(nextSequenceNumber(secCtrl.toolAccess),HEX);
-        updateSequenceNumber(secCtrl.toolAccess, nextSequenceNumber(secCtrl.toolAccess) + 1);
+        _secIfObj.sequenceNumberSent();
 
         println("createSecureApdu: Secure APDU: ");
         secureApdu.frame().apdu().printPDU();
@@ -1360,6 +1349,11 @@ bool SecureApplicationLayer::getRandomNumber(uint64_t& value)
 
 void SecureApplicationLayer::loop()
 {
+    // a device loaded with Data Secure stores its start values at once, so its first frame need not wait;
+    // an unloaded one only at its first secure frame: no flash write per start without secure traffic
+    if (_secIfObj.isLoaded())
+        _secIfObj.countersReady();
+
     // TODO: handle timeout of outgoing sync requests
     //_pendingOutgoingSyncRequests
 }
