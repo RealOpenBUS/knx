@@ -61,6 +61,13 @@ class Memory
     void readMemory(uint32_t relativeAddress, size_t size, uint8_t* data);
     uint8_t* toAbsolute(uint32_t relativeAddress);
     uint8_t* toAbsoluteChecked(uint32_t relativeAddress, size_t size);
+#ifdef USE_DATASECURE
+    /**
+     * @brief The address lies in the records of the interface objects, which hold the keys of the Security Interface
+     *        Object: no management service reads or writes there (03_05_01 6.3.10.2 p.342, 03_08_09 2.3.1.1 p.37).
+     */
+    bool holdsKeys(uint32_t relativeAddress);
+#endif
     uint32_t toRelative(uint8_t* absoluteAddress);
     size_t memorySize();
     void scheduleSave();  // arm the deferred metadata write
@@ -85,6 +92,10 @@ class Memory
     void unloadAndFill(TableObject* table);
     uint16_t layoutFingerprintBefore57();
     void takeOverBefore57(const uint8_t* buffer, uint8_t* metadataEnd, VersionCheckResult versionCheck);
+#endif
+#ifdef USE_DATASECURE
+    /** @brief End of the records: their size, or the lowest table at a fixed address below it. */
+    uint32_t recordsEnd();
 #endif
     void invalidateHeader();
     void refuseOlderImage();

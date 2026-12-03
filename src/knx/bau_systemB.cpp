@@ -321,6 +321,14 @@ void BauSystemB::memoryExtWriteIndication(Priority priority, HopCountType hopTyp
     uint8_t* p = _memory.toAbsoluteChecked(memoryAddress, number);
     if (p == nullptr)
     {
+#ifdef USE_DATASECURE
+        if (_memory.holdsKeys(memoryAddress))
+        {
+            // E_ACCESS_DENIED: KNX Security (03_03_07 p.100)
+            applicationLayer().memoryExtWriteResponse(AckRequested, priority, hopType, asap, secCtrl, ReturnCodes::AccessDenied, 0, memoryAddress, nullptr);
+            return;
+        }
+#endif
         applicationLayer().memoryExtWriteResponse(AckRequested, priority, hopType, asap, secCtrl, ReturnCodes::AddressVoid, 0, memoryAddress, nullptr);
         return;
     }
@@ -351,6 +359,10 @@ void BauSystemB::memoryExtReadIndication(Priority priority, HopCountType hopType
     flushBeforeRead();
     uint8_t* p = _memory.toAbsoluteChecked(memoryAddress, number);
     ReturnCodes code = (p != nullptr) ? ReturnCodes::Success : ReturnCodes::AddressVoid; // OOB read -> AddressVoid, no data
+#ifdef USE_DATASECURE
+    if (p == nullptr && _memory.holdsKeys(memoryAddress))
+        code = ReturnCodes::AccessDenied; // E_ACCESS_DENIED without data (03_03_07 p.100; TSSJ 5.2.3 p.237)
+#endif
     if (p == nullptr) number = 0;
     applicationLayer().memoryExtReadResponse(AckRequested, priority, hopType, asap, secCtrl, code, number, memoryAddress, p);
 }

@@ -39,7 +39,13 @@ void Memory::readMemory()
         return;
     }
 
+#ifdef USE_DATASECURE
+    print("RESTORED ");
+    print(_metadataSize);
+    println(" octets"); // the records hold the keys of the Security Interface Object
+#else
     printHex("RESTORED ", flashStart, _metadataSize);
+#endif
 
     _freeList = new MemoryBlock(flashStart + metadataBlockSize, flashSize - metadataBlockSize);
 
@@ -675,6 +681,10 @@ void Memory::writeMemory(uint32_t relativeAddress, size_t size, uint8_t* data)
     const size_t nvmSize = _platform.getNonVolatileMemorySize();
     if (size > nvmSize || relativeAddress > nvmSize - size)
         return;
+#ifdef USE_DATASECURE
+    if (holdsKeys(relativeAddress))
+        return; // the records are written by writeMemory() only
+#endif
     if(_saveTimeout != 0)
     {
         _saveTimeout = millis();
@@ -706,8 +716,29 @@ uint8_t* Memory::toAbsoluteChecked(uint32_t relativeAddress, size_t size)
     const size_t nvmSize = _platform.getNonVolatileMemorySize();
     if (size > nvmSize || relativeAddress > nvmSize - size)
         return nullptr;
+#ifdef USE_DATASECURE
+    if (holdsKeys(relativeAddress))
+        return nullptr;
+#endif
     return toAbsolute(relativeAddress);
 }
+
+#ifdef USE_DATASECURE
+bool Memory::holdsKeys(uint32_t relativeAddress)
+{
+    // the records start at 0; a range starting behind them does not reach back into them
+    return relativeAddress < recordsEnd();
+}
+
+uint32_t Memory::recordsEnd()
+{
+    uint32_t end = alignToPageSize(_metadataSize);
+    for (int i = 0; i < _tableObjCount; i++)
+        if (_tableObjects[i]->_staticTableAdr != 0 && _tableObjects[i]->_staticTableAdr < end)
+            end = _tableObjects[i]->_staticTableAdr; // a table fixed below: the filter table of 091A at 0200h
+    return end;
+}
+#endif
 
 
 uint32_t Memory::toRelative(uint8_t* absoluteAddress)
