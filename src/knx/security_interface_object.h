@@ -10,6 +10,12 @@
 class SecurityInterfaceObject: public InterfaceObject
 {
 public:
+  /** @brief Maximum entries of PID_P2P_KEY_TABLE, PID_GRP_KEY_TABLE and PID_SECURITY_INDIVIDUAL_ADDRESS_TABLE.
+   *  A Secure application plans at most these as MaxSecurity*Entries (knxprod.h MAIN_MaxSecurity*). */
+  static constexpr uint16_t P2PKeyTableEntries = 1;
+  static constexpr uint16_t GroupKeyTableEntries = 50;
+  static constexpr uint16_t IndividualAddressTableEntries = 32;
+
   SecurityInterfaceObject();
 
   void masterReset(EraseCode eraseCode, uint8_t channel) override;
