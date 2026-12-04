@@ -188,6 +188,29 @@ bool RP2040ArduinoPlatform::entropy(uint8_t* out, size_t len)
 }
 #endif
 
+#ifdef KNX_PROVISIONING_SLOT
+#ifdef OPENKNX_SEC_FLASH_OFFSET
+#if OPENKNX_SEC_FLASH_OFFSET % 4096
+#error "OPENKNX_SEC_FLASH_OFFSET must be a multiple of 4096"
+#endif
+static_assert(OPENKNX_SEC_FLASH_OFFSET + 4096 <= KNX_FLASH_OFFSET, "the provisioning slot must end below KNX_FLASH_OFFSET");
+#endif
+
+bool RP2040ArduinoPlatform::readProvisioningSlot(uint8_t* buffer, size_t length)
+{
+#ifdef OPENKNX_SEC_FLASH_OFFSET
+    if (length > 4096)
+        return false;
+    memcpy(buffer, (const uint8_t*)XIP_BASE + OPENKNX_SEC_FLASH_OFFSET, length);
+    return true;
+#else
+    (void)buffer;
+    (void)length;
+    return false;
+#endif
+}
+#endif
+
 uint32_t RP2040ArduinoPlatform::uniqueSerialNumber()
 {
     pico_unique_board_id_t id; // 64Bit unique serial number

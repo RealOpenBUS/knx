@@ -66,6 +66,22 @@ bool Esp32Platform::entropy(uint8_t* out, size_t len)
 }
 #endif
 
+#ifdef KNX_PROVISIONING_SLOT
+#include <esp_partition.h>
+
+#ifndef KNX_PROVISIONING_PARTITION
+#define KNX_PROVISIONING_PARTITION "knxsec"
+#endif
+
+bool Esp32Platform::readProvisioningSlot(uint8_t* buffer, size_t length)
+{
+    const esp_partition_t* part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, KNX_PROVISIONING_PARTITION);
+    if (part == nullptr || length > part->size)
+        return false;
+    return esp_partition_read(part, 0, buffer, length) == ESP_OK;
+}
+#endif
+
 #ifdef KNX_IP_WIFI
 // Without a client link the device runs its own AP: report the AP address (device is the gateway, /24).
 static bool apOnly()

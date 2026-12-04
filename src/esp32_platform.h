@@ -22,6 +22,10 @@ public:
     // entropy collected in the constructor with the SAR ADC noise source, then esp_fill_random()
     bool entropy(uint8_t* out, size_t len) override;
 #endif
+#ifdef KNX_PROVISIONING_SLOT
+    // provisioning slot in the data partition KNX_PROVISIONING_PARTITION (default "knxsec")
+    bool readProvisioningSlot(uint8_t* buffer, size_t length) override;
+#endif
 
     // ip stuff
     uint32_t currentIpAddress() override;
