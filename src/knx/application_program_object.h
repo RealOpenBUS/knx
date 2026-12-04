@@ -3,6 +3,15 @@
 #include "table_object.h"
 #include "bits.h"
 
+// 0100h is a product convention, not a spec constant -- only the filter table at 0200h-21FFh is fixed
+// (03_05_01 5.2.1.2 p.311). Overridable so parameters can be placed above the filter table.
+#ifndef KNX_091A_APPLICATION_PROGRAM_ADDR
+    #define KNX_091A_APPLICATION_PROGRAM_ADDR 0x0100
+#endif
+#ifndef KNX_091A_APPLICATION_PROGRAM_SIZE
+    #define KNX_091A_APPLICATION_PROGRAM_SIZE 0x0100
+#endif
+
 class ApplicationProgramObject : public TableObject
 {
   public:

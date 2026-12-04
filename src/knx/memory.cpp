@@ -28,8 +28,9 @@ void Memory::readMemory()
     // Refuse a stream larger than the NVM: flashSize - metadataBlockSize is a size_t and would wrap.
     // An empty free list makes allocMemory() return nullptr, answered with E_MAX_TABLE_LENGTH_EXEEDED.
     size_t metadataBlockSize = alignToPageSize(_metadataSize);
+    uint8_t* const recordsStart = flashStart + KNX_NVM_RECORDS_ADDR;
 
-    if (metadataBlockSize >= flashSize)
+    if (KNX_NVM_RECORDS_ADDR + metadataBlockSize >= flashSize)
     {
         print("metadata block of ");
         print((uint32_t)metadataBlockSize);
@@ -44,13 +45,20 @@ void Memory::readMemory()
     print(_metadataSize);
     println(" octets"); // the records hold the keys of the Security Interface Object
 #else
-    printHex("RESTORED ", flashStart, _metadataSize);
+    printHex("RESTORED ", recordsStart, _metadataSize);
 #endif
 
-    _freeList = new MemoryBlock(flashStart + metadataBlockSize, flashSize - metadataBlockSize);
+    _freeList = new MemoryBlock(recordsStart + metadataBlockSize, flashSize - KNX_NVM_RECORDS_ADDR - metadataBlockSize);
+#ifdef KNX_NVM_RECORDS_MAX
+    if (metadataBlockSize > KNX_NVM_RECORDS_MAX)
+    {
+        println("NVM: records longer than KNX_NVM_RECORDS_MAX -- not restored");
+        return;
+    }
+#endif
 
     uint16_t apiVersion = 0;
-    const uint8_t* buffer = popWord(apiVersion, flashStart);
+    const uint8_t* buffer = popWord(apiVersion, recordsStart);
 
     // apiVersion 2 is the header before the layout word. Its records are the ones of this build minus the
     // tables registered as new (compared against knx v1 2.4.0 and the 2026 product pins; the IP object and the
@@ -133,7 +141,7 @@ void Memory::readMemory()
 #if MASK_VERSION == 0x091A
     if (before57)
     {
-        takeOverBefore57(buffer, flashStart + metadataBlockSize, versionCheck);
+        takeOverBefore57(buffer, recordsStart + metadataBlockSize, versionCheck);
         return;
     }
 #endif
@@ -216,7 +224,7 @@ void Memory::readMemory()
             }
 #endif
         // The grown metadata block now reaches into what the legacy image used for tables.
-        uint8_t* metadataEnd = flashStart + metadataBlockSize;
+        uint8_t* metadataEnd = recordsStart + metadataBlockSize;
         reserveBelow(metadataEnd);
         moveTablesAbove(metadataEnd);
         writeMemory();
@@ -269,15 +277,22 @@ void Memory::writeMemory()
     for (int i = 0; i < _tableObjCount; i++)
         writeBufferSize = MAX(writeBufferSize, _tableObjects[i]->saveSize() + 2 /*for memory pos*/);
     
-    // The stream is written from offset 0 with no bound below; refusing keeps the previous image.
-    if (_metadataSize > memorySize())
+    // The stream is written from KNX_NVM_RECORDS_ADDR with no bound behind it; refusing keeps the previous image.
+    if (KNX_NVM_RECORDS_ADDR + _metadataSize > memorySize())
     {
         println("metadata stream larger than the NVM -- not written");
         return;
     }
+#ifdef KNX_NVM_RECORDS_MAX
+    if (alignToPageSize(_metadataSize) > KNX_NVM_RECORDS_MAX)
+    {
+        println("NVM: records longer than KNX_NVM_RECORDS_MAX -- not written");
+        return;
+    }
+#endif
 
     uint8_t buffer[writeBufferSize];
-    uint32_t flashPos = 0;
+    uint32_t flashPos = KNX_NVM_RECORDS_ADDR;
     uint8_t* bufferPos = buffer;
 
     bufferPos = pushWord(_deviceObject.apiVersion, bufferPos);
@@ -481,7 +496,7 @@ bool Memory::olderBlockValid(TableObject* table, uint16_t memorySize)
 void Memory::invalidateHeader()
 {
     uint8_t noHeader[2] = {0xFF, 0xFF};
-    _platform.writeNonVolatileMemory(0, noHeader, sizeof(noHeader));
+    _platform.writeNonVolatileMemory(KNX_NVM_RECORDS_ADDR, noHeader, sizeof(noHeader));
     _platform.commitNonVolatileMemory();
 }
 
@@ -692,7 +707,7 @@ void Memory::writeMemory(uint32_t relativeAddress, size_t size, uint8_t* data)
     if (size > nvmSize || relativeAddress > nvmSize - size)
         return;
 #ifdef USE_DATASECURE
-    if (holdsKeys(relativeAddress))
+    if (holdsKeys(relativeAddress, size))
         return; // the records are written by writeMemory() only
 #endif
     if(_saveTimeout != 0)
@@ -727,26 +742,25 @@ uint8_t* Memory::toAbsoluteChecked(uint32_t relativeAddress, size_t size)
     if (size > nvmSize || relativeAddress > nvmSize - size)
         return nullptr;
 #ifdef USE_DATASECURE
-    if (holdsKeys(relativeAddress))
+    if (holdsKeys(relativeAddress, size))
         return nullptr;
 #endif
     return toAbsolute(relativeAddress);
 }
 
 #ifdef USE_DATASECURE
-bool Memory::holdsKeys(uint32_t relativeAddress)
+bool Memory::holdsKeys(uint32_t relativeAddress, size_t size)
 {
-    // the records start at 0; a range starting behind them does not reach back into them
-    return relativeAddress < recordsEnd();
+    // a range starting below the records reaches them when it is longer than the gap; an empty range counts as one octet
+    const size_t length = size == 0 ? 1 : size;
+    return relativeAddress < recordsEnd() &&
+           (relativeAddress >= KNX_NVM_RECORDS_ADDR || KNX_NVM_RECORDS_ADDR - relativeAddress < length);
 }
 
 uint32_t Memory::recordsEnd()
 {
-    uint32_t end = alignToPageSize(_metadataSize);
-    for (int i = 0; i < _tableObjCount; i++)
-        if (_tableObjects[i]->_staticTableAdr != 0 && _tableObjects[i]->_staticTableAdr < end)
-            end = _tableObjects[i]->_staticTableAdr; // a table fixed below: the filter table of 091A at 0200h
-    return end;
+    // the static_asserts of bau091A.cpp and KNX_NVM_RECORDS_MAX keep the fixed tables of mask 091A out of this range
+    return KNX_NVM_RECORDS_ADDR + alignToPageSize(_metadataSize);
 }
 #endif
 

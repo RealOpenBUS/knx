@@ -17,6 +17,24 @@
 #endif
 #define MAXTABLEOBJ 5 // device BAUs: four tables plus Application Program 2
 
+#ifndef KNX_NVM_RECORDS_ADDR
+#define KNX_NVM_RECORDS_ADDR 0 // NVM offset of the records: header and saved objects; the tables follow them unless fixed
+#endif
+static_assert(KNX_NVM_RECORDS_ADDR % 4 == 0, "KNX_NVM_RECORDS_ADDR: the records start on a 4 octet boundary");
+#if MASK_VERSION == 0x091A
+// Most octets the records of mask 091A may take; Memory refuses longer records, bau091A.cpp keeps them off the fixed tables.
+// Host router builds measure 1854 octets with USE_DATASECURE (full key tables), 530 with KNX_LTE_ROUTING and 364 to 440 without.
+#if defined(USE_DATASECURE) && defined(KNX_LTE_ROUTING)
+#define KNX_NVM_RECORDS_MAX 0x900
+#elif defined(USE_DATASECURE)
+#define KNX_NVM_RECORDS_MAX 0x800
+#elif defined(KNX_LTE_ROUTING)
+#define KNX_NVM_RECORDS_MAX 0x400
+#else
+#define KNX_NVM_RECORDS_MAX 0x200
+#endif
+#endif
+
 class MemoryBlock
 {
   public:
@@ -63,10 +81,10 @@ class Memory
     uint8_t* toAbsoluteChecked(uint32_t relativeAddress, size_t size);
 #ifdef USE_DATASECURE
     /**
-     * @brief The address lies in the records of the interface objects, which hold the keys of the Security Interface
+     * @brief The range reaches into the records of the interface objects, which hold the keys of the Security Interface
      *        Object: no management service reads or writes there (03_05_01 6.3.10.2 p.342, 03_08_09 2.3.1.1 p.37).
      */
-    bool holdsKeys(uint32_t relativeAddress);
+    bool holdsKeys(uint32_t relativeAddress, size_t size);
 #endif
     uint32_t toRelative(uint8_t* absoluteAddress);
     size_t memorySize();
@@ -94,7 +112,7 @@ class Memory
     void takeOverBefore57(const uint8_t* buffer, uint8_t* metadataEnd, VersionCheckResult versionCheck);
 #endif
 #ifdef USE_DATASECURE
-    /** @brief End of the records: their size, or the lowest table at a fixed address below it. */
+    /** @brief End of the records: KNX_NVM_RECORDS_ADDR plus their size. */
     uint32_t recordsEnd();
 #endif
     void invalidateHeader();

@@ -13,6 +13,31 @@ using namespace std;
 #error "mask 091A needs TPUart API level 7 built with TPUART_TX_ORDER (transmit queue order) for PID_PRIORITY_FIFO_ENABLED"
 #endif
 
+// The NVM records (memory.h) beside the fixed tables of mask 091A: the filter table at 0200h-21FFh (03_05_01 5.2.1.2 p.311)
+// and the parameter block; KNX_NVM_RECORDS_MAX bounds the records, Memory refuses longer ones.
+static constexpr uint32_t kFilterTableAddr = 0x200;
+static constexpr uint32_t kFilterTableSize = 0x2000;
+static constexpr bool apart(uint32_t a, uint32_t aSize, uint32_t b, uint32_t bSize) { return a + aSize <= b || b + bSize <= a; }
+static_assert(apart(KNX_NVM_RECORDS_ADDR, KNX_NVM_RECORDS_MAX, kFilterTableAddr, kFilterTableSize),
+              "the NVM records overlap the filter table 0200h-21FFh: move them with KNX_NVM_RECORDS_ADDR");
+static_assert(apart(KNX_NVM_RECORDS_ADDR, KNX_NVM_RECORDS_MAX, KNX_091A_APPLICATION_PROGRAM_ADDR, KNX_091A_APPLICATION_PROGRAM_SIZE),
+              "the NVM records overlap the application program (KNX_091A_APPLICATION_PROGRAM_ADDR/_SIZE)");
+static_assert(apart(KNX_091A_APPLICATION_PROGRAM_ADDR, KNX_091A_APPLICATION_PROGRAM_SIZE, kFilterTableAddr, kFilterTableSize),
+              "the application program overlaps the filter table 0200h-21FFh");
+// The tiers of KNX_NVM_RECORDS_MAX were measured with 16 tunnels and 32 LTE route table entries (a limit of the measurement, not
+// of the KNX specification); each one more lengthens the records: measure them again (host case rt-records-fit), raise the tier.
+#ifdef KNX_TUNNELING
+static_assert(KNX_TUNNELING <= 16, "KNX_NVM_RECORDS_MAX was measured with KNX_TUNNELING 16: measure the records again and raise it");
+#endif
+#ifdef KNX_LTE_ROUTING
+static_assert(KNX_LTE_ROUTETABLE_ENTRIES <= 32, "KNX_NVM_RECORDS_MAX was measured with KNX_LTE_ROUTETABLE_ENTRIES 32: measure the records again and raise it");
+#endif
+#if KNX_FLASH_SIZE > 0
+static_assert(KNX_NVM_RECORDS_ADDR + KNX_NVM_RECORDS_MAX <= KNX_FLASH_SIZE, "the NVM records end behind KNX_FLASH_SIZE");
+static_assert(KNX_091A_APPLICATION_PROGRAM_ADDR + KNX_091A_APPLICATION_PROGRAM_SIZE <= KNX_FLASH_SIZE,
+              "the application program ends behind KNX_FLASH_SIZE");
+#endif
+
 /* ToDos
 Announce the line status of sec side 03_05_01 4.4.3
 implement PID_COUPLER_SERVICES_CONTROL 03_05_01 4.4.7
@@ -20,7 +45,7 @@ implement PID_COUPLER_SERVICES_CONTROL 03_05_01 4.4.7
 
 Bau091A::Bau091A(Platform& platform)
     : BauSystemBCoupler(platform),
-      _routerObj(memory(), 0x200, 0x2000),  // the Filtertable of 0x091A IP Routers is fixed at 0x200 and 0x2000 long
+      _routerObj(memory(), kFilterTableAddr, kFilterTableSize),  // the Filtertable of 0x091A IP Routers is fixed at 0x200 and 0x2000 long
 #ifdef KNX_SEGMENT_COUPLER
       _segmentCoupler(memory()),
 #endif
