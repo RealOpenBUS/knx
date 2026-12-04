@@ -77,6 +77,7 @@ public:
 #ifdef KNX_PROVISIONING_SLOT
     // provisioning slot at OPENKNX_SEC_FLASH_OFFSET (XIP); without the define the platform has none
     bool readProvisioningSlot(uint8_t* buffer, size_t length) override;
+    bool writeProvisioningSlot(const uint8_t* data, size_t length) override;
 #endif
 
     void restart();

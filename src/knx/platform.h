@@ -79,6 +79,8 @@ class Platform
 #ifdef KNX_PROVISIONING_SLOT
     /** @brief Copies the first length octets of the provisioning slot into buffer; false if the platform has no slot. */
     virtual bool readProvisioningSlot(uint8_t* buffer, size_t length) { (void)buffer; (void)length; return false; }
+    /** @brief Erases the slot sector and programs it with data (4096 octets, in RAM); false if the platform has no slot or a step fails. */
+    virtual bool writeProvisioningSlot(const uint8_t* data, size_t length) { (void)data; (void)length; return false; }
 #endif
 
     // basic stuff

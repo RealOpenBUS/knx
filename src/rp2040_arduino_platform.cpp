@@ -193,7 +193,8 @@ bool RP2040ArduinoPlatform::entropy(uint8_t* out, size_t len)
 #if OPENKNX_SEC_FLASH_OFFSET % 4096
 #error "OPENKNX_SEC_FLASH_OFFSET must be a multiple of 4096"
 #endif
-static_assert(OPENKNX_SEC_FLASH_OFFSET + 4096 <= KNX_FLASH_OFFSET, "the provisioning slot must end below KNX_FLASH_OFFSET");
+// the sector right below KNX_FLASH_OFFSET, as Write-KnxProvisioningSlot.ps1 and the event log layout expect
+static_assert(OPENKNX_SEC_FLASH_OFFSET == KNX_FLASH_OFFSET - 4096, "the provisioning slot must be the sector right below KNX_FLASH_OFFSET");
 #endif
 
 bool RP2040ArduinoPlatform::readProvisioningSlot(uint8_t* buffer, size_t length)
@@ -205,6 +206,26 @@ bool RP2040ArduinoPlatform::readProvisioningSlot(uint8_t* buffer, size_t length)
     return true;
 #else
     (void)buffer;
+    (void)length;
+    return false;
+#endif
+}
+
+bool RP2040ArduinoPlatform::writeProvisioningSlot(const uint8_t* data, size_t length)
+{
+#ifdef OPENKNX_SEC_FLASH_OFFSET
+    if (data == nullptr || length != 4096)
+        return false;
+    // flash_range_program() reads data while XIP is off: data must be in RAM
+    noInterrupts();
+    rp2040.idleOtherCore();
+    flash_range_erase(OPENKNX_SEC_FLASH_OFFSET, 4096);
+    flash_range_program(OPENKNX_SEC_FLASH_OFFSET, data, 4096);
+    rp2040.resumeOtherCore();
+    interrupts();
+    return true;
+#else
+    (void)data;
     (void)length;
     return false;
 #endif

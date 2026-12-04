@@ -25,6 +25,7 @@ public:
 #ifdef KNX_PROVISIONING_SLOT
     // provisioning slot in the data partition KNX_PROVISIONING_PARTITION (default "knxsec")
     bool readProvisioningSlot(uint8_t* buffer, size_t length) override;
+    bool writeProvisioningSlot(const uint8_t* data, size_t length) override;
 #endif
 
     // ip stuff

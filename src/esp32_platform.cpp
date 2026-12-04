@@ -80,6 +80,14 @@ bool Esp32Platform::readProvisioningSlot(uint8_t* buffer, size_t length)
         return false;
     return esp_partition_read(part, 0, buffer, length) == ESP_OK;
 }
+
+bool Esp32Platform::writeProvisioningSlot(const uint8_t* data, size_t length)
+{
+    const esp_partition_t* part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, KNX_PROVISIONING_PARTITION);
+    if (data == nullptr || part == nullptr || length != 4096 || length > part->size)
+        return false;
+    return esp_partition_erase_range(part, 0, 4096) == ESP_OK && esp_partition_write(part, 0, data, length) == ESP_OK;
+}
 #endif
 
 #ifdef KNX_IP_WIFI
