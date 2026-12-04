@@ -348,6 +348,9 @@
 #if defined(KNX_IP_SECURE_ROUTING) && !(defined(KNX_IP_SECURE) && defined(KNX_IS_ROUTER))
     #error "KNX_IP_SECURE_ROUTING needs KNX_IP_SECURE and the router mask 091A (secure multicast on the routing endpoint)"
 #endif
+#if defined(KNX_IP_SECURE) && defined(USE_IP) && !defined(KNX_TCP)
+    #error "KNX_IP_SECURE needs KNX_TCP: secure sessions run over TCP only (03_08_09 2.2.3.3 p.26), with secured service families (PID 94) the device would lock itself out over IP"
+#endif
 #if defined(KNX_LTE_ROUTING) && !defined(KNX_IS_ROUTER)
     #error "KNX_LTE_ROUTING is a coupler feature: the LTE Address Routing Table Object exists in the 091A router only"
 #endif
