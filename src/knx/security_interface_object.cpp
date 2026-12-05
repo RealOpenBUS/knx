@@ -9,6 +9,10 @@
 #include "callback_property.h"
 #include "function_property.h"
 
+#ifndef KNX_GO_SECURITY_FLAGS_MAX
+    #define KNX_GO_SECURITY_FLAGS_MAX 256 // elements of PID 61: at least the number of group objects of the application
+#endif
+
 // Our FDSK. It is never changed from ETS. It is the tool key while PID_TOOL_KEY holds none, again after master reset 02h.
 uint8_t SecurityInterfaceObject::_fdsk[16] = { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F };
 bool SecurityInterfaceObject::_fdskSet = true;
@@ -177,7 +181,7 @@ SecurityInterfaceObject::SecurityInterfaceObject()
                 return start == 1 && obj->sequenceNumberSending(sixBytesToUInt64((uint8_t*)data)) ? 1 : 0;
             }),
         new DataProperty( PID_ZONE_KEY_TABLE, true, PDT_GENERIC_19, 1, ReadLv3 | WriteLv0 ), // written by ETS
-        new DataProperty( PID_GO_SECURITY_FLAGS, true, PDT_GENERIC_01, 256, ReadLv3 | WriteLv0 ), // written by ETS
+        new DataProperty( PID_GO_SECURITY_FLAGS, true, PDT_GENERIC_01, KNX_GO_SECURITY_FLAGS_MAX, ReadLv3 | WriteLv0 ), // written by ETS, one per group object
         new DataProperty( PID_ROLE_TABLE, true, PDT_GENERIC_01, 1, ReadLv3 | WriteLv0 ), // written by ETS
         new DataProperty( PID_ERROR_CODE, false, PDT_ENUM8, 1, ReadLv3 | WriteLv0, (uint8_t)E_NO_FAULT)
     };
