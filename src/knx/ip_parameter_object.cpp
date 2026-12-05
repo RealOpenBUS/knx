@@ -879,6 +879,37 @@ static void clearProperty(Property* p)
 
 void IpParameterObject::writeProperty(PropertyID id, uint16_t start, uint8_t* data, uint8_t& count)
 {
+#ifdef KNX_IP_SECURE
+    // ETS writes the element count of PID 97 (index 0, 2 octets): keep the first n pairs, pad missing ones with zero
+    if (id == PID_TUNNELLING_USERS && start == 0 && count == 1 && data != nullptr)
+    {
+        const uint16_t n = (uint16_t)((data[0] << 8) | data[1]);
+        Property* prop = property(PID_TUNNELLING_USERS);
+    #ifdef KNX_LOG_REFUSED_WRITES
+        print("Count write pid 0x61 value ");
+        println((unsigned int)n);
+    #endif
+        if (prop == nullptr || n > KNX_IP_SECURE_TUNNELLING_USERS)
+        {
+            count = 0;
+            return;
+        }
+        uint8_t pairs[2 * KNX_IP_SECURE_TUNNELLING_USERS] = {};
+        uint16_t current = 0;
+        readPropertyLength(PID_TUNNELLING_USERS, current);
+        if (current > KNX_IP_SECURE_TUNNELLING_USERS)
+            current = KNX_IP_SECURE_TUNNELLING_USERS;
+        if (current > 0)
+            prop->read(1, (uint8_t)current, pairs);
+        const uint8_t empty[2] = {0, 0};
+        prop->write(0, 1, empty);
+        if (n > 0)
+            prop->write(1, (uint8_t)n, pairs);
+        count = 1;
+        secureChanged(id, 0);
+        return;
+    }
+#endif
 #if defined(KNX_TUNNELING) && defined(KNX_LOG_TUNNELING)
     // The base call overwrites count with what the property ACCEPTED (0 on a rejected write), so the
     // requested figure has to be kept here -- a rejected write is the one this log exists for.

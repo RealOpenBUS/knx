@@ -1,6 +1,9 @@
 #pragma once
 
 #include "property.h"
+#ifdef KNX_LOG_REFUSED_WRITES
+    #include "bits.h"
+#endif
 
 class InterfaceObject;
 
@@ -31,7 +34,19 @@ template <class T> class CallbackProperty : public Property
         // defines index 0 for reads only). The callbacks never look at start, so a write with start 0 would
         // reach them as data.
         if (start == 0)
-            return 0;
+        {
+            // A fixed-size array acknowledges a count write within its size (ETS writes PID 93 index 0); nothing changes.
+            if (count != 1 || _maxElements <= 1 || data == nullptr)
+                return 0;
+            const uint16_t value = (uint16_t)((data[0] << 8) | data[1]);
+    #ifdef KNX_LOG_REFUSED_WRITES
+            print("Count write pid 0x");
+            print((unsigned int)Id(), HEX);
+            print(" value ");
+            println((unsigned int)value);
+    #endif
+            return value <= _maxElements ? 1 : 0;
+        }
 
         if (count == 0 || start > _maxElements || start + count > _maxElements + 1 || _writeCallback == nullptr)
             return 0;
