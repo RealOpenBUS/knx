@@ -4,6 +4,27 @@
 #include <string.h>
 #include <stdio.h>
 
+#ifdef KNX_LOG_REFUSED_WRITES
+/** @brief Diagnostic line for a refused write: service, address or object/property, count, return code; never data. */
+static void logRefused(const char* what, uint32_t a, uint32_t b, uint32_t n, uint8_t code)
+{
+    print("Write refused: ");
+    print(what);
+    print(" 0x");
+    print((unsigned long)a, HEX);
+    print(" / 0x");
+    print((unsigned long)b, HEX);
+    print(" n=");
+    print((unsigned long)n);
+    print(" code 0x");
+    println((unsigned int)code, HEX);
+}
+    #define LOG_REFUSED(what, a, b, n, code) logRefused(what, a, b, n, code)
+#else
+    #define LOG_REFUSED(what, a, b, n, code)
+#endif
+
+
 enum NmReadSerialNumberType
 {
     NM_Read_SerialNumber_By_ProgrammingMode = 0x01,
@@ -197,6 +218,7 @@ void BauSystemB::memoryRouterWriteIndication(Priority priority, HopCountType hop
     // memory areas 3FF/0CC (AN193 p.10-13): a refused write stores nothing, verify mode answers 0 octets
     if (!accessPermitted(Policy::Default, secCtrl, AccessType::Write))
     {
+        LOG_REFUSED("MemoryWrite policy", memoryAddress, 0, number, ReturnCodes::AccessDenied);
         if (_deviceObj.verifyMode())
             memoryRouterReadIndication(priority, hopType, asap, secCtrl, 0, memoryAddress, nullptr);
         return;
@@ -209,6 +231,8 @@ void BauSystemB::memoryRouterWriteIndication(Priority priority, HopCountType hop
     print(" data: ");
     printHex("=>", data, number);
     const bool stored = _memory.toAbsoluteChecked(memoryAddress, number) != nullptr;
+    if (!stored)
+        LOG_REFUSED("MemoryWrite outside NVM", memoryAddress, 0, number, ReturnCodes::AddressVoid);
     _memory.writeMemory(memoryAddress, number, data);
     if (_deviceObj.verifyMode())
     {
@@ -265,6 +289,7 @@ void BauSystemB::memoryRoutingTableWriteIndication(Priority priority, HopCountTy
         memoryRoutingTableReadIndication(priority, hopType, asap, secCtrl, stored ? number : 0, memoryAddress, stored ? data : nullptr);
 }
 
+
 void BauSystemB::memoryWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number,
     uint16_t memoryAddress, uint8_t * data)
 {
@@ -272,6 +297,7 @@ void BauSystemB::memoryWriteIndication(Priority priority, HopCountType hopType, 
     // memory areas 3FF/0CC (AN193 p.10-13): a refused write stores nothing, verify mode answers 0 octets
     if (!accessPermitted(Policy::Default, secCtrl, AccessType::Write))
     {
+        LOG_REFUSED("MemoryWrite policy", memoryAddress, 0, number, ReturnCodes::AccessDenied);
         if (_deviceObj.verifyMode())
             memoryReadIndication(priority, hopType, asap, secCtrl, 0, memoryAddress, nullptr);
         return;
@@ -280,6 +306,8 @@ void BauSystemB::memoryWriteIndication(Priority priority, HopCountType hopType, 
     // Verify mode answers with the accepted data, not a read-back: on flash the block is still in the sector
     // buffer and the flash mapping holds the old content. writeMemory() drops a write outside the NVM: no data.
     const bool stored = _memory.toAbsoluteChecked(memoryAddress, number) != nullptr;
+    if (!stored)
+        LOG_REFUSED("MemoryWrite outside NVM", memoryAddress, 0, number, ReturnCodes::AddressVoid);
     _memory.writeMemory(memoryAddress, number, data);
     if (_deviceObj.verifyMode())
         memoryReadIndication(priority, hopType, asap, secCtrl, stored ? number : 0, memoryAddress, stored ? data : nullptr);
@@ -313,6 +341,7 @@ void BauSystemB::memoryExtWriteIndication(Priority priority, HopCountType hopTyp
     // E_ACCESS_DENIED (03_03_07 p.100)
     if (!accessPermitted(Policy::Default, secCtrl, AccessType::Write))
     {
+        LOG_REFUSED("MemoryExtWrite policy", memoryAddress, 0, number, ReturnCodes::AccessDenied);
         applicationLayer().memoryExtWriteResponse(AckRequested, priority, hopType, asap, secCtrl, ReturnCodes::AccessDenied, 0, memoryAddress, nullptr);
         return;
     }
@@ -325,10 +354,12 @@ void BauSystemB::memoryExtWriteIndication(Priority priority, HopCountType hopTyp
         if (_memory.holdsKeys(memoryAddress, number))
         {
             // E_ACCESS_DENIED: KNX Security (03_03_07 p.100)
+            LOG_REFUSED("MemoryExtWrite key area", memoryAddress, 0, number, ReturnCodes::AccessDenied);
             applicationLayer().memoryExtWriteResponse(AckRequested, priority, hopType, asap, secCtrl, ReturnCodes::AccessDenied, 0, memoryAddress, nullptr);
             return;
         }
 #endif
+        LOG_REFUSED("MemoryExtWrite outside NVM", memoryAddress, 0, number, ReturnCodes::AddressVoid);
         applicationLayer().memoryExtWriteResponse(AckRequested, priority, hopType, asap, secCtrl, ReturnCodes::AddressVoid, 0, memoryAddress, nullptr);
         return;
     }
@@ -581,6 +612,7 @@ void BauSystemB::propertyValueWriteIndication(Priority priority, HopCountType ho
     // no data. Answered directly: the read path answers index 0 with the element count, count 1.
     if (!written)
     {
+        LOG_REFUSED("PropertyWrite obj/pid", objectIndex, propertyId, startIndex, 0);
         applicationLayer().propertyValueReadResponse(AckRequested, priority, hopType, asap, secCtrl, objectIndex, propertyId, 0,
                                                      startIndex, nullptr, 0);
         return;
@@ -607,6 +639,7 @@ void BauSystemB::propertyValueExtWriteIndication(Priority priority, HopCountType
         if (confirmed)
             applicationLayer().propertyValueExtWriteConResponse(AckRequested, priority, hopType, asap, secCtrl, objectType, objectInstance, propertyId,
                                                                 numberOfElements, startIndex, ReturnCodes::AccessDenied);
+        LOG_REFUSED("PropertyExtWrite policy type/pid", objectType, propertyId, startIndex, ReturnCodes::AccessDenied);
         return;
     }
 #endif
@@ -639,6 +672,8 @@ void BauSystemB::propertyValueExtWriteIndication(Priority priority, HopCountType
     else
         returnCode = ReturnCodes::AddressVoid;
 
+    if (returnCode != ReturnCodes::Success)
+        LOG_REFUSED("PropertyExtWrite type/pid", objectType, propertyId, startIndex, returnCode);
     if (confirmed)
     {
         applicationLayer().propertyValueExtWriteConResponse(AckRequested, priority, hopType, asap, secCtrl, objectType, objectInstance, propertyId, numberOfElements, startIndex, returnCode);
