@@ -73,9 +73,25 @@ bool Esp32Platform::entropy(uint8_t* out, size_t len)
 #define KNX_PROVISIONING_PARTITION "knxsec"
 #endif
 
-bool Esp32Platform::readProvisioningSlot(uint8_t* buffer, size_t length)
+#ifndef KNX_PROVISIONING_RAW_OFFSET
+#define KNX_PROVISIONING_RAW_OFFSET 0x2B8000 // knxsec row of data/partitions/esp32_*mb.csv (OGM-Common)
+#endif
+
+/** @brief The slot partition; on a table without it (OTA keeps the old table) the free sector at the raw offset. */
+static const esp_partition_t* provisioningPartition()
 {
     const esp_partition_t* part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, KNX_PROVISIONING_PARTITION);
+    if (part != nullptr)
+        return part;
+    // refused with ESP_ERR_INVALID_ARG when any partition of the table on the chip overlaps the sector
+    if (esp_partition_register_external(nullptr, KNX_PROVISIONING_RAW_OFFSET, 4096, KNX_PROVISIONING_PARTITION, ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x99, &part) != ESP_OK)
+        return nullptr;
+    return part;
+}
+
+bool Esp32Platform::readProvisioningSlot(uint8_t* buffer, size_t length)
+{
+    const esp_partition_t* part = provisioningPartition();
     if (part == nullptr || length > part->size)
         return false;
     return esp_partition_read(part, 0, buffer, length) == ESP_OK;
@@ -83,7 +99,7 @@ bool Esp32Platform::readProvisioningSlot(uint8_t* buffer, size_t length)
 
 bool Esp32Platform::writeProvisioningSlot(const uint8_t* data, size_t length)
 {
-    const esp_partition_t* part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, KNX_PROVISIONING_PARTITION);
+    const esp_partition_t* part = provisioningPartition();
     if (data == nullptr || part == nullptr || length != 4096 || length > part->size)
         return false;
     return esp_partition_erase_range(part, 0, 4096) == ESP_OK && esp_partition_write(part, 0, data, length) == ESP_OK;
