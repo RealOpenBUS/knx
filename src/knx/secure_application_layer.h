@@ -127,7 +127,9 @@ class SecureApplicationLayer :  public ApplicationLayer
     bool secure(uint8_t* buffer, uint16_t service, uint16_t srcAddr, uint16_t dstAddr, bool dstAddrIsGroupAddr, uint8_t tpci, uint8_t* apdu, uint16_t apduLength, const SecurityControl &secCtrl, bool systemBcast);
 
     bool decodeSecureApdu(APDU& secureApdu, APDU& plainApdu, SecurityControl &secCtrl, bool fromBus);
-    bool createSecureApdu(APDU& plainApdu, APDU& secureApdu, const SecurityControl &secCtrl);
+    bool createSecureApdu(APDU& plainApdu, APDU& secureApdu, const SecurityControl &secCtrl, bool local = false);
+    /** @brief The frame in work came, and an individual answer goes back, over the local cEMI Transport Layer. */
+    bool localTransport();
 
     void encryptAesCbc(uint8_t* buffer, uint16_t bufLen, const uint8_t* iv, const uint8_t* key);
     void xcryptAesCtr(uint8_t* buffer, uint16_t bufLen, const uint8_t* iv, const uint8_t* key);

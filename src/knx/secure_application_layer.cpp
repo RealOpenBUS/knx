@@ -417,8 +417,8 @@ void SecureApplicationLayer::dataIndividualRequest(AckType ack, HopCountType hop
 
         uint16_t secureApduLength = apdu.length() + 3 + 6 + 4; // 3(TPCI,APCI,SCF) + sizeof(seqNum) + apdu.length() + 4
         CemiFrame secureFrame(secureApduLength);
-        // create secure APDU
-        if (createSecureApdu(apdu, secureFrame.apdu(), secCtrl))
+        // create secure APDU; TransportLayer::dataIndividualRequest() hands it to the local cEMI client while one is served
+        if (createSecureApdu(apdu, secureFrame.apdu(), secCtrl, localTransport()))
         {
             ApplicationLayer::dataIndividualRequest(ack, hopType, priority, destination, secureFrame.apdu(), secCtrl);
         }
@@ -714,8 +714,10 @@ void SecureApplicationLayer::sendSyncResponse(uint16_t dstAddr, bool dstAddrIsGr
     CemiFrame response(2 + 6 + sizeof(asdu) + 4); // 2 bytes (APCI, SCF) + 6 bytes (SeqNum) + 12 bytes + 4 bytes (MAC)
                                                       // Note: additional TPCI byte is already handled internally!
 
+    // A sync.req over the local cEMI Transport Layer is answered there: SA, DA and TL sequence number 0 (03_03_07 5.1.3.2 p.146)
+    const bool local = !dstAddrIsGroupAddr && localTransport();
     uint8_t tpci = 0;
-    if (!_syncReqBroadcastIncoming)
+    if (!_syncReqBroadcastIncoming && !local)
     {
         if (isConnected())
         {
@@ -725,9 +727,7 @@ void SecureApplicationLayer::sendSyncResponse(uint16_t dstAddr, bool dstAddrIsGr
     print("sendSyncResponse: TPCI: ");
     println(tpci, HEX);
 
-    // A tool on the local tunnel addresses the device as 0.0.0 from 0.0.0 and takes these addresses for the MAC: mirror them
-    const uint16_t ownAddr = (!dstAddrIsGroupAddr && dstAddr == 0) ? 0 : _deviceObj.individualAddress();
-    if(secure(response.data() + APDU_LPDU_DIFF, kSecureSyncResponse, ownAddr, dstAddr, dstAddrIsGroupAddr, tpci, asdu, sizeof(asdu), secCtrl, systemBcast))
+    if(secure(response.data() + APDU_LPDU_DIFF, kSecureSyncResponse, local ? 0 : _deviceObj.individualAddress(), dstAddr, dstAddrIsGroupAddr, tpci, asdu, sizeof(asdu), secCtrl, systemBcast))
     {
         _lastSyncRes = millis();
         _syncResSent = true;
@@ -741,8 +741,8 @@ void SecureApplicationLayer::sendSyncResponse(uint16_t dstAddr, bool dstAddrIsGr
         }
         else
         {
-            // either send on T_DATA_INDIVIDUAL or T_DATA_CONNECTED
-            if (isConnected())
+            // either send on T_DATA_INDIVIDUAL or T_DATA_CONNECTED; the local cEMI client never gets it over a remote connection
+            if (!local && isConnected())
             {
                 _transportLayer->dataConnectedRequest(getConnectedTsasp(), SystemPriority, response.apdu());
             }
@@ -1108,9 +1108,20 @@ bool SecureApplicationLayer::decodeSecureApdu(APDU& secureApdu, APDU& plainApdu,
     bool isDstAddrGroupAddr = secureApdu.frame().addressType() == GroupAddress;
     // systemBroadcast() returns the ctrl1 flag itself, and the flag is 0 on a system broadcast
     // (SysBroadcast = 0, Broadcast = 0x10), so the value has to be compared, not converted to bool.
-    // The flag means something on a broadcast (GA 0) only: a tunnelled frame to an individual address may carry 0 there.
+    // A system broadcast has SB 0 and destination GA 0 (03_02_06 4.1.3 p.8; SB bit 03_06_03 4.1.5.3.2 p.76). An individual frame may carry 0 there:
+    // a frame of the local cEMI Transport Layer (reserved octets), a received KNX IP frame; a tunnelled L_Data.req on TP1 or IP has the
+    // flag set to broadcast (DataLinkLayer::dataRequestFromTunnel).
     bool isSystemBroadcast = isDstAddrGroupAddr && dstAddress == 0 && secureApdu.frame().systemBroadcast() == SysBroadcast;
     uint8_t tpci = secureApdu.frame().data()[TPDU_LPDU_DIFF]; // FIXME: when cEMI class is refactored, there might be additional info fields in cEMI [fixed TPDU_LPDU_DIFF]
+    // Over a local TL connection SA, DA and the TL sequence number are 0 in B0 and Ctrj (03_03_07 5.1.3.2 p.146)
+    if (fromBus && localTransport())
+    {
+        srcAddress = 0;
+        dstAddress = 0;
+        isDstAddrGroupAddr = false;
+        isSystemBroadcast = false;
+        tpci = 0;
+    }
     print("decodeSecureApdu: TPCI: ");
     println(tpci, HEX);
     // Note:
@@ -1289,7 +1300,16 @@ bool SecureApplicationLayer::secure(uint8_t* buffer, uint16_t service, uint16_t 
     return true;
 }
 
-bool SecureApplicationLayer::createSecureApdu(APDU& plainApdu, APDU& secureApdu, const SecurityControl& secCtrl)
+bool SecureApplicationLayer::localTransport()
+{
+#ifdef KNX_CEMI_TRANSPORT_LAYER
+    return _transportLayer != nullptr && _transportLayer->localTransportActive();
+#else
+    return false;
+#endif
+}
+
+bool SecureApplicationLayer::createSecureApdu(APDU& plainApdu, APDU& secureApdu, const SecurityControl& secCtrl, bool local)
 {
     // Create secure APDU; the plain APDU is not logged (it can carry keys, e.g. the answer to a key write)
     println("createSecureApdu");
@@ -1299,10 +1319,16 @@ bool SecureApplicationLayer::createSecureApdu(APDU& plainApdu, APDU& secureApdu,
     bool isDstAddrGroupAddr = plainApdu.frame().addressType() == GroupAddress;
     // Same as in decodeSecureApdu: the flag is 0 on a system broadcast, so compare it.
     bool isSystemBroadcast = isDstAddrGroupAddr && dstAddress == 0 && plainApdu.frame().systemBroadcast() == SysBroadcast;
-    if (!isDstAddrGroupAddr && dstAddress == 0)
-        srcAddress = 0; // answer to the local tunnel client (0.0.0): MAC with the mirrored addresses, as sendSyncResponse
+    // Answer to the local cEMI client: SA, DA and TL sequence number 0 in B0 and Ctrj (03_03_07 5.1.3.2 p.146)
+    if (local)
+    {
+        srcAddress = 0;
+        dstAddress = 0;
+        isDstAddrGroupAddr = false;
+        isSystemBroadcast = false;
+    }
     uint8_t tpci = 0x00;
-    if (isConnected())
+    if (!local && isConnected())
     {
         tpci |= 0x40 | _transportLayer->getTpciSeqNum(); // get next TPCI sequence number for MAC calculation from TL (T_DATA_CONNECTED)
     }

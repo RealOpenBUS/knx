@@ -80,6 +80,8 @@ public:
     // into the local app layer, capture its response into out. connected selects the primitive; returns the
     // response length (0 = none). Synchronous.
     uint16_t localTransportRequest(APDU& apdu, bool connected, uint8_t* out, uint16_t outMax);
+    /** @brief True while localTransportRequest() runs: an individual send now goes back to the local cEMI client. */
+    bool localTransportActive() const { return _localCaptureActive; }
 
     // 03_08_03 2.6.1.2 p.18: an open KNXnet/IP Device Management connection implicitly puts the Transport
     // Layer into cEMI Transport Layer mode for the duration of that connection. Idempotent, and it does not
