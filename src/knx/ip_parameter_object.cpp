@@ -918,18 +918,15 @@ void IpParameterObject::writeProperty(PropertyID id, uint16_t start, uint8_t* da
         return;
     }
 #endif
-#ifdef KNX_IP_SECURE
+#if defined(KNX_IP_SECURE) && defined(KNX_TUNNELING)
     // ETS writes the element count of PID 97 (index 0, 2 octets): keep the first n pairs, pad missing ones with zero
     if (id == PID_TUNNELLING_USERS && start == 0 && count == 1 && data != nullptr)
     {
         const uint16_t n = (uint16_t)((data[0] << 8) | data[1]);
         Property* prop = property(PID_TUNNELLING_USERS);
-    #ifdef KNX_LOG_REFUSED_WRITES
-        print("Count write pid 0x61 value ");
-        println((unsigned int)n);
-    #endif
         if (prop == nullptr || n > KNX_IP_SECURE_TUNNELLING_USERS)
         {
+            LOG_REFUSED_COUNT(id, n);
             count = 0;
             return;
         }
