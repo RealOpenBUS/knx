@@ -724,11 +724,6 @@ void SecureApplicationLayer::sendSyncResponse(uint16_t dstAddr, bool dstAddrIsGr
     }
     print("sendSyncResponse: TPCI: ");
     println(tpci, HEX);
-    print("sendSyncResponse: src ");
-    print((!dstAddrIsGroupAddr && dstAddr == 0) ? 0 : _deviceObj.individualAddress(), HEX);
-    print(" dst ");
-    print(dstAddr, HEX);
-    println(dstAddrIsGroupAddr ? " group" : " individual");
 
     // A tool on the local tunnel addresses the device as 0.0.0 from 0.0.0 and takes these addresses for the MAC: mirror them
     const uint16_t ownAddr = (!dstAddrIsGroupAddr && dstAddr == 0) ? 0 : _deviceObj.individualAddress();
@@ -1118,11 +1113,6 @@ bool SecureApplicationLayer::decodeSecureApdu(APDU& secureApdu, APDU& plainApdu,
     uint8_t tpci = secureApdu.frame().data()[TPDU_LPDU_DIFF]; // FIXME: when cEMI class is refactored, there might be additional info fields in cEMI [fixed TPDU_LPDU_DIFF]
     print("decodeSecureApdu: TPCI: ");
     println(tpci, HEX);
-    print("decodeSecureApdu: src ");
-    print(srcAddress, HEX);
-    print(" dst ");
-    print(dstAddress, HEX);
-    println(isDstAddrGroupAddr ? " group" : " individual");
     // Note:
     // The TPCI is also included in the MAC calculation to provide authenticity for this field.
     // However, a secure APDU (with a MAC) is only included in transport layer PDUs T_DATA_GROUP, T_DATA_TAG_GROUP, T_DATA_INDIVIDUAL, T_DATA_CONNECTED
@@ -1311,10 +1301,6 @@ bool SecureApplicationLayer::createSecureApdu(APDU& plainApdu, APDU& secureApdu,
     bool isSystemBroadcast = isDstAddrGroupAddr && dstAddress == 0 && plainApdu.frame().systemBroadcast() == SysBroadcast;
     if (!isDstAddrGroupAddr && dstAddress == 0)
         srcAddress = 0; // answer to the local tunnel client (0.0.0): MAC with the mirrored addresses, as sendSyncResponse
-    print("createSecureApdu: src ");
-    print(srcAddress, HEX);
-    print(" dst ");
-    println(dstAddress, HEX);
     uint8_t tpci = 0x00;
     if (isConnected())
     {
