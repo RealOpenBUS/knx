@@ -75,8 +75,10 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
     /**
      * @brief PID 91, PID 95, PID 96 and the routing family of PID 94 (03_08_09 2.3.1 p.37-45) for the routing endpoint;
      *        powerUp at start-up (first TIMER_NOTIFY at a random time, 2.2.2.3.2.8 p.21), false after a change.
-     * @return false: the family is secured but the unit is not running (no mc_timer storage, or it is not ready yet: the
-     *         unit then starts by itself once it is and the IP endpoint is up); no ROUTING_INDICATION leaves or is taken over IP until then.
+     * @details The BAU calls it itself in its first loop pass and on every change of these properties; a direct call holds
+     *          until the next one. backboneKey nullptr: no key, a secured family then sends and takes nothing.
+     * @return false: the family is secured but the unit is not running (no key, no mc_timer storage, or it is not ready yet:
+     *         the unit then starts by itself once it is and the IP endpoint is up); no ROUTING_INDICATION leaves or is taken over IP until then.
      */
     bool secureRouting(const uint8_t backboneKey[16], uint16_t latencyTolerance, uint8_t syncLatencyFraction, bool secured, bool powerUp);
 #endif
@@ -123,6 +125,18 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
     void sendSnaUpdate();
     /** @brief One A_NetworkParameter_Write broadcast on one side only; hop count 0 or that of the Network Layer. */
     void networkParameterWriteOn(uint8_t side, bool hopCountZero, uint16_t objectType, uint8_t propertyId, uint8_t value);
+
+#ifdef KNX_IP_SECURE_ROUTING
+    /** @brief PID 91, 94 (routing family), 95 and 96 to secureRouting(). */
+    void applySecureRouting(bool powerUp);
+    /** @brief First pass: the configuration of the start; then PID 91 while a secured family waits for it. */
+    void loopSecureRouting();
+    static void secureChanged(void* context, PropertyID id, uint8_t index);
+    IpParameterObject::SecureChange _secureChangeNext = nullptr; // registered before, called after this one
+    void* _secureChangeNextCtx = nullptr;
+    bool _srtStartDue = true; // first loop pass: PID 94-96 restored, PID 91 loaded by the application
+    bool _srtKeyWait = false; // routing secured without a written or loaded PID 91; loadKey() reports no change
+#endif
 
     uint16_t _snaIa = 0;              // IA the SNA functions last saw
     bool _snaStarted = false;         // first loop pass done

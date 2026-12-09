@@ -3,6 +3,9 @@
 
 #include "bau091A.h"
 #include "bits.h"
+#ifdef KNX_IP_SECURE_ROUTING
+#include "knx_ip_supported_service_dib.h"
+#endif
 #include <string.h>
 #include <stdio.h>
 
@@ -115,6 +118,10 @@ Bau091A::Bau091A(Platform& platform)
 
     _netLayer.getPrimaryInterface().dataLinkLayer(_dlLayerPrimary);
     _netLayer.getSecondaryInterface().dataLinkLayer(_dlLayerSecondary);
+#ifdef KNX_IP_SECURE_ROUTING
+    _secureChangeNext = _ipParameters.secureChangeCallback(_secureChangeNextCtx);
+    _ipParameters.secureChangeCallback(&Bau091A::secureChanged, this);
+#endif
 
 #ifdef USE_CEMI_SERVER
     _cemiServerObject.setMediumTypeAsSupported(DptMedium::KNX_IP);
@@ -287,6 +294,10 @@ void Bau091A::loop()
     _routeRules.loop(millis());
     // The secondary socket follows the IP SBC routing mode, which expires 20 s after the enable (03_05_01 4.5.16.1.1).
     _dlLayerPrimary.enableSystemBroadcast(_routerObj.isIpSbcRoutingEnabled());
+#ifdef KNX_IP_SECURE_ROUTING
+    if (_srtStartDue || _srtKeyWait)
+        loopSecureRouting();
+#endif
 
     _dlLayerPrimary.loop();
 #ifdef KNX_TCP
@@ -630,6 +641,54 @@ bool Bau091A::secureRouting(const uint8_t backboneKey[16], uint16_t latencyToler
     unit.latencyTolerance(latencyTolerance);
     unit.syncLatencyFraction(syncLatencyFraction);
     return _dlLayerPrimary.routingSecured(secured, powerUp);
+}
+
+void Bau091A::applySecureRouting(bool powerUp)
+{
+    uint8_t key[16];
+    const bool hasKey = _ipParameters.storedKey(PID_BACKBONE_KEY, 1, key); // written or loaded, not the ex-factory zero
+    const bool secured = _ipParameters.securedFamilyVersion(Routing) != 0;
+    uint16_t latency = KnxIpSecureRouting::DefaultLatencyTolerance;
+    uint8_t fraction = KnxIpSecureRouting::DefaultSyncLatencyFraction;
+    Property* prop = _ipParameters.property(PID_MULTICAST_LATENCY_TOLERANCE);
+    if (prop != nullptr)
+        prop->read(latency);
+    prop = _ipParameters.property(PID_SYNC_LATENCY_FRACTION);
+    if (prop != nullptr)
+        prop->read(fraction);
+    // secured without a written or loaded PID 91 (new device, factory reset, restored before the key is loaded): fail closed,
+    // the ex-factory zero key (2.3.1.2.3 p.37) is no stand-in
+    _srtKeyWait = secured && !hasKey;
+    secureRouting(hasKey ? key : nullptr, latency, fraction, secured, powerUp);
+    KnxCrypto::secureZero(key, sizeof(key));
+}
+
+void Bau091A::loopSecureRouting()
+{
+    if (_srtStartDue)
+    {
+        _srtStartDue = false;
+        applySecureRouting(true);
+        return;
+    }
+    uint8_t key[16];
+    if (_ipParameters.storedKey(PID_BACKBONE_KEY, 1, key))
+    {
+        _srtKeyWait = false;
+        _dlLayerPrimary.secureRouting().backboneKey(key); // the data link layer starts the unit, as power-up if still due
+    }
+    KnxCrypto::secureZero(key, sizeof(key));
+}
+
+// 03_08_09 2.3.1 p.37-45: PID 94 reports the family as index; a factory reset reports PID 91 after PID 94 is cleared
+void Bau091A::secureChanged(void* context, PropertyID id, uint8_t index)
+{
+    Bau091A* self = static_cast<Bau091A*>(context);
+    if (id == PID_BACKBONE_KEY || id == PID_MULTICAST_LATENCY_TOLERANCE || id == PID_SYNC_LATENCY_FRACTION ||
+        (id == PID_SECURED_SERVICE_FAMILIES && index == Routing))
+        self->applySecureRouting(false);
+    if (self->_secureChangeNext != nullptr)
+        self->_secureChangeNext(self->_secureChangeNextCtx, id, index);
 }
 #endif
 #ifdef KNX_TCP
