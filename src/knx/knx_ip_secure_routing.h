@@ -74,7 +74,12 @@ class KnxIpSecureRouting
     explicit KnxIpSecureRouting(const Callbacks& callbacks);
     ~KnxIpSecureRouting();
 
-    /** @brief PID 91. While running, a different key is event E11 (mc_timer 0, restart), the same key changes nothing. */
+    /**
+     * @brief PID 91. While running, a different key is event E11 (mc_timer 0, restart), the same key changes nothing;
+     *        stopped, a different key than the one given before in this power cycle starts at mc_timer 0.
+     *        nullptr: no key; the key is wiped, the unit stops and does not start until a key is given. After a key it
+     *        asks the storage for 0 (factory reset), and any key given next is a change.
+     */
     void backboneKey(const uint8_t key[16]);
     /** @brief A new routing multicast address while running: event E11 with the persisted mc_timer. */
     void newDomain();
@@ -87,8 +92,8 @@ class KnxIpSecureRouting
 
     /** @brief Storage of mc_timer (SecureCounterStorage::McTimer); set before start(). */
     void counterStorage(const SecureCounterStorage* storage);
-    /** @brief Starts the timer synchronization (2.2.2.3.2.8 p.21); false without timer storage or before it is ready
-     *         (nothing runs then). A second start in the same power cycle keeps the running mc_timer. */
+    /** @brief Starts the timer synchronization (2.2.2.3.2.8 p.21); false without backbone key, without timer storage or
+     *         before it is ready (nothing runs then). A second start in the same power cycle keeps the running mc_timer. */
     bool start(bool powerUp);
     void stop();
     bool running() const { return _running; }
@@ -127,6 +132,8 @@ class KnxIpSecureRouting
     };
 
     void restart(bool powerUp, bool zeroTimer);
+    /** @brief Asks the storage to lower mc_timer to 0 after a key change. */
+    void lowerStored();
     void advance();
     uint64_t nextSendValue();
     bool persistFor(uint64_t value);
@@ -147,6 +154,9 @@ class KnxIpSecureRouting
     Callbacks _cb;
     KnxCrypto::Aes128 _aes;
     uint8_t _key[16];
+    bool _hasKey = true;       // false after backboneKey(nullptr)
+    bool _keySet = false;      // a key was given in this power cycle
+    bool _zeroOnStart = false; // the key changed while stopped: mc_timer 0 at the next start
 
     bool _running = false;
     State _state = SchedPeriodic;

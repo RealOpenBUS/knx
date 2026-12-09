@@ -55,12 +55,28 @@ void KnxIpSecureRouting::tagSourceOverride(TagSource source)
 
 void KnxIpSecureRouting::backboneKey(const uint8_t key[16])
 {
+    if (key == nullptr)
+    {
+        // the key went to zero (factory reset, 2.3.1.2.3 p.37): the stored mc_timer follows it down (2.2.2.2.2 p.15)
+        if (_hasKey && _keySet)
+            lowerStored();
+        KnxCrypto::secureZero(_key, sizeof(_key));
+        _aes.setKey(_key);
+        _hasKey = false;
+        stop();
+        return;
+    }
+    _hasKey = true;
+    const bool first = !_keySet; // the key of the start, no change
+    _keySet = true;
     if (memcmp(key, _key, sizeof(_key)) == 0)
         return; // same key: no change (2.2.2.3.2.3 p.18)
     memcpy(_key, key, sizeof(_key));
     _aes.setKey(_key);
     if (_running)
         restart(false, true); // E11 -> A7, mc_timer reset to 0 (2.2.2.2.2 p.15)
+    else if (!first)
+        _zeroOnStart = true;
 }
 
 void KnxIpSecureRouting::newDomain()
@@ -105,10 +121,21 @@ bool KnxIpSecureRouting::start(bool powerUp)
 {
     _running = false;
     _step = Idle;
+    if (!_hasKey)
+        return false; // no backbone key: nothing is sent or taken, not even under the ex-factory key
     if (_storage == nullptr || _storage->stored == nullptr || _storage->request == nullptr)
         return false; // without storage a restart could reuse timer values (2.2.4.2 p.36)
     if (_storage->ready != nullptr && !_storage->ready(_storage->context))
         return false; // the stored value is not read yet: a start at 0 could reuse timer values (2.2.4.2 p.36)
+    if (_zeroOnStart)
+    {
+        // the key changed while stopped: mc_timer 0 under the new key, the stored value asked down (2.2.2.2.2 p.15)
+        _zeroOnStart = false;
+        _mcValid = true;
+        _running = true;
+        restart(powerUp, true);
+        return true;
+    }
     if (_mcValid)
         advance(); // restart without a power loss: the running value is above every value sent or taken, never lower (p.15)
     else
@@ -142,16 +169,7 @@ void KnxIpSecureRouting::restart(bool powerUp, bool zeroTimer)
         _mc = 0;
         _mcAt = millis();
         _sentThisRun = false;
-        // the stored value follows the new key down, so a restart starts below the old key's time (p.15; TSSK 2.1.23)
-        _reservation = SecureCounterReservation(_storage, SecureCounterStorage::McTimer, PersistInterval, PersistLead);
-        uint64_t stored = 0;
-        if (_storage != nullptr && _storage->stored(_storage->context, SecureCounterStorage::McTimer, stored))
-        {
-            _lowering = true;
-            _loweredFrom = stored;
-            _lowerRequested = 0;
-            _storage->request(_storage->context, SecureCounterStorage::McTimer, 0);
-        }
+        lowerStored();
     }
     _step = Idle;
     _state = SchedPeriodic;
@@ -160,6 +178,20 @@ void KnxIpSecureRouting::restart(bool powerUp, bool zeroTimer)
     tag(t, true);
     _wrapperTag = t;
     _notifyAt = millis() + (powerUp ? randomBetween(0, MaxDelayInitialNotify) : 0);
+}
+
+// the stored value follows the new key down, so a restart starts below the old key's time (p.15; TSSK 2.1.23)
+void KnxIpSecureRouting::lowerStored()
+{
+    _reservation = SecureCounterReservation(_storage, SecureCounterStorage::McTimer, PersistInterval, PersistLead);
+    uint64_t stored = 0;
+    if (_storage != nullptr && _storage->stored(_storage->context, SecureCounterStorage::McTimer, stored))
+    {
+        _lowering = true;
+        _loweredFrom = stored;
+        _lowerRequested = 0;
+        _storage->request(_storage->context, SecureCounterStorage::McTimer, 0);
+    }
 }
 
 void KnxIpSecureRouting::advance()
