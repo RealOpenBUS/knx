@@ -877,8 +877,47 @@ static void clearProperty(Property* p)
         p->write(i, (uint8_t)1, zero);
 }
 
+#if defined(KNX_IP_SECURE) && defined(KNX_LOG_REFUSED_WRITES)
+/** @brief Diagnostic line for a refused element count write (element 0) of id. */
+static void logRefusedCount(PropertyID id, uint16_t value)
+{
+    print("Count write refused: pid 0x");
+    print((unsigned int)id, HEX);
+    print(" value ");
+    println((unsigned int)value);
+}
+    #define LOG_REFUSED_COUNT(id, value) logRefusedCount(id, value)
+#else
+    #define LOG_REFUSED_COUNT(id, value) do {} while (0)
+#endif
+
 void IpParameterObject::writeProperty(PropertyID id, uint16_t start, uint8_t* data, uint8_t& count)
 {
+#ifdef KNX_IP_SECURE
+    // Element 0 of PID 93 is the element count; ETS writes it (03_04_01 4.3.3.3 p.18). Entries from n on lose their hash.
+    if (id == PID_PASSWORD_HASHES && start == 0 && count == 1 && data != nullptr)
+    {
+        const uint16_t n = (uint16_t)((data[0] << 8) | data[1]);
+        if (n > KNX_IP_SECURE_USERS)
+        {
+            LOG_REFUSED_COUNT(id, n);
+            count = 0;
+            return;
+        }
+        for (uint16_t entry = n; entry < KNX_IP_SECURE_USERS; entry++)
+        {
+            const uint8_t bit = (uint8_t)(1 << (entry % 8));
+            if (!(_hashSet[entry / 8] & bit))
+                continue;
+            memset(_hashes[entry], 0, 16);
+            _hashSet[entry / 8] &= (uint8_t)~bit;
+            if (entry == 0)
+                _hash1IsDefault = false;
+            secureChanged(PID_PASSWORD_HASHES, (uint8_t)(entry + 1));
+        }
+        return;
+    }
+#endif
 #ifdef KNX_IP_SECURE
     // ETS writes the element count of PID 97 (index 0, 2 octets): keep the first n pairs, pad missing ones with zero
     if (id == PID_TUNNELLING_USERS && start == 0 && count == 1 && data != nullptr)
