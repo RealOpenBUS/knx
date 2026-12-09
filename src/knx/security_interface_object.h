@@ -7,6 +7,11 @@
 #include "knx_types.h"
 #include "secure_counter_storage.h"
 
+// Elements of PID_GO_SECURITY_FLAGS, one per group object of the same index (03_05_01 6.3.15.2 p.349): at least MAIN_MaxKoNumber
+#ifndef KNX_GO_SECURITY_FLAGS_MAX
+    #define KNX_GO_SECURITY_FLAGS_MAX 256
+#endif
+
 class SecurityInterfaceObject: public InterfaceObject
 {
 public:
