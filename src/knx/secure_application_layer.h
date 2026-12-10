@@ -46,6 +46,9 @@ class SecureApplicationLayer :  public ApplicationLayer
 
     void loop();
 
+    /** @brief Whether the last secured group request was not sent and confirmed negatively (03_03_07 5.5.3.3 p.168); clears it. */
+    bool takeGroupSendFailure();
+
   protected:
     // to transport layer
      void dataGroupRequest(AckType ack, HopCountType hopType, Priority priority, uint16_t tsap, APDU& apdu, const SecurityControl& secCtrl) override;
@@ -145,4 +148,6 @@ class SecureApplicationLayer :  public ApplicationLayer
     SecurityInterfaceObject& _secIfObj;
     DeviceObject& _deviceObj;
     AddressTableObject* _addrTab = nullptr;
+
+    bool _groupSendFailed = false;
 };

@@ -674,6 +674,32 @@ DataSecurity SecurityInterfaceObject::getGroupObjectSecurity(uint16_t index)
     return DataSecurity::None;
 }
 
+uint8_t SecurityInterfaceObject::groupObjectSecurityFlags(uint16_t index)
+{
+    // index 0 would answer the element count (two octets): no object has it
+    if (index == 0)
+        return 0;
+    uint8_t data[propertySize(PID_GO_SECURITY_FLAGS)];
+    if (property(PID_GO_SECURITY_FLAGS)->read(index, 1, data) == 0)
+        return 0;
+    return data[0] & 0x03; // b7-b2 reserved
+}
+
+bool SecurityInterfaceObject::groupObjectAccess(uint16_t index, DataSecurity dataSecurity)
+{
+    switch (groupObjectSecurityFlags(index))
+    {
+        case 0x00:
+            return dataSecurity == DataSecurity::None;
+        case 0x01:
+            return dataSecurity == DataSecurity::Auth;
+        case 0x03:
+            return dataSecurity == DataSecurity::AuthConf;
+        default:
+            return false; // C only: never sent nor taken (03_03_07 5.2.1.4 Example 3 p.154; 08_TSSJ 3.2.19 p.48-49)
+    }
+}
+
 #ifdef KNX_ACCESS_POLICY
 AccessPolicy SecurityInterfaceObject::accessPolicy(PropertyID id) const
 {

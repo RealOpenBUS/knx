@@ -74,6 +74,10 @@ public:
   void setLastValidSequenceNumber(uint16_t deviceAddr, uint64_t seqNum);
 
   DataSecurity getGroupObjectSecurity(uint16_t index);
+  /** @brief Flags C (b1) and A (b0) of a group object (03_05_01 6.3.15.2 p.349); 0 without an element. */
+  uint8_t groupObjectSecurityFlags(uint16_t index);
+  /** @brief A frame secured with dataSecurity may access the object: flags 00b plain, 01b A, 11b A+C; 10b (C only) none. */
+  bool groupObjectAccess(uint16_t index, DataSecurity dataSecurity);
 
   LoadState loadState();
   uint8_t* save(uint8_t* buffer) override;

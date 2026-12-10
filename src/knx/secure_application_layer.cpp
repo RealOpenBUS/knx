@@ -73,6 +73,13 @@ void SecureApplicationLayer::dataGroupIndication(HopCountType hopType, Priority 
     ApplicationLayer::dataGroupIndication(hopType, priority, tsap, apdu);
 }
 
+bool SecureApplicationLayer::takeGroupSendFailure()
+{
+    const bool failed = _groupSendFailed;
+    _groupSendFailed = false;
+    return failed;
+}
+
 void SecureApplicationLayer::dataGroupConfirm(AckType ack, HopCountType hopType, Priority priority,  uint16_t tsap, APDU& apdu, bool status)
 {
     println("dataGroupConfirm");
@@ -350,6 +357,12 @@ void SecureApplicationLayer::dataGroupRequest(AckType ack, HopCountType hopType,
         if (createSecureApdu(apdu, secureFrame.apdu(), secCtrl))
         {
             ApplicationLayer::dataGroupRequest(ack, hopType, priority, tsap, secureFrame.apdu(), secCtrl);
+        }
+        else
+        {
+            // no key, not Loaded, Tool Key asked for, or no SeqNr: confirmed negatively (03_03_07 5.5.3.3 p.168, 5.5.2 item 3 p.166)
+            _groupSendFailed = true;
+            ApplicationLayer::dataGroupConfirm(ack, hopType, priority, apdu.frame().destinationAddress(), apdu, secCtrl, false);
         }
         return;
     }

@@ -124,6 +124,14 @@ void BauSystemBDevice::sendNextGroupTelegram()
 #ifdef USE_DATASECURE
         // Get security flags from Security Interface Object for this group object
         goSecurity.dataSecurity = _secIfObj.getGroupObjectSecurity(asap);
+        // C only (10b) is never sent: confirmed negatively (03_03_07 5.2.1.4 Example 3 p.154)
+        if (_secIfObj.groupObjectSecurityFlags(asap) == 0x02)
+        {
+            stackFlag(go, Error);
+            startIdx = asap + 1;
+            return;
+        }
+        (void)_appLayer.takeGroupSendFailure();
 #else
         goSecurity.dataSecurity = DataSecurity::None;
 #endif
@@ -145,6 +153,15 @@ void BauSystemBDevice::sendNextGroupTelegram()
         _ownTransmission = 0;
 #endif
 
+#ifdef USE_DATASECURE
+        // the S-AL did not send it and confirmed negatively within the request, while the flag still asked for it
+        if (_appLayer.takeGroupSendFailure())
+        {
+            stackFlag(go, Error);
+            startIdx = asap + 1;
+            return;
+        }
+#endif
         stackFlag(go, Transmitting);
 
         startIdx = asap + 1;
@@ -293,15 +310,8 @@ void BauSystemBDevice::groupValueReadIndication(uint16_t asap, Priority priority
     if (asap == 0 || asap > _groupObjTable.entryCount()) return;
 
 #ifdef USE_DATASECURE
-    DataSecurity requiredGoSecurity;
-
-    // Below the bounds check, on purpose: getGroupObjectSecurity() reads PID_GO_SECURITY_FLAGS into a VLA
-    // sized by its element size, which is 1 for PDT_GENERIC_01. At index 0 a property read answers with
-    // the element COUNT and pushWord() writes two octets, one past that buffer. asap 0 is the only input
-    // that reaches it, and the bounds check above is what keeps it out.
-    requiredGoSecurity = _secIfObj.getGroupObjectSecurity(asap);
-
-    if (secCtrl.dataSecurity != requiredGoSecurity)
+    // Below the bounds check: only an object of the table is checked; flags 10b (C only) take nothing (08_TSSJ 3.2.19 p.48-49)
+    if (!_secIfObj.groupObjectAccess(asap, secCtrl.dataSecurity))
     {
         println("GroupValueRead: access denied due to wrong security flags");
         return;
@@ -337,7 +347,7 @@ void BauSystemBDevice::groupValueReadAppLayerConfirm(uint16_t asap, Priority pri
     // same requirement. Only the read and the write path checked it, so an UNSECURED response was taken
     // into an object configured for secured group communication - the one shape of this service that
     // carries a value into the device without being a write.
-    if (secCtrl.dataSecurity != _secIfObj.getGroupObjectSecurity(asap))
+    if (!_secIfObj.groupObjectAccess(asap, secCtrl.dataSecurity))
     {
         println("GroupValueResponse: access denied due to wrong security flags");
         return;
@@ -359,15 +369,8 @@ void BauSystemBDevice::groupValueWriteIndication(uint16_t asap, Priority priorit
     if (asap == 0 || asap > _groupObjTable.entryCount()) return;
 
 #ifdef USE_DATASECURE
-    DataSecurity requiredGoSecurity;
-
-    // Below the bounds check, on purpose: getGroupObjectSecurity() reads PID_GO_SECURITY_FLAGS into a VLA
-    // sized by its element size, which is 1 for PDT_GENERIC_01. At index 0 a property read answers with
-    // the element COUNT and pushWord() writes two octets, one past that buffer. asap 0 is the only input
-    // that reaches it, and the bounds check above is what keeps it out.
-    requiredGoSecurity = _secIfObj.getGroupObjectSecurity(asap);
-
-    if (secCtrl.dataSecurity != requiredGoSecurity)
+    // Below the bounds check: only an object of the table is checked; flags 10b (C only) take nothing (08_TSSJ 3.2.19 p.48-49)
+    if (!_secIfObj.groupObjectAccess(asap, secCtrl.dataSecurity))
     {
         println("GroupValueWrite: access denied due to wrong security flags");
         return;
@@ -534,7 +537,8 @@ void BauSystemBDevice::goDiagnosticsCommand(uint8_t* data, uint8_t length, uint8
         bool allowed = go.communicationEnable() && go.writeEnable();
 #ifdef USE_DATASECURE
         const DataSecurity request = _functionPropertySecurity != nullptr ? _functionPropertySecurity->dataSecurity : DataSecurity::None;
-        if (request < _secIfObj.getGroupObjectSecurity(word))
+        // C only (10b) takes no value (03_03_07 5.2.1.4 Example 3 p.154)
+        if (_secIfObj.groupObjectSecurityFlags(word) == 0x02 || request < _secIfObj.getGroupObjectSecurity(word))
             allowed = false;
 #endif
         if (!allowed)
@@ -590,11 +594,7 @@ void BauSystemBDevice::goDiagnosticsState(uint8_t* data, uint8_t length, uint8_t
     const uint16_t descriptor = _groupObjTable.descriptor(asap);
     uint16_t config = descriptor >> 8;
 #ifdef USE_DATASECURE
-    const DataSecurity security = _secIfObj.getGroupObjectSecurity(asap);
-    if (security == DataSecurity::Auth)
-        config |= 0x0100;
-    else if (security == DataSecurity::AuthConf)
-        config |= 0x0300;
+    config |= (uint16_t)_secIfObj.groupObjectSecurityFlags(asap) << 8; // A in bit 8, C in bit 9 as PID 61 holds them
 #endif
     if (_assocTable.translateAsap(asap) >= 0)
         config |= 0x0400;
