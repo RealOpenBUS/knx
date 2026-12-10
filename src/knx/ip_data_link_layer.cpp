@@ -1790,8 +1790,8 @@ void IpDataLinkLayer::secSerial(void* ctx, uint8_t serial[6])
 
 void IpDataLinkLayer::secDeliver(void* ctx, uint16_t sessionId, uint8_t userId, uint8_t tcp, uint8_t* frame, uint16_t len)
 {
-    // the decrypted frame of an authenticated session: handled like a TCP frame, inside the session; access control
-    // by userId (03_08_09 2.2.1.4) is not applied here yet
+    // decrypted frame of a session (03_08_09 2.2.1.4): dispatchTcpFrame drops routing and nested sessions, the tunnel
+    // server checks the user at CONNECT_REQUEST, a channel takes frames of its own session only (sameTransport)
     IpDataLinkLayer* self = (IpDataLinkLayer*)ctx;
     self->dispatchTcpFrame(frame, len, tcp, self->_tcpFs[tcp].id, sessionId, userId);
 }
