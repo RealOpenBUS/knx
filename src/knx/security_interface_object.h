@@ -47,6 +47,8 @@ public:
 
   const uint8_t* toolKey();                           // programmed tool key, else the FDSK; nullptr if there is neither
   const uint8_t* p2pKey(uint16_t addressIndex);       // returns p2p key for IA index
+  /** @brief Roles R15..R0 of the P2P entry of an IA index (03_05_01 6.3.6.2 p.331); 0 without an entry or not Loaded. */
+  uint16_t p2pRoles(uint16_t addressIndex);
   const uint8_t* groupKey(uint16_t addressIndex);     // returns group key for group address index
 
   uint16_t indAddressIndex(uint16_t indAddr);         // returns 1-based index of address in security IA table

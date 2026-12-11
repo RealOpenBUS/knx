@@ -958,6 +958,11 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
         return false;
     }
 
+    // Roles of the P2P link, point-to-point and broadcast (03_03_07 5.5.5.2 1.2.1.1 p.172, 5.5.7.2 1.1.1.1 p.176);
+    // the AIL reads them only when decrypt() returns true (03_05_01 6.3.6.2 p.332)
+    if (fromBus && !toolAccess && !(dstAddrIsGroupAddr && dstAddr != 0))
+        secCtrl.roles = _secIfObj.p2pRoles(_secIfObj.indAddressIndex(srcAddr));
+
     // Without the stored counters a frame taken before a power loss could be taken again (03_03_07 5.3.1 p.156)
     if (!_secIfObj.countersReady())
         return false;

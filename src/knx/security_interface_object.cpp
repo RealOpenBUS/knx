@@ -579,6 +579,12 @@ const uint8_t* SecurityInterfaceObject::p2pKey(uint16_t addressIndex)
     return entry != nullptr ? entry + 2 : nullptr;
 }
 
+uint16_t SecurityInterfaceObject::p2pRoles(uint16_t addressIndex)
+{
+    const uint8_t* entry = p2pEntry(addressIndex);
+    return entry != nullptr ? (uint16_t)((entry[18] << 8) | entry[19]) : 0;
+}
+
 const uint8_t* SecurityInterfaceObject::groupKey(uint16_t addressIndex)
 {
     if (!isLoaded())

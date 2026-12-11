@@ -11,6 +11,8 @@ bool isPermitted(const AccessPolicy& policy, bool securityModeEnabled, const Sec
         column = 0; // plain, Unlisted
     else if (secCtrl.toolAccess)
         column = (secCtrl.dataSecurity == DataSecurity::AuthConf) ? 3 : 4;
+    else if (secCtrl.roles == 0)
+        column = 0; // secured without a Role: the plain column, no more and no less (03_04_01 6.2.6.1 p.41, 6.2.6.3.7 p.44)
     else
         column = (secCtrl.dataSecurity == DataSecurity::AuthConf) ? 1 : 2;
 

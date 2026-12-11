@@ -40,7 +40,8 @@ enum class AccessType : uint8_t
 
 /**
  * @brief Whether the client of a service may read or write under this policy. The client follows from the
- *        SecurityControl of the received service: no data security = plain, toolAccess = Tool Key, else Role.
+ *        SecurityControl of the received service: no data security = plain, toolAccess = Tool Key, else Role when
+ *        the sender has at least one of R0..R15 and plain when it has none; R0..R15 share one column (03_04_01 6.2.6.4 p.44).
  */
 bool isPermitted(const AccessPolicy& policy, bool securityModeEnabled, const SecurityControl& secCtrl, AccessType type);
 

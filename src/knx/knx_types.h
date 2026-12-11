@@ -251,6 +251,10 @@ struct SecurityControl
 {
     bool toolAccess;
     DataSecurity dataSecurity;
+#if defined(USE_DATASECURE) || defined(KNX_IP_SECURE)
+    /** @brief Roles R15..R0 of the sender from its P2P key entry (03_05_01 Figure 72 p.331); 0 for plain, Tool and group. */
+    uint16_t roles = 0;
+#endif
 };
 
 enum RestartType
