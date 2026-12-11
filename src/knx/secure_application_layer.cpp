@@ -28,6 +28,14 @@ static constexpr uint8_t kSecureSyncLength = 1 + 1 + 6 + 12 + 4;
 // Minimum APDU::length() of S-A_Data: APCI low octet, SCF, SeqNr 6, plain APDU 2, MAC 4 (Figure 103/104 p.147/149).
 static constexpr uint8_t kSecureDataMinLength = 1 + 1 + 6 + 2 + 4;
 
+/** @brief Overwrites an AES context with zeroes; volatile so the stores are not dropped (RoundKey[0..15] is the key). */
+static void wipeAesCtx(struct AES_ctx* ctx)
+{
+    volatile uint8_t* p = (volatile uint8_t*)ctx;
+    for (size_t i = 0; i < sizeof(struct AES_ctx); i++)
+        p[i] = 0;
+}
+
 SecureApplicationLayer::SecureApplicationLayer(DeviceObject &deviceObj, SecurityInterfaceObject &secIfObj, BusAccessUnit& bau):
     ApplicationLayer(bau),
     _secIfObj(secIfObj),
@@ -524,6 +532,7 @@ void SecureApplicationLayer::encryptAesCbc(uint8_t* buffer, uint16_t bufLen, con
 
     // Encrypt remaining buffer
     AES_CBC_encrypt_buffer(&ctx, buffer, bufLen);
+    wipeAesCtx(&ctx);
 }
 
 void SecureApplicationLayer::xcryptAesCtr(uint8_t* buffer, uint16_t bufLen, const uint8_t* iv, const uint8_t* key)
@@ -533,6 +542,7 @@ void SecureApplicationLayer::xcryptAesCtr(uint8_t* buffer, uint16_t bufLen, cons
     AES_init_ctx_iv(&ctx, key, iv);
 
     AES_CTR_xcrypt_buffer(&ctx, buffer, bufLen);
+    wipeAesCtx(&ctx);
 }
 
 // A-only MAC field on the bus: MSB32(Yn) xor MSB32(S0) (Figure 103 p.147, Annex A step 8 p.182, p.184);
