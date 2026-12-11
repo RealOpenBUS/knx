@@ -1098,6 +1098,9 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
         uint32_t decryptedMac;
         popInt(decryptedMac, &buffer[0]);
         popByteArray(plainApdu, remainingPlainApduLength, &buffer[4]); // apdu is now decrypted (overwritten)
+        // the plain APDU, keys included, stays in the caller's buffer only; volatile stores the compiler keeps
+        for (volatile uint8_t* p = buffer; p < buffer + bufLenPadded; p++)
+            *p = 0;
 
         // Do calculations for Auth+Conf
         uint8_t associatedData[syncReq ? 7 : 1];
