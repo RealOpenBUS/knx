@@ -584,30 +584,19 @@ const uint8_t* SecurityInterfaceObject::groupKey(uint16_t addressIndex)
     if (!isLoaded())
         return nullptr;
 
-    // Get number of entries for this property
-    uint16_t numElements = getNumberOfElements(PID_GRP_KEY_TABLE);
-
-    if (numElements > 0)
+    // GA_Index | Key, sorted by GA_Index (03_05_01 Figure 74 p.333); read in place, no copy of the key
+    const uint16_t numElements = getNumberOfElements(PID_GRP_KEY_TABLE);
+    for (uint16_t i = 1; i <= numElements; i++)
     {
-        uint8_t elementSize = propertySize(PID_GRP_KEY_TABLE);
-
-        // Search for address index
-        uint8_t entry[elementSize]; // 2 bytes index + keysize (16 bytes) = 18 bytes
-        for (int i = 1; i <= numElements; i++)
-        {
-            property(PID_GRP_KEY_TABLE)->read(i, 1, entry);
-            uint16_t index = ((entry[0] << 8) | entry[1]);
-            if (index > addressIndex)
-            {
-                return nullptr;
-            }
-            if (index == addressIndex)
-            {
-                return propertyData(PID_GRP_KEY_TABLE, i) + sizeof(index);
-            }
-        }
+        const uint8_t* entry = propertyData(PID_GRP_KEY_TABLE, i);
+        if (entry == nullptr)
+            return nullptr;
+        const uint16_t index = (entry[0] << 8) | entry[1];
+        if (index > addressIndex)
+            return nullptr;
+        if (index == addressIndex)
+            return entry + 2;
     }
-
     return nullptr;
 }
 
