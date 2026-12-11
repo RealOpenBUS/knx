@@ -597,6 +597,11 @@ void Bau091A::domainAddressSerialNumberWriteIpIndication(Priority priority, HopC
     if (!usableMulticast(ipDoA))
         return;
     routingMulticastAddress(ipDoA);
+#ifdef KNX_IP_SECURE_ROUTING
+    // routing security off only for the client of a PID 94 write, Tool Key A+C (15D/15D; TSSK 2.4.17 p.184); others move the address only
+    if (secCtrl.toolAccess && secCtrl.dataSecurity == DataSecurity::AuthConf)
+        routingSecurityVersion(0x00);
+#endif
 }
 
 #if defined(USE_DATASECURE) && defined(KNX_IP_SECURE_ROUTING)
