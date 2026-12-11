@@ -41,6 +41,7 @@ void BauSystemBCoupler::loop()
     _memory.loop();
 #ifdef USE_DATASECURE
     _appLayer.loop();
+    loopSecurityModeSave();
 #endif
 }
 

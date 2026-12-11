@@ -73,6 +73,7 @@ void BauSystemBDevice::loop()
     loopNetworkParameterResponse();
 #ifdef USE_DATASECURE
     _appLayer.loop();
+    loopSecurityModeSave();
 #endif
     _memory.loop();
 }

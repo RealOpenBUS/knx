@@ -116,6 +116,33 @@ uint8_t BauSystemB::refusedFunctionData(InterfaceObject* obj, uint16_t propertyI
 }
 #endif
 
+#ifdef USE_DATASECURE
+bool BauSystemB::downloadPending()
+{
+    for (uint8_t i = 0; i < _interfaceObjectCount; i++)
+    {
+        Property* prop = _interfaceObjects[i]->property(PID_LOAD_STATE_CONTROL);
+        uint8_t state = LS_UNLOADED;
+        if (prop != nullptr && prop->read(1, 1, &state) == 1 && state == LS_LOADING)
+            return true;
+    }
+    return false;
+}
+
+void BauSystemB::loopSecurityModeSave()
+{
+    SecurityInterfaceObject* sio = static_cast<SecurityInterfaceObject*>(getInterfaceObject(OT_SECURITY, 0));
+    const uint32_t now = millis();
+    if (sio == nullptr || !sio->securityModeSaveDue(now))
+        return;
+    // a pending master reset writes the memory itself; a download in progress is stored by its own end
+    if (_selfResetPending || downloadPending())
+        return;
+    sio->securityModeSaving(now);
+    _memory.writeMemory();
+}
+#endif
+
 
 /**
  * @brief Write back a pending NVM sector before a management read.

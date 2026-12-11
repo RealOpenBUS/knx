@@ -29,6 +29,13 @@ public:
 #endif
 
   bool isSecurityModeEnabled();
+  /** @brief The Security Mode changed and the knx memory does not hold it yet: due SecurityModeSaveDelayMs after
+   *         the last change, at most SecurityModeSavesPerHour per hour (kept over a power cut: 08_TSSJ 3.8.12.1 p.134). */
+  bool securityModeSaveDue(uint32_t now);
+  /** @brief The deferred save of the Security Mode starts now: counts it against the hourly budget. */
+  void securityModeSaving(uint32_t now);
+  static constexpr uint32_t SecurityModeSaveDelayMs = 2000; // the response leaves first; changes in a row give one save
+  static constexpr uint8_t SecurityModeSavesPerHour = 2;    // in the hour from the first of them: about 48 a day under constant changes
 
   bool isLoaded();
 
@@ -96,6 +103,7 @@ public:
   uint16_t saveSize() override;
 
 private:
+  /** @brief A change asks for the deferred save of the knx memory (securityModeSaveDue()). */
   void setSecurityMode(bool enabled);
   /** @brief Empties a key or link table (Master Reset), its octets overwritten first. */
   void clearResource(PropertyID id);
@@ -119,6 +127,10 @@ private:
   LoadState _state = LS_UNLOADED;
 
   bool _securityModeEnabled {false};
+  bool _modeSavePending = false; // changed, not yet in the knx memory
+  uint32_t _modeChangedAt = 0;
+  uint32_t _modeHourStart = 0;
+  uint8_t _modeHourSaves = 0;
 
   uint16_t getNumberOfElements(PropertyID propId);
 

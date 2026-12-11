@@ -185,6 +185,7 @@ SecurityInterfaceObject::SecurityInterfaceObject()
 
 uint8_t* SecurityInterfaceObject::save(uint8_t* buffer)
 {
+    _modeSavePending = false; // this write of the knx memory holds the mode
     buffer = pushByte(_state, buffer);
     buffer = pushByte(_securityModeEnabled, buffer);
 
@@ -213,7 +214,29 @@ void SecurityInterfaceObject::setSecurityMode(bool enabled)
 {
     print("Security mode set to: ");
     println(enabled ? "enabled" : "disabled");
+    if (enabled != _securityModeEnabled)
+    {
+        _modeSavePending = true;
+        _modeChangedAt = millis();
+    }
     _securityModeEnabled = enabled;
+}
+
+bool SecurityInterfaceObject::securityModeSaveDue(uint32_t now)
+{
+    if (!_modeSavePending || now - _modeChangedAt < SecurityModeSaveDelayMs)
+        return false;
+    return _modeHourSaves < SecurityModeSavesPerHour || now - _modeHourStart >= 3600000UL;
+}
+
+void SecurityInterfaceObject::securityModeSaving(uint32_t now)
+{
+    if (_modeHourSaves == 0 || now - _modeHourStart >= 3600000UL)
+    {
+        _modeHourStart = now;
+        _modeHourSaves = 0;
+    }
+    _modeHourSaves++;
 }
 
 bool SecurityInterfaceObject::isSecurityModeEnabled()
