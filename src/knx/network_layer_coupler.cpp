@@ -262,6 +262,14 @@ bool NetworkLayerCoupler::isRoutedIndividualAddress(uint16_t individualAddress, 
     }
 }
 
+#ifdef KNX_SECURITY_PROXY
+/** @brief True for an S-A PDU with SCF.SBC set (03_03_07 Table 7 p.153); the SCF octet is not encrypted. */
+static bool isSecureSbcFlag(APDU& apdu)
+{
+    return apdu.length() >= 2 && apdu.type() == SecureService && (apdu.data()[1] & 0x08) != 0;
+}
+#endif
+
 #ifdef KNX_LTE_ROUTING
 void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uint16_t destination, NPDU& npduIn, Priority priority,
                                           SystemBroadcast broadcastType, uint8_t sourceInterfaceIndex, uint16_t source, RouteReason why,
@@ -461,12 +469,12 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
 #endif
     if (_extRouting != nullptr && proxyFrame)
     {
-        // A system broadcast keeps its class when it leaves as a broadcast (IP SBC routing mode off): broadcastIndication()
-        // marks the frame by its APCI.
+        // The class comes from the frame (AN192 2.2.2.6 p.19), not from PID 120: the APCI mark of broadcastIndication(), or SCF.SBC
+        // of an S-A PDU, which is plaintext and tells the coupler the mode (03_03_07 NOTE 21 p.152, Table 7 p.153).
         ExtendedRouting::FrameClass cls = ExtendedRouting::FrameClass::Ptp;
         if (addrType == AddressType::GroupAddress)
-            cls = (broadcastType == SysBroadcast || npduIn.frame().systemBroadcast() == SysBroadcast) ? ExtendedRouting::FrameClass::Sbc
-                                                                                                    : ExtendedRouting::FrameClass::Bc;
+            cls = (npduIn.frame().systemBroadcast() == SysBroadcast || isSecureSbcFlag(npduIn.frame().apdu())) ? ExtendedRouting::FrameClass::Sbc
+                                                                                                             : ExtendedRouting::FrameClass::Bc;
         const ExtendedRouting::Side to = interfaceIndex == kPrimaryIfIndex ? ExtendedRouting::Side::Primary : ExtendedRouting::Side::Secondary;
         if (!_extRouting->routes(to, cls, source, destination))
         {
