@@ -92,15 +92,14 @@ uint8_t ExtendedRouting::readConfig(const uint8_t& value, uint16_t start, uint8_
     return 1;
 }
 
-uint8_t ExtendedRouting::writeConfig(uint8_t& value, const uint8_t* data)
+uint8_t ExtendedRouting::writeConfig(uint8_t& value, uint8_t written)
 {
-    // Field values 2 and 3 are reserved (AN192 p.23, p.25): refused, the value stays. Bits 7..2 are kept as written,
-    // only the field is evaluated (AN192 p.22, p.25).
-    if ((data[0] & 0x03) > kRule)
+    // Field values 2 and 3 are reserved (AN192 p.23, p.25): refused, the value stays.
+    if ((written & 0x03) > kRule)
         return 0;
-    if (value != data[0])
+    if (value != written)
     {
-        value = data[0];
+        value = written;
         _memory.scheduleSave();
     }
     return 1;
@@ -110,10 +109,12 @@ uint8_t ExtendedRouting::readPtpPrimary(ExtendedRouting* er, uint16_t start, uin
 uint8_t ExtendedRouting::readPtpSecondary(ExtendedRouting* er, uint16_t start, uint8_t, uint8_t* data) { return readConfig(er->_ptp[1], start, data); }
 uint8_t ExtendedRouting::readBcPrimary(ExtendedRouting* er, uint16_t start, uint8_t, uint8_t* data) { return readConfig(er->_bc[0], start, data); }
 uint8_t ExtendedRouting::readBcSecondary(ExtendedRouting* er, uint16_t start, uint8_t, uint8_t* data) { return readConfig(er->_bc[1], start, data); }
-uint8_t ExtendedRouting::writePtpPrimary(ExtendedRouting* er, uint16_t, uint8_t, const uint8_t* data) { return er->writeConfig(er->_ptp[0], data); }
-uint8_t ExtendedRouting::writePtpSecondary(ExtendedRouting* er, uint16_t, uint8_t, const uint8_t* data) { return er->writeConfig(er->_ptp[1], data); }
-uint8_t ExtendedRouting::writeBcPrimary(ExtendedRouting* er, uint16_t, uint8_t, const uint8_t* data) { return er->writeConfig(er->_bc[0], data); }
-uint8_t ExtendedRouting::writeBcSecondary(ExtendedRouting* er, uint16_t, uint8_t, const uint8_t* data) { return er->writeConfig(er->_bc[1], data); }
+// PID 80 bits 7..2 "shall not be modified" (AN192 p.23): kept as written. PID 82 bits 7..2: "The MaS shall ignore these
+// reserved bits" (AN192 p.25): masked on write.
+uint8_t ExtendedRouting::writePtpPrimary(ExtendedRouting* er, uint16_t, uint8_t, const uint8_t* data) { return er->writeConfig(er->_ptp[0], data[0]); }
+uint8_t ExtendedRouting::writePtpSecondary(ExtendedRouting* er, uint16_t, uint8_t, const uint8_t* data) { return er->writeConfig(er->_ptp[1], data[0]); }
+uint8_t ExtendedRouting::writeBcPrimary(ExtendedRouting* er, uint16_t, uint8_t, const uint8_t* data) { return er->writeConfig(er->_bc[0], data[0] & 0x03); }
+uint8_t ExtendedRouting::writeBcSecondary(ExtendedRouting* er, uint16_t, uint8_t, const uint8_t* data) { return er->writeConfig(er->_bc[1], data[0] & 0x03); }
 
 bool ExtendedRouting::routes(Side to, FrameClass cls, uint16_t source, uint16_t destination) const
 {

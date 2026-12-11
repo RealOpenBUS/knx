@@ -84,7 +84,7 @@ class ExtendedRouting : public SaveRestore
     void bcTempState(uint8_t side, const uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength);
 
     static uint8_t readConfig(const uint8_t& value, uint16_t start, uint8_t* data);
-    uint8_t writeConfig(uint8_t& value, const uint8_t* data);
+    uint8_t writeConfig(uint8_t& value, uint8_t written);
     static uint8_t readPtpPrimary(ExtendedRouting* er, uint16_t start, uint8_t count, uint8_t* data);
     static uint8_t readPtpSecondary(ExtendedRouting* er, uint16_t start, uint8_t count, uint8_t* data);
     static uint8_t readBcPrimary(ExtendedRouting* er, uint16_t start, uint8_t count, uint8_t* data);
