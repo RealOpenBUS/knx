@@ -27,6 +27,10 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
   public:
     void domainAddressSerialNumberWriteIpIndication(Priority priority, HopCountType hopType, const SecurityControl &secCtrl, const uint8_t* ipDoA,
                                                     const uint8_t* knxSerialNumber) override;
+#if defined(USE_DATASECURE) && defined(KNX_IP_SECURE_ROUTING)
+    void domainAddressSerialNumberWriteIpSecureIndication(Priority priority, HopCountType hopType, const SecurityControl &secCtrl,
+                                                          const uint8_t* ipSecureDoA, const uint8_t* knxSerialNumber) override;
+#endif
     void softRestart() override;
 #ifdef KNX_TCP
     void beforePlatformRestart() override;
@@ -126,7 +130,11 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
     /** @brief One A_NetworkParameter_Write broadcast on one side only; hop count 0 or that of the Network Layer. */
     void networkParameterWriteOn(uint8_t side, bool hopCountZero, uint16_t objectType, uint8_t propertyId, uint8_t value);
 
+    /** @brief PID 66 and the routing endpoint to the multicast address of a domain address write (its first 4 octets). */
+    void routingMulticastAddress(const uint8_t* ipDoA);
 #ifdef KNX_IP_SECURE_ROUTING
+    /** @brief Routing family (05h) security version written as a PID 94 WriteServiceID 00h does it (03_08_09 2.3.1.5.4.1 p.40). */
+    void routingSecurityVersion(uint8_t version);
     /** @brief PID 91, 94 (routing family), 95 and 96 to secureRouting(). */
     void applySecureRouting(bool powerUp);
     /** @brief First pass: the configuration of the start; then PID 91 while a secured family waits for it. */

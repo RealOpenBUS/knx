@@ -566,12 +566,27 @@ void Bau091A::softRestart()
     _dlLayerPrimary.reinitialise();
 }
 
-// 03_02_06 4.3.5.3.4: the device with this serial number takes the 4 octet domain address as its routing multicast address.
+// 224.0.0.0-239.255.255.255 without 224.0.0.0/24, which lwIP refuses (as IpDataLinkLayer::enabled())
+static bool usableMulticast(const uint8_t* ip)
+{
+    return ip[0] >= 224 && ip[0] <= 239 && !(ip[0] == 224 && ip[1] == 0 && ip[2] == 0);
+}
+
+void Bau091A::routingMulticastAddress(const uint8_t* ipDoA)
+{
+    // PID 66 always exists here: IpParameterObject (KNX_IS_ROUTER) creates it as DataProperty
+    const uint32_t group = ((uint32_t)ipDoA[0] << 24) | ((uint32_t)ipDoA[1] << 16) | ((uint32_t)ipDoA[2] << 8) | ipDoA[3];
+    _ipParameters.property(PID_ROUTING_MULTICAST_ADDRESS)->write(group);
+    _memory.scheduleSave(); // PID 66 is written to NVM about 5 s later (Memory::loop())
+    _dlLayerPrimary.changeRoutingGroup(group);
+}
+
+// 03_03_07 4.3.5.3.4 Figure 31 p.41: the device with this serial number takes the 4 octet domain address as its routing multicast address.
 // Applied at once, the client retries for 60 s.
 void Bau091A::domainAddressSerialNumberWriteIpIndication(Priority priority, HopCountType hopType, const SecurityControl &secCtrl, const uint8_t* ipDoA,
                                                          const uint8_t* knxSerialNumber)
 {
-    // PID 11 and PID 66 always exist here: DeviceObject and IpParameterObject (KNX_IS_ROUTER) create them as DataProperty.
+    // PID 11 always exists here: DeviceObject creates it as DataProperty.
     if (memcmp(knxSerialNumber, _deviceObj.propertyData(PID_SERIAL_NUMBER), 6) != 0)
         return;
 #ifdef KNX_ACCESS_POLICY
@@ -579,13 +594,37 @@ void Bau091A::domainAddressSerialNumberWriteIpIndication(Priority priority, HopC
     if (!accessPermitted(Policy::ToolOnSec, secCtrl, AccessType::Write))
         return;
 #endif
-    if (ipDoA[0] < 224 || ipDoA[0] > 239 || (ipDoA[0] == 224 && ipDoA[1] == 0 && ipDoA[2] == 0))
-        return; // not a usable multicast address: as IpDataLinkLayer::enabled(), 224.0.0.0/24 is refused by lwIP
-    const uint32_t group = ((uint32_t)ipDoA[0] << 24) | ((uint32_t)ipDoA[1] << 16) | ((uint32_t)ipDoA[2] << 8) | ipDoA[3];
-    _ipParameters.property(PID_ROUTING_MULTICAST_ADDRESS)->write(group);
-    _memory.scheduleSave(); // PID 66 is written to NVM about 5 s later (Memory::loop())
-    _dlLayerPrimary.changeRoutingGroup(group);
+    if (!usableMulticast(ipDoA))
+        return;
+    routingMulticastAddress(ipDoA);
 }
+
+#if defined(USE_DATASECURE) && defined(KNX_IP_SECURE_ROUTING)
+// 03_03_07 4.3.5.3.4 Figure 32 p.42: multicast address, Routing Security Version, Backbone Key, taken as a whole or not at all, with the
+// effect of a PID 91 and a PID 94 write (03_08_09 2.3.1.2.3 p.38). Access Policy 00C/00C (AN193 2.2.4.1 p.6): Tool Key A+C only.
+void Bau091A::domainAddressSerialNumberWriteIpSecureIndication(Priority priority, HopCountType hopType, const SecurityControl &secCtrl,
+                                                               const uint8_t* ipSecureDoA, const uint8_t* knxSerialNumber)
+{
+    if (memcmp(knxSerialNumber, _deviceObj.propertyData(PID_SERIAL_NUMBER), 6) != 0)
+        return;
+    if (!accessPermitted(Policy::ToolOnly, secCtrl, AccessType::Write))
+        return;
+    // version 01h only: any other ignores the frame (TSSK 2.4.19 p.186), 00h as well, a 21 octet write carries a key
+    if (ipSecureDoA[4] != 0x01 || !usableMulticast(ipSecureDoA))
+        return;
+    uint8_t key[16];
+    memcpy(key, ipSecureDoA + 5, sizeof(key));
+    uint8_t count = 1;
+    _ipParameters.writeProperty(PID_BACKBONE_KEY, 1, key, count); // the PID 91 write: change report, key store, mc_timer rules
+    KnxCrypto::secureZero(key, sizeof(key));
+    routingMulticastAddress(ipSecureDoA);
+    routingSecurityVersion(0x01);
+    uint8_t mode[3] = {0x00, 0x00, 0x01}; // PID 51 WriteServiceID 00h, Security Mode on (TSSK 2.4.18 p.185)
+    uint8_t result[2] = {};
+    uint8_t resultLength = sizeof(result);
+    _secIfObj.command(PID_SECURITY_MODE, mode, sizeof(mode), result, resultLength);
+}
+#endif
 
 // 03_02_06 4.3.5.3.2: the serial number via A_NetworkParameter_Read in broadcast mode, only in programming mode.
 void Bau091A::networkParameterReadIndication(Priority priority, HopCountType hopType, const SecurityControl &secCtrl, uint16_t objectType,
@@ -634,6 +673,14 @@ uint16_t Bau091A::ftcTxQueueSize() {
 }
 #endif
 #ifdef KNX_IP_SECURE_ROUTING
+void Bau091A::routingSecurityVersion(uint8_t version)
+{
+    uint8_t command[4] = {0x00, 0x00, 0x05, version}; // reserved, WriteServiceID 00h, family routing, version
+    uint8_t result[4] = {};
+    uint8_t resultLength = sizeof(result);
+    _ipParameters.command(PID_SECURED_SERVICE_FAMILIES, command, sizeof(command), result, resultLength);
+}
+
 bool Bau091A::secureRouting(const uint8_t backboneKey[16], uint16_t latencyTolerance, uint8_t syncLatencyFraction, bool secured, bool powerUp)
 {
     KnxIpSecureRouting& unit = _dlLayerPrimary.secureRouting();

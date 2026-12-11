@@ -6,6 +6,7 @@
 #include "bau.h"
 #include "string.h"
 #include "bits.h"
+#include "knx_crypto.h"
 #include <stdio.h>
 
 const SecurityControl ApplicationLayer::noSecurity {.toolAccess=false, .dataSecurity=DataSecurity::None};
@@ -249,12 +250,10 @@ void ApplicationLayer::dataSystemBroadcastIndication(HopCountType hopType, Prior
         }
         case DomainAddressSerialNumberWrite:
         {
-            const uint8_t* knxSerialNumber = &data[1];
-            const uint8_t* domainAddress = &data[7];
-            if (apdu.length() == 11) // 4 octet KNX IP domain address = routing multicast address (03_04_01, 03_02_06 4.3.5.3.4)
-                _bau.domainAddressSerialNumberWriteIpIndication(priority, hopType, secCtrl, domainAddress, knxSerialNumber);
-            else if (apdu.length() >= 13)
-                _bau.domainAddressSerialNumberWriteIndication(priority, hopType, secCtrl, domainAddress, knxSerialNumber);
+            if (ipDomainAddressSerialNumberWrite(priority, hopType, secCtrl, apdu))
+                break;
+            if (apdu.length() >= 13)
+                _bau.domainAddressSerialNumberWriteIndication(priority, hopType, secCtrl, &data[7], &data[1]);
             break;
         }
         case DomainAddressSerialNumberRead:
@@ -269,6 +268,26 @@ void ApplicationLayer::dataSystemBroadcastIndication(HopCountType hopType, Prior
             println(apdu.type());
             break;
     }
+}
+
+// 03_03_07 4.3.5.3.4 Figures 31-32 p.41-42: APCI, serial number (6), domain address of 4 octets (KNX IP) or 21 octets (KNX IP Secure)
+bool ApplicationLayer::ipDomainAddressSerialNumberWrite(Priority priority, HopCountType hopType, const SecurityControl& secCtrl, APDU& apdu)
+{
+    uint8_t* data = apdu.data();
+    if (apdu.length() == 11)
+        _bau.domainAddressSerialNumberWriteIpIndication(priority, hopType, secCtrl, &data[7], &data[1]);
+    else if (apdu.length() == 28)
+    {
+        _bau.domainAddressSerialNumberWriteIpSecureIndication(priority, hopType, secCtrl, &data[7], &data[1]);
+#ifdef KNX_CRYPTO_AVAILABLE
+        // the Backbone Key in the frame the S-AL decrypted; a plain frame is left as it is, a coupler routes it on
+        if (secCtrl.dataSecurity != DataSecurity::None)
+            KnxCrypto::secureZero(&data[12], 16);
+#endif
+    }
+    else
+        return false;
+    return true;
 }
 
 void ApplicationLayer::dataSystemBroadcastConfirm(HopCountType hopType, Priority priority, APDU& apdu, bool status) {

@@ -230,6 +230,8 @@ class ApplicationLayer
     static const SecurityControl noSecurity;
 
   private:
+    /** @brief A_DomainAddressSerialNumber_Write with a KNX IP domain address (4 or 21 octets) to the BAU; false for any other length. */
+    bool ipDomainAddressSerialNumberWrite(Priority priority, HopCountType hopType, const SecurityControl& secCtrl, APDU& apdu);
     void propertyDataSend(ApduType type, AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl,
                           uint8_t objectIndex, uint8_t propertyId, uint8_t numberOfElements, uint16_t startIndex, uint8_t* data,
                           uint8_t length);
