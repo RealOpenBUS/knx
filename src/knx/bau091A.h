@@ -19,6 +19,7 @@
 #endif
 #ifdef KNX_SECURITY_PROXY
 #include "extended_routing.h"
+#include "security_proxy.h"
 #endif
 
 #if defined(KNX_SEGMENT_COUPLER) && !defined(KNX_ROUTER_OBJECT_SECONDARY)
@@ -164,6 +165,7 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
 #endif
 #ifdef KNX_SECURITY_PROXY
     ExtendedRouting _extendedRouting; // PID 80, 82, 83, 84 of both Router Objects (AN192 2.7.2 p.52)
+    SecurityProxy _securityProxy;     // PID 81 of the primary Router Object and the group translation (AN192 2.2.2.3 p.12)
 #endif
     IpParameterObject _ipParameters;
     RouteRules _routeRules;

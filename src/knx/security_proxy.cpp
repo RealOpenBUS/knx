@@ -1,0 +1,204 @@
+#include "security_proxy.h"
+#ifdef KNX_SECURITY_PROXY
+
+#include <new>
+#include <string.h>
+#include "bits.h"
+#include "apdu.h"
+#include "npdu.h"
+#include "device_object.h"
+#include "memory.h"
+#include "router_object.h"
+#include "secure_application_layer.h"
+
+static constexpr uint8_t kSecPrim = 0x80; // Sec@Prim (AN192 Figure 25 p.43)
+static constexpr uint8_t kSecSec = 0x40;  // Sec@Sec
+static constexpr uint8_t kAuth = 0x01;    // Security Flags: auth
+static constexpr uint8_t kConfAuth = 0x03; // conf and auth
+static constexpr uint8_t kSecureOverhead = 13; // APCI octet, SCF, SeqNr 6, TPCI octet of the plain APDU, MAC 4 (03_03_07 Figure 103/104 p.147-148)
+
+/** @brief Overwrites len octets; volatile so the stores are not dropped. */
+static void wipe(uint8_t* p, size_t len)
+{
+    volatile uint8_t* v = p;
+    for (size_t i = 0; i < len; i++)
+        v[i] = 0;
+}
+
+/** @brief PID_SECURITY_PROXY_GRP_KEY_TABLE: PDT_GENERIC_19[], access levels 2/2 (AN192 2.3.1.5 p.42); kept by SecurityProxy. */
+class ProxyGroupKeyTableProperty : public Property
+{
+  public:
+    explicit ProxyGroupKeyTableProperty(SecurityProxy& sp)
+        : Property(PID_SECURITY_PROXY_GRP_KEY_TABLE, true, PDT_GENERIC_19, KNX_SECURITY_PROXY_GRP_KEYS, ReadLv2 | WriteLv2), _sp(sp)
+    {}
+    uint8_t read(uint16_t start, uint8_t count, uint8_t* data) const override { return _sp.readTable(start, count, data); }
+    uint8_t write(uint16_t start, uint8_t count, const uint8_t* data) override { return _sp.writeTable(start, count, data); }
+
+  private:
+    SecurityProxy& _sp;
+};
+
+SecurityProxy::SecurityProxy(Memory& memory, DeviceObject& deviceObject, RouterObject& primary, SecureApplicationLayer& sal)
+    : _memory(memory), _deviceObject(deviceObject), _router(primary), _sal(sal)
+{}
+
+Property* SecurityProxy::createGroupKeyTableProperty()
+{
+    return new ProxyGroupKeyTableProperty(*this);
+}
+
+uint8_t SecurityProxy::readTable(uint16_t start, uint8_t count, uint8_t* data) const
+{
+    if (start == 0)
+    {
+        pushWord(_count, data);
+        return 1;
+    }
+    if (count == 0 || start > _count || count > _count - start + 1)
+        return 0;
+    memcpy(data, _table[start - 1], count * kEntrySize);
+    return count;
+}
+
+uint8_t SecurityProxy::writeTable(uint16_t start, uint8_t count, const uint8_t* data)
+{
+    if (count == 0 || start > KNX_SECURITY_PROXY_GRP_KEYS || start + count > KNX_SECURITY_PROXY_GRP_KEYS + 1)
+        return 0;
+    if (start == 0)
+    {
+        // element 0 = 0000h empties the table (default "no elements", AN192 2.3.1.5.4 p.43)
+        if (count != 1 || data[0] != 0 || data[1] != 0)
+            return 0;
+        clear();
+        _memory.scheduleSave();
+        return 1;
+    }
+    // Elements behind the count are zero (clear(), restore()): a gap reads as GA 0000h, which no group frame carries.
+    memcpy(_table[start - 1], data, count * kEntrySize);
+    if (start + count - 1 > _count)
+        _count = start + count - 1;
+    _memory.scheduleSave();
+    return count;
+}
+
+const uint8_t* SecurityProxy::entry(uint16_t groupAddress) const
+{
+    for (uint16_t i = 0; i < _count; i++)
+        if (((uint16_t)(_table[i][0] << 8) | _table[i][1]) == groupAddress)
+            return _table[i];
+    return nullptr;
+}
+
+void SecurityProxy::clear()
+{
+    wipe(&_table[0][0], sizeof(_table));
+    _count = 0;
+}
+
+void SecurityProxy::wipeFrame()
+{
+    wipe(_frameStore, sizeof(_frameStore));
+    _frame = nullptr;
+}
+
+SecurityProxy::Verdict SecurityProxy::group(bool fromPrimary, NPDU& npdu, uint16_t source, uint16_t destination)
+{
+    // An empty table or a primary Router Object not Loaded: the coupler does not act as Security Proxy (AN192 p.46)
+    if (_count == 0 || _router.loadState() != LS_LOADED)
+        return Verdict::Unchanged;
+    APDU& apdu = npdu.frame().apdu();
+    uint8_t* tpdu = apdu.data() - 1; // TPCI octet
+    // T_Data_Tag_Group belongs to the Proxy Zone Key Table (AN192 2.2.2.4 p.14), not to this one
+    if ((tpdu[0] & 0xFC) != 0)
+        return Verdict::Unchanged;
+    const uint8_t octets = apdu.length();
+    const bool secured = octets >= 1 && apdu.type() == SecureService;
+    // S-A_Sync on a group address is not forwarded (AN192 p.12)
+    if (secured && octets >= 2)
+    {
+        const uint8_t service = apdu.data()[1] & 0x07;
+        if (service == 0x02 || service == 0x03)
+            return Verdict::Block;
+    }
+    const uint8_t* e = entry(destination);
+    if (e == nullptr)
+        return Verdict::Unchanged; // Table 8 cases 2 and 5 p.45
+    const uint8_t settings = e[kEntrySize - 1];
+    const bool rxSecure = (settings & (fromPrimary ? kSecPrim : kSecSec)) != 0;
+    const bool txSecure = (settings & (fromPrimary ? kSecSec : kSecPrim)) != 0;
+    // Rule p.44: identical settings on both sides are a configuration mistake. Table 8 cases 3.2 and 4.1 p.45.
+    if (rxSecure == txSecure || rxSecure != secured)
+        return Verdict::Block;
+    // auth or conf and auth; 00b and 10b secure nothing (EXAMPLE 5 p.46)
+    const uint8_t flags = settings & 0x03;
+    if (flags != kAuth && flags != kConfAuth)
+        return Verdict::Block;
+    if (!secured)
+    {
+        // Table 8 case 3.1: secured with the proxy's IA and its own SeqNr (AN192 p.13)
+        if (octets + kSecureOverhead > MAX_APDU_OCTET_COUNT)
+            return Verdict::Block;
+        _frame = new (_frameStore) CemiFrame(octets + kSecureOverhead);
+        if (!_sal.proxySealGroup(destination, tpdu, (uint8_t)(octets + 1), e + 2, flags == kConfAuth ? DataSecurity::AuthConf : DataSecurity::Auth,
+                                 _frame->apdu().data() - 1))
+        {
+            wipeFrame();
+            return Verdict::Block;
+        }
+        _source = _deviceObject.individualAddress();
+    }
+    else
+    {
+        // Table 8 case 4.2: the SAI has to match the Security Flags (AN192 p.12)
+        if (octets <= kSecureOverhead || ((apdu.data()[1] >> 4) & 0x07) != (flags == kConfAuth ? 1 : 0))
+            return Verdict::Block;
+        _frame = new (_frameStore) CemiFrame(octets - kSecureOverhead);
+        uint8_t* out = _frame->apdu().data() - 1;
+        if (!_sal.proxyOpenGroup(apdu, e + 2, out))
+        {
+            wipeFrame(); // A+C: the plaintext is written before the MAC is checked
+            return Verdict::Block;
+        }
+        out[0] &= 0x03; // T_Data_Group; the plain TPCI octet keeps the APCI bits only
+        _source = source;
+    }
+    _frame->npdu().hopCount(npdu.hopCount());
+    return Verdict::Translated;
+}
+
+void SecurityProxy::sent()
+{
+    wipeFrame();
+}
+
+void SecurityProxy::masterReset(EraseCode eraseCode)
+{
+    // KNX default by 02h and 07h, a local reset erases the image; 01h, 05h, 06h and a power cycle keep it (AN192 p.46)
+    if (eraseCode == EraseCode::FactoryReset || eraseCode == EraseCode::FactoryResetWithoutIA)
+        clear();
+}
+
+uint8_t* SecurityProxy::save(uint8_t* buffer)
+{
+    buffer = pushWord(_count, buffer);
+    return pushByteArray(&_table[0][0], sizeof(_table), buffer);
+}
+
+const uint8_t* SecurityProxy::restore(const uint8_t* buffer)
+{
+    uint16_t count = 0;
+    buffer = popWord(count, buffer);
+    if (count > KNX_SECURITY_PROXY_GRP_KEYS)
+    {
+        // out of step: the table stays empty
+        clear();
+        return buffer + sizeof(_table);
+    }
+    buffer = popByteArray(&_table[0][0], sizeof(_table), buffer);
+    _count = count;
+    wipe(&_table[count][0], (KNX_SECURITY_PROXY_GRP_KEYS - count) * kEntrySize); // behind the count all zero (writeTable())
+    return buffer;
+}
+
+#endif

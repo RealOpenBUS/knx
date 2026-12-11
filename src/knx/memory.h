@@ -7,10 +7,10 @@
 #include "table_object.h"
 
 #if defined(KNX_SECURITY_PROXY) && defined(KNX_LTE_ROUTING)
-// 091A with the Security Proxy (Data Secure and Segment Coupler always): the records below plus PID 80/82 of both sides
-#define MAXSAVE 8
+// 091A with the Security Proxy (Data Secure and Segment Coupler always): the records below plus PID 80/82 of both sides and PID 81
+#define MAXSAVE 9
 #elif defined(KNX_SECURITY_PROXY)
-#define MAXSAVE 7
+#define MAXSAVE 8
 #elif defined(KNX_LTE_ROUTING) && defined(KNX_SEGMENT_COUPLER)
 // 091A with Data Secure: Device, Security, cEMI Server, KNXnet/IP Parameter, LTE object, Segment Coupler and the KnxFacade record
 #define MAXSAVE 7
@@ -29,7 +29,9 @@ static_assert(KNX_NVM_RECORDS_ADDR % 4 == 0, "KNX_NVM_RECORDS_ADDR: the records 
 #if MASK_VERSION == 0x091A
 // Most octets the records of mask 091A may take; Memory refuses longer records, bau091A.cpp keeps them off the fixed tables.
 // Host router builds measure 1854 octets with USE_DATASECURE (full key tables), 530 with KNX_LTE_ROUTING and 364 to 440 without.
-#if defined(USE_DATASECURE) && defined(KNX_LTE_ROUTING)
+#if defined(KNX_SECURITY_PROXY)
+#define KNX_NVM_RECORDS_MAX 0xC00 // plus PID 81: 2 + 19 * KNX_SECURITY_PROXY_GRP_KEYS octets
+#elif defined(USE_DATASECURE) && defined(KNX_LTE_ROUTING)
 #define KNX_NVM_RECORDS_MAX 0x900
 #elif defined(USE_DATASECURE)
 #define KNX_NVM_RECORDS_MAX 0x800

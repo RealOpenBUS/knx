@@ -228,6 +228,7 @@ enum PropertyID
 #endif
 #ifdef KNX_SECURITY_PROXY
     PID_PTP_CONFIG = 80,                        // Both Router Objects, AN192 2.3.1.1
+    PID_SECURITY_PROXY_GRP_KEY_TABLE = 81,      // Primary Router Object, AN192 2.3.1.5
     PID_BC_CONFIG = 82,                         // Both Router Objects, AN192 2.3.1.2
     PID_PTP_ROUTING_TEMP = 83,                  // Primary Router Object (PDT_FUNCTION), AN192 2.3.1.3
     PID_BC_ROUTING_TEMP = 84,                   // Both Router Objects (PDT_FUNCTION), AN192 2.3.1.4

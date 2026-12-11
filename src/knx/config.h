@@ -407,4 +407,7 @@
 #ifndef KNX_PTP_TEMP_ENTRIES
 #define KNX_PTP_TEMP_ENTRIES 4 // partner ranges of all Temporary Unicast White Lists together (AN192 p.27: at least one)
 #endif
+#ifndef KNX_SECURITY_PROXY_GRP_KEYS
+#define KNX_SECURITY_PROXY_GRP_KEYS 32 // entries of PID_SECURITY_PROXY_GRP_KEY_TABLE, published as MaxSecureProxyGrpKeyTableSize (AN192 2.3.1.5 p.42)
+#endif
 #endif

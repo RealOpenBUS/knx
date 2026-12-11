@@ -14,6 +14,7 @@
 #endif
 #ifdef KNX_SECURITY_PROXY
 #include "extended_routing.h"
+#include "security_proxy.h"
 #endif
 
 NetworkLayerCoupler::NetworkLayerCoupler(DeviceObject &deviceObj,
@@ -491,6 +492,31 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
             return;
         }
     }
+    // Security Proxy (AN192 2.2.2.3 p.12): a routed group frame goes on unchanged, translated or not at all
+    bool proxied = false;
+#ifdef KNX_LTE_ROUTING
+    if (_secProxy != nullptr && !proxyFrame && !lteDecided)
+#else
+    if (_secProxy != nullptr && !proxyFrame)
+#endif
+    {
+        const SecurityProxy::Verdict verdict = _secProxy->group(sourceInterfaceIndex == kPrimaryIfIndex, npdu, source, destination);
+        if (verdict == SecurityProxy::Verdict::Block)
+        {
+            if (_counters != nullptr)
+            {
+                if (interfaceIndex == kPrimaryIfIndex)
+                    _counters->incrementFilteredToIp();
+                else
+                    _counters->incrementFilteredToKnx();
+            }
+#ifdef OPENKNX_ROUTE_TRACE
+            traceDecision(RouteTrace::FILTERED, RouteReason::Proxy, sourceInterfaceIndex, traceGroup, hopIn, source, destination);
+#endif
+            return;
+        }
+        proxied = verdict == SecurityProxy::Verdict::Translated;
+    }
 #endif
 
     // Use other interface
@@ -531,12 +557,27 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
 #ifdef OPENKNX_ROUTE_TRACE
     _loopGuard.routed(loopSeen, source, destination, npdu.hopCount());
     // Recorded after the send: a frame the other side refused (full queue, no memory, not ready) shows as such.
+#ifdef KNX_SECURITY_PROXY
+    // a translated frame leaves from the proxy's buffer, which is overwritten after the send
+    const bool sent = _netLayerEntities[interfaceIndex].sendDataRequest(proxied ? _secProxy->frame() : npdu, ack, destination,
+                                                                        proxied ? _secProxy->source() : source, priority, addrType, broadcastType, doNotRepeat);
+    if (proxied)
+        _secProxy->sent();
+#else
     const bool sent = _netLayerEntities[interfaceIndex].sendDataRequest(npdu, ack, destination, source, priority, addrType, broadcastType, doNotRepeat);
+#endif
     traceDecision(sent ? RouteTrace::ROUTED : RouteTrace::NOT_SENT, sent ? why : RouteReason::NotSent, sourceInterfaceIndex,
                   traceGroup, hopIn, source, destination, sent ? traceRule : (uint8_t)0);
 #else
     (void)why;
+#ifdef KNX_SECURITY_PROXY
+    _netLayerEntities[interfaceIndex].sendDataRequest(proxied ? _secProxy->frame() : npdu, ack, destination, proxied ? _secProxy->source() : source,
+                                                      priority, addrType, broadcastType, doNotRepeat);
+    if (proxied)
+        _secProxy->sent();
+#else
     _netLayerEntities[interfaceIndex].sendDataRequest(npdu, ack, destination, source, priority, addrType, broadcastType, doNotRepeat);
+#endif
 #endif
 }
 

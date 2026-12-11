@@ -19,6 +19,7 @@ class SegmentCoupler;
 #endif
 #ifdef KNX_SECURITY_PROXY
 class ExtendedRouting;
+class SecurityProxy;
 #endif
 class ApplicationProgramObject;
 #ifdef KNX_LTE_ROUTING
@@ -90,6 +91,11 @@ class NetworkLayerCoupler : public NetworkLayer
      *          individual frames and (system) broadcasts; group and LTE frames are not passed to it.
      */
     void extendedRouting(ExtendedRouting* er) { _extRouting = er; }
+    /**
+     * @brief Security Proxy for group frames (AN192 2.2.2.3 p.12); null routes them unchanged.
+     * @details Asked in sendMsgHopCount() after the extended routing, for group frames to a group address other than 0000h.
+     */
+    void securityProxy(SecurityProxy* sp) { _secProxy = sp; }
 #endif
 
     /** @brief Routing-decision counters (ours, not spec); null on builds that do not keep them. */
@@ -199,6 +205,7 @@ class NetworkLayerCoupler : public NetworkLayer
 #endif
 #ifdef KNX_SECURITY_PROXY
     ExtendedRouting* _extRouting = nullptr;
+    SecurityProxy* _secProxy = nullptr;
 #endif
 #ifdef KNX_IS_ROUTER
     uint8_t _broadcastIfIdx = kPrimaryIfIndex;

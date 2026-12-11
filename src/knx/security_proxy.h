@@ -1,0 +1,82 @@
+#pragma once
+
+#include "config.h"
+#ifdef KNX_SECURITY_PROXY
+
+#include <stdint.h>
+#include <type_traits>
+#include "knx_types.h"
+#include "cemi_frame.h"
+#include "property.h"
+#include "save_restore.h"
+
+static_assert(KNX_SECURITY_PROXY_GRP_KEYS >= 1, "KNX_SECURITY_PROXY_GRP_KEYS: at least one entry of PID_SECURITY_PROXY_GRP_KEY_TABLE");
+
+class Memory;
+class DeviceObject;
+class RouterObject;
+class SecureApplicationLayer;
+
+/**
+ * @brief Security Proxy for group communication (AN192 2.2.2.3 p.12-13): PID_SECURITY_PROXY_GRP_KEY_TABLE (81) of the primary
+ *        Router Object and the translation secured <-> plain of a routed T_Data_Group frame, decided by Table 8 p.45 and its Rule p.44.
+ * @details The table is one NVM record of its own (2 + 19 * KNX_SECURITY_PROXY_GRP_KEYS octets). Crypto, Sequence Number Sending
+ *          and the Last Valid SeqNr of PID 54 are those of the S-AL (AN192 2.3.3 p.49). Loop context only: frame() is one buffer.
+ */
+static_assert(std::is_trivially_destructible<CemiFrame>::value, "SecurityProxy builds a CemiFrame per frame in its own storage and never destroys one");
+class SecurityProxy : public SaveRestore
+{
+  public:
+    enum class Verdict : uint8_t
+    {
+        Unchanged,
+        Block,
+        Translated
+    };
+    static constexpr uint8_t kEntrySize = 19; // GA 2, key 16, Security Settings 1 (AN192 Figure 24 p.42)
+
+    SecurityProxy(Memory& memory, DeviceObject& deviceObject, RouterObject& primary, SecureApplicationLayer& sal);
+
+    /** @brief PID 81, primary Router Object only (AN192 2.7.2 p.52). */
+    Property* createGroupKeyTableProperty();
+
+    /**
+     * @brief Decision for a T_Data_Group frame the normal routing passes, hop count already decremented.
+     * @param fromPrimary the frame arrived on the primary side
+     * @return Translated: frame() and source() hold the frame to send; call sent() after it went out
+     */
+    Verdict group(bool fromPrimary, NPDU& npdu, uint16_t source, uint16_t destination);
+    NPDU& frame() { return _frame->npdu(); }
+    uint16_t source() const { return _source; }
+    /** @brief The translated frame went out: its octets are overwritten. */
+    void sent();
+
+    void masterReset(EraseCode eraseCode);
+
+    uint8_t* save(uint8_t* buffer) override;
+    const uint8_t* restore(const uint8_t* buffer) override;
+    uint16_t saveSize() override { return 2 + KNX_SECURITY_PROXY_GRP_KEYS * kEntrySize; }
+
+  private:
+    friend class ProxyGroupKeyTableProperty;
+    uint8_t readTable(uint16_t start, uint8_t count, uint8_t* data) const;
+    uint8_t writeTable(uint16_t start, uint8_t count, const uint8_t* data);
+    /** @brief First entry of the group address; nullptr without one. */
+    const uint8_t* entry(uint16_t groupAddress) const;
+    /** @brief Empties the table, its octets overwritten. */
+    void clear();
+    /** @brief Overwrites the frame storage; frame() is gone. */
+    void wipeFrame();
+
+    Memory& _memory;
+    DeviceObject& _deviceObject;
+    RouterObject& _router;
+    SecureApplicationLayer& _sal;
+    uint16_t _count = 0;
+    uint8_t _table[KNX_SECURITY_PROXY_GRP_KEYS][kEntrySize] = {};
+    alignas(CemiFrame) uint8_t _frameStore[sizeof(CemiFrame)] = {};
+    CemiFrame* _frame = nullptr; // built in _frameStore with the octet count of the frame to send (CemiFrame::valid())
+    uint16_t _source = 0;
+};
+
+#endif

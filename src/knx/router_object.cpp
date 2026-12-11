@@ -783,6 +783,9 @@ AccessPolicy RouterObject::accessPolicy(PropertyID id) const
     // AN192 2.3.1.1 p.22, 2.3.1.2 p.24: 3FF/00C; PID 83 and 84 keep 3FF/0CC (2.3.1.3 p.26, 2.3.1.4 p.35)
     if (id == PID_PTP_CONFIG || id == PID_BC_CONFIG)
         return Policy::ToolOnSec;
+    // AN193 2.2.4.6 p.12: 00C/00C, the table holds keys
+    if (id == PID_SECURITY_PROXY_GRP_KEY_TABLE)
+        return Policy::ToolOnly;
 #endif
     return Policy::Default;
 }
