@@ -179,6 +179,8 @@ void Memory::readMemory()
     DataProperty::restoredOutOfStep = false;
     for (int i = 0; i < _saveCount; i++)
     {
+        if (legacy && !_saveInOlderImages[i])
+            continue; // no record in a legacy image: keeps its defaults
         buffer = legacy ? _saveRestores[i]->restoreLegacy(buffer) : _saveRestores[i]->restore(buffer);
     }
 

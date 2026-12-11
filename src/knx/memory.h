@@ -81,8 +81,9 @@ class Memory
     void writeMemory();
     void saveMemory();
     /**
-     * @param inOlderImages false for a record added with KNX_LTE_ROUTING: an apiVersion 3 router image of the layout before it has
-     * no record for it; Memory takes such an image over once (takeOverOlder()), the record keeps its defaults.
+     * @param inOlderImages false for a record new in the router (LTE object, Segment Coupler, extended routing, PID 81): an apiVersion 2
+     * image and an apiVersion 3 image of the layout before have no record for it; Memory takes such an image over once
+     * (legacy loop, takeOverOlder()), the record keeps its defaults.
      */
     void addSaveRestore(SaveRestore* obj, bool inOlderImages = true);
     /**

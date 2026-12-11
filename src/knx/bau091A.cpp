@@ -175,7 +175,7 @@ Bau091A::Bau091A(Platform& platform)
     _memory.addSaveRestore(&_lteObj, false);
 #endif
 #ifdef KNX_SEGMENT_COUPLER
-    // Memory drops a record past MAXSAVE without a word (memory.cpp addSaveRestore): count every plain record of the device,
+    // Memory stops the start on a record past MAXSAVE (memory.cpp addSaveRestore): count every plain record of the device,
     // KnxFacade included (knx_facade.h registers itself after the BAU; the host harness has none, so it counts one more).
     static constexpr uint8_t kSaveRecords = 1 /* KnxFacade */ + 1 /* Device Object */
 #ifdef USE_DATASECURE
@@ -193,13 +193,13 @@ Bau091A::Bau091A(Platform& platform)
 #endif
                                             + 1 /* Segment Coupler */;
     static_assert(kSaveRecords <= MAXSAVE, "more NVM records than MAXSAVE (memory.h)");
-    _memory.addSaveRestore(&_segmentCoupler); // PID 5 and 68 of instance 2, PID 59 of instance 1: one record
+    // PID 5 and 68 of instance 2, PID 59 of instance 1: one record; new, so an older image without it is taken over, defaults kept
+    _memory.addSaveRestore(&_segmentCoupler, false);
 #endif
 #ifdef KNX_SECURITY_PROXY
-    // A new record: the NVM layout word changes, an image of a build without it is not restored (PID 80/82 at 01h).
-    _memory.addSaveRestore(&_extendedRouting);
-    // PID 81: a record of its own, absent from every older image
-    _memory.addSaveRestore(&_securityProxy);
+    // New records: the NVM layout word changes; an image of a build without them is taken over once, PID 80/82 at 01h, PID 81 empty.
+    _memory.addSaveRestore(&_extendedRouting, false);
+    _memory.addSaveRestore(&_securityProxy, false); // PID 81: a record of its own, absent from every older image
 #endif
 
 #ifdef KNX_TUNNELING
