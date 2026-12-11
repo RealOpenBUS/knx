@@ -398,3 +398,13 @@
 #define KNX_ACCESS_POLICY
 #endif
 
+// Extended routing of the Security Proxy (AN192 2.2.2). The feature set requires Data Security and the Segment Coupler and
+// a Router Object on each side (AN192 2.7 and 2.7.1.1 p.51); the access policies of 2.3.1 need KNX_ACCESS_POLICY.
+#ifdef KNX_SECURITY_PROXY
+#if !(defined(KNX_ROUTER_OBJECT_SECONDARY) && defined(KNX_SEGMENT_COUPLER) && defined(USE_DATASECURE) && defined(KNX_ACCESS_POLICY))
+#error "KNX_SECURITY_PROXY needs KNX_ROUTER_OBJECT_SECONDARY, KNX_SEGMENT_COUPLER and USE_DATASECURE (AN192 2.7 p.51)"
+#endif
+#ifndef KNX_PTP_TEMP_ENTRIES
+#define KNX_PTP_TEMP_ENTRIES 4 // partner ranges of all Temporary Unicast White Lists together (AN192 p.27: at least one)
+#endif
+#endif

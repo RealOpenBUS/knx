@@ -17,6 +17,9 @@
 #ifdef KNX_SEGMENT_COUPLER
 #include "segment_coupler.h"
 #endif
+#ifdef KNX_SECURITY_PROXY
+#include "extended_routing.h"
+#endif
 
 #if defined(KNX_SEGMENT_COUPLER) && !defined(KNX_ROUTER_OBJECT_SECONDARY)
 #error "KNX_SEGMENT_COUPLER needs KNX_ROUTER_OBJECT_SECONDARY: PID 5, 68 and 69 live in the second Router Object (AN195 2.4.2.1.2)"
@@ -158,6 +161,9 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
 #endif
 #ifdef KNX_SEGMENT_COUPLER
     SegmentCoupler _segmentCoupler;
+#endif
+#ifdef KNX_SECURITY_PROXY
+    ExtendedRouting _extendedRouting; // PID 80, 82, 83, 84 of both Router Objects (AN192 2.7.2 p.52)
 #endif
     IpParameterObject _ipParameters;
     RouteRules _routeRules;

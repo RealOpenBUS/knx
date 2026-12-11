@@ -233,6 +233,16 @@ RouterObjectSecondary::RouterObjectSecondary()
     };
     initializeProperties(sizeof(properties), properties);
 }
+
+#if defined(KNX_ACCESS_POLICY) && defined(KNX_SECURITY_PROXY)
+AccessPolicy RouterObjectSecondary::accessPolicy(PropertyID id) const
+{
+    // As instance 1 (AN192 2.3.1.1 p.22, 2.3.1.2 p.24); every other property 3FF/0CC (AN193 2.2.4.6 p.12)
+    if (id == PID_PTP_CONFIG || id == PID_BC_CONFIG)
+        return Policy::ToolOnSec;
+    return Policy::Default;
+}
+#endif
 #endif
 
 const uint8_t* RouterObject::restore(const uint8_t* buffer)
@@ -769,6 +779,11 @@ AccessPolicy RouterObject::accessPolicy(PropertyID id) const
     // AN193 2.2.4.6 p.12, Object Type 6; every other property 3FF/0CC
     if (id == PID_MEDIUM_STATUS || id == PID_MAX_APDU_LENGTH_ROUTER)
         return Policy::Info;
+#ifdef KNX_SECURITY_PROXY
+    // AN192 2.3.1.1 p.22, 2.3.1.2 p.24: 3FF/00C; PID 83 and 84 keep 3FF/0CC (2.3.1.3 p.26, 2.3.1.4 p.35)
+    if (id == PID_PTP_CONFIG || id == PID_BC_CONFIG)
+        return Policy::ToolOnSec;
+#endif
     return Policy::Default;
 }
 #endif

@@ -12,6 +12,9 @@
 #ifdef KNX_SEGMENT_COUPLER
 #include "segment_coupler.h"
 #endif
+#ifdef KNX_SECURITY_PROXY
+#include "extended_routing.h"
+#endif
 
 NetworkLayerCoupler::NetworkLayerCoupler(DeviceObject &deviceObj,
                                          TransportLayer& layer) :
@@ -447,6 +450,40 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
         // ROUTE_DECREMENTED for hop count 1..7 (post-AN189: a hop-count-7 telegram no longer bypasses the filter table)
         npdu.hopCount(npdu.hopCount() - 1);
     }
+
+#ifdef KNX_SECURITY_PROXY
+    // Extended routing of the Security Proxy (AN192 2.2.2) on top of the normal routing conditions; manual operation and
+    // route rules do not pass it (2.2.2.3 p.11). Group frames are not its matter, an LTE frame neither.
+#ifdef KNX_LTE_ROUTING
+    const bool proxyFrame = !(addrType == AddressType::GroupAddress && (destination != 0 || lteDecided));
+#else
+    const bool proxyFrame = !(addrType == AddressType::GroupAddress && destination != 0);
+#endif
+    if (_extRouting != nullptr && proxyFrame)
+    {
+        // A system broadcast keeps its class when it leaves as a broadcast (IP SBC routing mode off): broadcastIndication()
+        // marks the frame by its APCI.
+        ExtendedRouting::FrameClass cls = ExtendedRouting::FrameClass::Ptp;
+        if (addrType == AddressType::GroupAddress)
+            cls = (broadcastType == SysBroadcast || npduIn.frame().systemBroadcast() == SysBroadcast) ? ExtendedRouting::FrameClass::Sbc
+                                                                                                    : ExtendedRouting::FrameClass::Bc;
+        const ExtendedRouting::Side to = interfaceIndex == kPrimaryIfIndex ? ExtendedRouting::Side::Primary : ExtendedRouting::Side::Secondary;
+        if (!_extRouting->routes(to, cls, source, destination))
+        {
+            if (_counters != nullptr)
+            {
+                if (interfaceIndex == kPrimaryIfIndex)
+                    _counters->incrementFilteredToIp();
+                else
+                    _counters->incrementFilteredToKnx();
+            }
+#ifdef OPENKNX_ROUTE_TRACE
+            traceDecision(RouteTrace::FILTERED, RouteReason::Proxy, sourceInterfaceIndex, traceGroup, hopIn, source, destination);
+#endif
+            return;
+        }
+    }
+#endif
 
     // Use other interface
 #ifdef KNX_LOG_COUPLER

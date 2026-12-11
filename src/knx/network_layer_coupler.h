@@ -17,6 +17,9 @@ class RouterObject;
 #ifdef KNX_SEGMENT_COUPLER
 class SegmentCoupler;
 #endif
+#ifdef KNX_SECURITY_PROXY
+class ExtendedRouting;
+#endif
 class ApplicationProgramObject;
 #ifdef KNX_LTE_ROUTING
 class LteRoutingTableObject;
@@ -79,6 +82,14 @@ class NetworkLayerCoupler : public NetworkLayer
         _segment = &sc;
         evaluateCouplerType();
     }
+#endif
+#ifdef KNX_SECURITY_PROXY
+    /**
+     * @brief Extended routing of the Security Proxy (AN192 2.2.2); null routes without it.
+     * @details Asked once per frame in sendMsgHopCount(), after the normal routing conditions and the hop count, for
+     *          individual frames and (system) broadcasts; group and LTE frames are not passed to it.
+     */
+    void extendedRouting(ExtendedRouting* er) { _extRouting = er; }
 #endif
 
     /** @brief Routing-decision counters (ours, not spec); null on builds that do not keep them. */
@@ -185,6 +196,9 @@ class NetworkLayerCoupler : public NetworkLayer
     bool _answerAsIpSbc = false; // a local response produced while handling an IP system broadcast goes back as one
 #ifdef KNX_SEGMENT_COUPLER
     SegmentCoupler* _segment = nullptr;
+#endif
+#ifdef KNX_SECURITY_PROXY
+    ExtendedRouting* _extRouting = nullptr;
 #endif
 #ifdef KNX_IS_ROUTER
     uint8_t _broadcastIfIdx = kPrimaryIfIndex;

@@ -6,7 +6,12 @@
 #include "device_object.h"
 #include "table_object.h"
 
-#if defined(KNX_LTE_ROUTING) && defined(KNX_SEGMENT_COUPLER)
+#if defined(KNX_SECURITY_PROXY) && defined(KNX_LTE_ROUTING)
+// 091A with the Security Proxy (Data Secure and Segment Coupler always): the records below plus PID 80/82 of both sides
+#define MAXSAVE 8
+#elif defined(KNX_SECURITY_PROXY)
+#define MAXSAVE 7
+#elif defined(KNX_LTE_ROUTING) && defined(KNX_SEGMENT_COUPLER)
 // 091A with Data Secure: Device, Security, cEMI Server, KNXnet/IP Parameter, LTE object, Segment Coupler and the KnxFacade record
 #define MAXSAVE 7
 #elif defined(KNX_LTE_ROUTING) || defined(KNX_SEGMENT_COUPLER)

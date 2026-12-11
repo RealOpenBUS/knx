@@ -24,7 +24,8 @@ enum class RouteReason : uint8_t
     NotSent,             // routed, but the other data link layer refused it (full queue, no memory, not ready, too long) or a full queue cast it off
     Rule,                // an extra routing rule decided (Entry::rule names it)
     Hand,                // manual operation passed it
-    Loop                 // sender blocked after a routing loop
+    Loop,                // sender blocked after a routing loop
+    Proxy                // held by the extended routing of the Security Proxy (AN192 2.2.2)
 };
 
 #ifdef OPENKNX_ROUTE_TRACE
@@ -138,6 +139,7 @@ class RouteTrace
             case RouteReason::Rule: return "rule";
             case RouteReason::Hand: return "hand";
             case RouteReason::Loop: return "loop";
+            case RouteReason::Proxy: return "proxy";
             default: return "";
         }
     }

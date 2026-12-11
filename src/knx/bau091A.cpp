@@ -52,6 +52,9 @@ Bau091A::Bau091A(Platform& platform)
 #ifdef KNX_SEGMENT_COUPLER
       _segmentCoupler(memory()),
 #endif
+#ifdef KNX_SECURITY_PROXY
+      _extendedRouting(memory(), _deviceObj, true, false), // SBC services on KNX IP only (AN192 2.7.2.1 p.52)
+#endif
       _ipParameters(_deviceObj, platform, &_counters),
 #ifdef KNX_LTE_ROUTING
       _lteObj(memory()),
@@ -115,6 +118,19 @@ Bau091A::Bau091A(Platform& platform)
     _dlLayerSecondary.segmentRouting(&_netLayer);
 #endif
 #endif
+#ifdef KNX_SECURITY_PROXY
+    // AN192 2.7.2 p.52: 80, 82, 84 in both instances, 83 in instance 1 only
+    Property* const proxyPrimary[] = {_extendedRouting.createPtpConfigProperty(ExtendedRouting::Side::Primary),
+                                      _extendedRouting.createBcConfigProperty(ExtendedRouting::Side::Primary),
+                                      _extendedRouting.createPtpRoutingTempProperty(),
+                                      _extendedRouting.createBcRoutingTempProperty(ExtendedRouting::Side::Primary)};
+    Property* const proxySecondary[] = {_extendedRouting.createPtpConfigProperty(ExtendedRouting::Side::Secondary),
+                                        _extendedRouting.createBcConfigProperty(ExtendedRouting::Side::Secondary),
+                                        _extendedRouting.createBcRoutingTempProperty(ExtendedRouting::Side::Secondary)};
+    _routerObj.appendProperties(proxyPrimary, sizeof(proxyPrimary) / sizeof(proxyPrimary[0]));
+    _routerObjSecondary.appendProperties(proxySecondary, sizeof(proxySecondary) / sizeof(proxySecondary[0]));
+    _netLayer.extendedRouting(&_extendedRouting);
+#endif
 
     _netLayer.getPrimaryInterface().dataLinkLayer(_dlLayerPrimary);
     _netLayer.getSecondaryInterface().dataLinkLayer(_dlLayerSecondary);
@@ -169,9 +185,16 @@ Bau091A::Bau091A(Platform& platform)
 #ifdef KNX_LTE_ROUTING
                                             + 1 /* LTE Address Routing Table Object */
 #endif
+#ifdef KNX_SECURITY_PROXY
+                                            + 1 /* Extended routing */
+#endif
                                             + 1 /* Segment Coupler */;
     static_assert(kSaveRecords <= MAXSAVE, "more NVM records than MAXSAVE (memory.h)");
     _memory.addSaveRestore(&_segmentCoupler); // PID 5 and 68 of instance 2, PID 59 of instance 1: one record
+#endif
+#ifdef KNX_SECURITY_PROXY
+    // A new record: the NVM layout word changes, an image of a build without it is not restored (PID 80/82 at 01h).
+    _memory.addSaveRestore(&_extendedRouting);
 #endif
 
 #ifdef KNX_TUNNELING
@@ -265,6 +288,9 @@ void Bau091A::doMasterReset(EraseCode eraseCode, uint8_t channel)
 #ifdef KNX_SEGMENT_COUPLER
     _segmentCoupler.masterReset(eraseCode);
 #endif
+#ifdef KNX_SECURITY_PROXY
+    _extendedRouting.masterReset(eraseCode);
+#endif
 }
 
 bool Bau091A::enabled()
@@ -317,6 +343,9 @@ void Bau091A::loop()
 #ifdef KNX_SEGMENT_COUPLER
     _segmentCoupler.loop();
     sendDueCouplerScans();
+#endif
+#ifdef KNX_SECURITY_PROXY
+    _extendedRouting.loop();
 #endif
 }
 
