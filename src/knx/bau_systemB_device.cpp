@@ -314,6 +314,7 @@ void BauSystemBDevice::groupValueReadIndication(uint16_t asap, Priority priority
     if (!_secIfObj.groupObjectAccess(asap, secCtrl.dataSecurity))
     {
         println("GroupValueRead: access denied due to wrong security flags");
+        _appLayer.accessFailure();
         return;
     }
 #endif
@@ -328,7 +329,14 @@ void BauSystemBDevice::groupValueReadIndication(uint16_t asap, Priority priority
     const uint16_t outer = _ownTransmission;
     _ownTransmission = asap;
 #endif
+#ifdef USE_DATASECURE
+    // the answer reaches the own objects on its address within the call (ApplicationLayer::groupValueSend)
+    const bool logging = _appLayer.holdIndication();
+#endif
     _appLayer.groupValueReadResponse(AckRequested, asap, priority, hopType, secCtrl, data, go.sizeInTelegram());
+#ifdef USE_DATASECURE
+    _appLayer.resumeIndication(logging);
+#endif
 #ifdef KNX_GO_DIAGNOSTICS
     _ownTransmission = outer;
 #endif
@@ -350,6 +358,7 @@ void BauSystemBDevice::groupValueReadAppLayerConfirm(uint16_t asap, Priority pri
     if (!_secIfObj.groupObjectAccess(asap, secCtrl.dataSecurity))
     {
         println("GroupValueResponse: access denied due to wrong security flags");
+        _appLayer.accessFailure();
         return;
     }
 #endif
@@ -373,6 +382,7 @@ void BauSystemBDevice::groupValueWriteIndication(uint16_t asap, Priority priorit
     if (!_secIfObj.groupObjectAccess(asap, secCtrl.dataSecurity))
     {
         println("GroupValueWrite: access denied due to wrong security flags");
+        _appLayer.accessFailure();
         return;
     }
 #endif
@@ -463,6 +473,9 @@ void BauSystemBDevice::goSendOnAddress(uint8_t serviceId, uint8_t* info, uint8_t
     if (_appProgram.applicationStopped())
         return goError(resultData, resultLength);
 
+#ifdef USE_DATASECURE
+    const bool logging = _appLayer.holdIndication(); // the frame reaches the own objects on tsap within the call
+#endif
     if (serviceId == 0x01)
     {
         uint8_t* value = info + 3;
@@ -473,6 +486,9 @@ void BauSystemBDevice::goSendOnAddress(uint8_t serviceId, uint8_t* info, uint8_t
     }
     else
         _appLayer.groupValueTsapRequest(tsap, LowPriority, security, nullptr, 0);
+#ifdef USE_DATASECURE
+    _appLayer.resumeIndication(logging);
+#endif
 
     // The return code does not depend on the transmission (p.135, p.139).
     goResult(resultData, resultLength, 0x00, serviceId);

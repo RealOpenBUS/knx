@@ -93,71 +93,65 @@ SecurityInterfaceObject::SecurityInterfaceObject()
         new DataProperty( PID_P2P_KEY_TABLE, true, PDT_GENERIC_20, P2PKeyTableEntries, ReadLv3 | WriteLv0 ), // written by ETS
         new DataProperty( PID_GRP_KEY_TABLE, true, PDT_GENERIC_18, GroupKeyTableEntries, ReadLv3 | WriteLv0 ), // written by ETS
         new DataProperty( PID_SECURITY_INDIVIDUAL_ADDRESS_TABLE, true, PDT_GENERIC_08, IndividualAddressTableEntries, ReadLv3 | WriteLv0 ), // written by ETS
+        // 03_05_01 6.3.9.3 p.337-342: [reserved 00h][ServiceID][ServiceInfo]; an error answers its return code and the ServiceID
         new FunctionProperty<SecurityInterfaceObject>(this, PID_SECURITY_FAILURES_LOG,
-            // Command Callback of PID_SECURITY_FAILURES_LOG
+            // Command Callback of PID_SECURITY_FAILURES_LOG: WriteServiceID 00h Clear (ServiceInfo 00h)
             [](SecurityInterfaceObject* obj, uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength) -> void {
-                if (length != 3)
+                if (length < 2)
                 {
-                    resultData[0] = ReturnCodes::DataVoid;
+                    resultData[0] = ReturnCodes::GenericError;
                     resultLength = 1;
                     return;
                 }
-                uint8_t id = data[1];
-                uint8_t info = data[2];
-                if (id == 0 && info == 0)
+                resultData[1] = data[1];
+                resultLength = 2;
+                if (data[1] != 0x00)
+                    resultData[0] = ReturnCodes::InvalidCommand;
+                else if (length != 3 || data[0] != 0x00 || data[2] != 0x00)
+                    resultData[0] = ReturnCodes::DataVoid;
+                else
                 {
                     obj->clearFailureLog();
                     resultData[0] = ReturnCodes::Success;
-                    resultData[1] = id;
-                    resultLength = 2;
-                    return;
                 }
-                resultData[0] = ReturnCodes::GenericError;
-                resultLength = 1;
             },
-            // State Callback of PID_SECURITY_FAILURES_LOG
+            // State Callback of PID_SECURITY_FAILURES_LOG: ReadServiceID 00h counters (Figure 77), 01h latest failure (Figure 78)
             [](SecurityInterfaceObject* obj, uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength) -> void {
-                if (length != 3)
+                if (length < 2)
                 {
-                    resultData[0] = ReturnCodes::DataVoid;
+                    resultData[0] = ReturnCodes::GenericError;
                     resultLength = 1;
                     return;
                 }
-                uint8_t id = data[1];
-                uint8_t info = data[2];
-
-                // failure counters
-                if (id == 0 && info == 0)
+                const uint8_t id = data[1];
+                resultData[1] = id;
+                resultLength = 2;
+                if (id > 0x01)
                 {
+                    resultData[0] = ReturnCodes::InvalidCommand;
+                    return;
+                }
+                if (length != 3 || data[0] != 0x00 || (id == 0x00 && data[2] != 0x00))
+                {
+                    resultData[0] = ReturnCodes::DataVoid;
+                    return;
+                }
+                resultData[2] = data[2];
+                if (id == 0x00)
+                {
+                    obj->getFailureCounters(&resultData[3]);
                     resultData[0] = ReturnCodes::Success;
-                    resultData[1] = id;
-                    resultData[2] = info;
-                    obj->getFailureCounters(&resultData[3]); // Put 8 bytes in the buffer
                     resultLength = 3 + 8;
                     return;
                 }
-                // query latest failure by index
-                else if(id == 1)
+                const uint8_t n = obj->getFromFailureLogByIndex(data[2], &resultData[3], 12);
+                if (n == 0)
                 {
-                    uint8_t maxBufferSize = resultLength; // Remember the maximum buffer size of the buffer that is provided to us
-                    uint8_t index = info;
-                    uint8_t numBytes = obj->getFromFailureLogByIndex(index, &resultData[2], maxBufferSize);
-                    if ( numBytes > 0)
-                    {
-                        resultData[0] = ReturnCodes::Success;
-                        resultData[1] = id;
-                        resultData[2] = index;
-                        resultLength += numBytes;
-                        resultLength = 3 + numBytes;
-                        return;
-                    }
-                    resultData[0] = ReturnCodes::DataVoid;
-                    resultData[1] = id;
-                    resultLength = 2;
+                    resultData[0] = ReturnCodes::DataVoid; // only the latest failure is kept (n = 0)
                     return;
                 }
-                resultData[0] = ReturnCodes::GenericError;
-                resultLength = 1;
+                resultData[0] = ReturnCodes::Success;
+                resultLength = 3 + n;
             }),
         new DataProperty( PID_TOOL_KEY, true, PDT_GENERIC_16, 1, ReadLv3 | WriteLv0 ), // no element until ETS programs the tool key; until then the FDSK applies
         new DataProperty( PID_SECURITY_REPORT, true, PDT_BITSET8, 1, ReadLv3 | WriteLv0, _secReport ), // Not implemented
@@ -182,6 +176,11 @@ SecurityInterfaceObject::SecurityInterfaceObject()
         new DataProperty( PID_ERROR_CODE, false, PDT_ENUM8, 1, ReadLv3 | WriteLv0, (uint8_t)E_NO_FAULT)
     };
     initializeProperties(sizeof(properties), properties);
+
+    static_assert(1 + 15 + IndividualAddressTableEntries * 8 <= SecureStateSource::MaxSize, "state of the security object exceeds SecureStateSource::MaxSize");
+    _stateSource.context = this;
+    _stateSource.write = [](void* context, uint8_t* out) -> uint16_t { return static_cast<SecurityInterfaceObject*>(context)->writeState(out); };
+    _stateSource.read = [](void* context, const uint8_t* in, uint16_t length) { static_cast<SecurityInterfaceObject*>(context)->readState(in, length); };
 }
 
 uint8_t* SecurityInterfaceObject::save(uint8_t* buffer)
@@ -224,20 +223,115 @@ bool SecurityInterfaceObject::isSecurityModeEnabled()
 
 void SecurityInterfaceObject::clearFailureLog()
 {
-    println("clearFailureLog()");
+    const bool any = _failureCount[0] || _failureCount[1] || _failureCount[2] || _lastFailureType != 0;
+    memset(_failureCount, 0, sizeof(_failureCount));
+    _lastFailureIa = 0;
+    _lastFailureSeq = 0;
+    _lastFailureType = 0;
+    _logReset = true;
+    if (any)
+        stateChanged(true); // stored at once: a power cut must not bring the old counts back
 }
 
 void SecurityInterfaceObject::getFailureCounters(uint8_t* data)
 {
-    memset(data, 0, 8);
-    println("getFailureCounters()");
+    // reserved 0000h, SeqNr, cryptographic, access or roles errors (03_05_01 Figure 77 p.339)
+    data = pushWord(0, data);
+    for (uint8_t i = 0; i < 3; i++)
+        data = pushWord(_failureCount[i], data);
 }
 
 uint8_t SecurityInterfaceObject::getFromFailureLogByIndex(uint8_t index, uint8_t* data, uint8_t maxDataLen)
 {
-    print("getFromFailureLogByIndex(): Index: ");
-    println(index);
-    return 0;
+    // Sender IA, not used 1 (2), not used 2 (1), Sender SeqNr (6), Error Type (03_05_01 Figure 78 p.340)
+    if (index != 0 || _lastFailureType == 0 || maxDataLen < 12)
+        return 0;
+    data = pushWord(_lastFailureIa, data);
+    data = pushWord(0, data);
+    data = pushByte(0, data);
+    sixBytesFromUInt64(_lastFailureSeq, data);
+    data[6] = _lastFailureType;
+    return 12;
+}
+
+void SecurityInterfaceObject::securityFailure(FailureType type, uint16_t senderIa, uint64_t seqNum)
+{
+    if (type < SeqNrFailure || type > AccessFailure)
+        return;
+    uint16_t& count = _failureCount[type - SeqNrFailure];
+    if (count < 0xFFFF)
+        count++; // no wrap around (03_05_01 p.339)
+    _lastFailureIa = senderIa;
+    _lastFailureSeq = seqNum & 0xFFFFFFFFFFFFull;
+    _lastFailureType = type;
+    stateChanged(false);
+}
+
+void SecurityInterfaceObject::stateChanged(bool urgent, bool reset)
+{
+    if (_counterStorage != nullptr && _counterStorage->stateChanged != nullptr)
+        _counterStorage->stateChanged(_counterStorage->context, urgent, reset);
+}
+
+uint16_t SecurityInterfaceObject::writeState(uint8_t* out)
+{
+    // format 1: log (SeqNr, crypto, access counters, latest: type, IA, SeqNr), then IA | Last Valid SeqNr per entry of PID 54
+    uint8_t* p = out;
+    p = pushByte(1, p);
+    for (uint8_t i = 0; i < 3; i++)
+        p = pushWord(_failureCount[i], p);
+    p = pushByte(_lastFailureType, p);
+    p = pushWord(_lastFailureIa, p);
+    sixBytesFromUInt64(_lastFailureSeq, p);
+    p += 6;
+    const uint16_t n = getNumberOfElements(PID_SECURITY_INDIVIDUAL_ADDRESS_TABLE);
+    for (uint16_t i = 1; i <= n && i <= IndividualAddressTableEntries; i++)
+    {
+        property(PID_SECURITY_INDIVIDUAL_ADDRESS_TABLE)->read(i, 1, p);
+        p += 8;
+    }
+    return (uint16_t)(p - out);
+}
+
+void SecurityInterfaceObject::readState(const uint8_t* in, uint16_t length)
+{
+    if (in == nullptr || length < 16 || in[0] != 1)
+        return;
+    const uint8_t* p = in + 1;
+    // a log cleared in this start (Clear, Master Reset 02h/07h) is not taken back from the record a safe start carries
+    if (!_logReset)
+    {
+        // the higher count of each: taking the same record twice (a save in a safe start carries it) changes nothing
+        for (uint8_t i = 0; i < 3; i++)
+        {
+            const uint16_t v = (uint16_t)(p[2 * i] << 8 | p[2 * i + 1]);
+            if (v > _failureCount[i])
+                _failureCount[i] = v;
+        }
+        const uint8_t type = p[6];
+        if (_lastFailureType == 0 && type >= SeqNrFailure && type <= AccessFailure)
+        {
+            _lastFailureType = type;
+            _lastFailureIa = (uint16_t)(p[7] << 8 | p[8]);
+            _lastFailureSeq = sixBytesToUInt64((uint8_t*)p + 9);
+        }
+    }
+    p += 15;
+    // Last Valid SeqNr: only for an IA the table holds now, never lowered (a value taken before a power loss stays refused)
+    const uint8_t* end = in + length;
+    const uint16_t n = getNumberOfElements(PID_SECURITY_INDIVIDUAL_ADDRESS_TABLE);
+    uint8_t entry[8];
+    for (uint16_t i = 1; i <= n && i <= IndividualAddressTableEntries; i++)
+    {
+        property(PID_SECURITY_INDIVIDUAL_ADDRESS_TABLE)->read(i, 1, entry);
+        for (const uint8_t* q = p; q + 8 <= end; q += 8)
+        {
+            if (q[0] != entry[0] || q[1] != entry[1] || sixBytesToUInt64((uint8_t*)q + 2) <= sixBytesToUInt64(entry + 2))
+                continue;
+            memcpy(entry + 2, q + 2, 6);
+            property(PID_SECURITY_INDIVIDUAL_ADDRESS_TABLE)->write(i, 1, entry);
+        }
+    }
 }
 
 bool SecurityInterfaceObject::isLoaded()
@@ -406,6 +500,13 @@ void SecurityInterfaceObject::masterReset(EraseCode eraseCode, uint8_t channel)
         println("Factory reset of security interface object requested.");
         setSecurityMode(false);
         clearResource(PID_TOOL_KEY);
+        // 03_05_01 6.3.9.2 p.337: 02h and 07h clear the Security Failures Log; the save before the restart ran already
+        memset(_failureCount, 0, sizeof(_failureCount));
+        _lastFailureIa = 0;
+        _lastFailureSeq = 0;
+        _lastFailureType = 0;
+        _logReset = true;
+        stateChanged(true, true);
     }
 }
 
@@ -519,7 +620,11 @@ uint16_t SecurityInterfaceObject::indAddressIndex(uint16_t indAddr)
 
 void SecurityInterfaceObject::counterStorage(const SecureCounterStorage* storage)
 {
+    if (_counterStorage != nullptr && _counterStorage != storage && _counterStorage->stateSource != nullptr)
+        _counterStorage->stateSource(_counterStorage->context, nullptr);
     _counterStorage = storage;
+    if (storage != nullptr && storage->stateSource != nullptr)
+        storage->stateSource(storage->context, &_stateSource);
     _sendReservation = SecureCounterReservation(storage, SecureCounterStorage::SequenceNumberSending, CounterInterval, CounterLead);
     _toolReservation = SecureCounterReservation(storage, SecureCounterStorage::SequenceNumberToolAccess, CounterInterval, CounterLead);
     _sendStarted = false;
@@ -650,6 +755,7 @@ void SecurityInterfaceObject::setLastValidSequenceNumber(uint16_t deviceAddr, ui
             {
                 sixBytesFromUInt64(seqNum, &entry[2]);
                 property(PID_SECURITY_INDIVIDUAL_ADDRESS_TABLE)->write(i, 1, entry);
+                stateChanged(false);
             }
         }
     }

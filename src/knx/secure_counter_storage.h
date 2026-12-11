@@ -4,6 +4,24 @@
 // only builds with KNX Secure keep counters; the others get no code from here
 #if defined(KNX_IP_SECURE) || defined(USE_DATASECURE)
 
+#ifdef USE_DATASECURE
+/**
+ * @brief State of KNX Data Secure that knx keeps in RAM and hands to the store: the Last Valid SeqNr per IA and the
+ *        Security Failures Log (03_05_01 6.3.8 p.335, 6.3.9.2 p.337: saved at power-down, restored at power-up).
+ */
+struct SecureStateSource
+{
+    /** @brief Largest state write() gives (format octet, 15 octets of log, 32 entries of IA and SeqNr). */
+    static constexpr uint16_t MaxSize = 1 + 15 + 32 * 8;
+
+    void* context;
+    /** @brief The state into out (MaxSize octets); the length written. */
+    uint16_t (*write)(void* context, uint8_t* out);
+    /** @brief A stored state back: never lowers a Last Valid SeqNr or a failure counter, keeps a latest failure it has. */
+    void (*read)(void* context, const uint8_t* in, uint16_t length);
+};
+#endif
+
 /**
  * @brief Non-volatile counters of KNX Secure, kept by the application (03_08_09 2.2.4.2 p.36; 03_03_07 5.3.1 p.156).
  * @details stored() reports what is in non-volatile memory now (after a start: the value read there); request() asks to
@@ -33,6 +51,12 @@ struct SecureCounterStorage
     void (*requestExact)(void* context, uint8_t counter, uint64_t value);
     /** @brief The stored value came from requestExact(). null: never. */
     bool (*exact)(void* context, uint8_t counter);
+#ifdef USE_DATASECURE
+    /** @brief knx hands its state (nullptr: none); the store pulls it with every save. null: the state is not kept. */
+    void (*stateSource)(void* context, const SecureStateSource* source);
+    /** @brief The state changed; urgent: store it now (the log was cleared); reset: by Master Reset 02h/07h. null: not kept. */
+    void (*stateChanged)(void* context, bool urgent, bool reset);
+#endif
 };
 
 /**

@@ -71,6 +71,7 @@ public:
   static constexpr uint64_t CounterLead = 0x40000;      // frames before stored + D the next value is asked to be stored
 
   uint64_t getLastValidSequenceNumber(uint16_t deviceAddr);
+  /** @brief Sets the Last Valid SeqNr of an IA in PID 54 and reports the state as changed. */
   void setLastValidSequenceNumber(uint16_t deviceAddr, uint64_t seqNum);
 
   DataSecurity getGroupObjectSecurity(uint16_t index);
@@ -78,6 +79,16 @@ public:
   uint8_t groupObjectSecurityFlags(uint16_t index);
   /** @brief A frame secured with dataSecurity may access the object: flags 00b plain, 01b A, 11b A+C; 10b (C only) none. */
   bool groupObjectAccess(uint16_t index, DataSecurity dataSecurity);
+
+  /** @brief Error types of the Security Failures Log (03_05_01 6.3.9.3.2 p.341). */
+  enum FailureType : uint8_t
+  {
+    SeqNrFailure = 0x02,
+    CryptoFailure = 0x03,
+    AccessFailure = 0x04
+  };
+  /** @brief Counts a security failure (saturating at 65535) and keeps it as the latest failure. */
+  void securityFailure(FailureType type, uint16_t senderIa, uint64_t seqNum);
 
   LoadState loadState();
   uint8_t* save(uint8_t* buffer) override;
@@ -92,6 +103,9 @@ private:
   void clearFailureLog();
   void getFailureCounters(uint8_t* data);
   uint8_t getFromFailureLogByIndex(uint8_t index, uint8_t* data, uint8_t maxDataLen);
+  void stateChanged(bool urgent, bool reset = false);
+  uint16_t writeState(uint8_t* out);
+  void readState(const uint8_t* in, uint16_t length);
 
   void errorCode(ErrorCode errorCode);
 
@@ -115,6 +129,14 @@ private:
   bool _toolStarted = false;
   uint64_t _sequenceNumberSending = 0;
   uint64_t _lastValidToolSequenceNumber = 0;
+
+  // Security Failures Log (03_05_01 6.3.9 p.336-342): counters of SeqNr, crypto and access failures, the latest failure
+  uint16_t _failureCount[3] = {};
+  uint16_t _lastFailureIa = 0;
+  uint64_t _lastFailureSeq = 0;
+  uint8_t _lastFailureType = 0; // 0: none logged
+  bool _logReset = false;       // cleared in this start: a stored log is older and not taken back
+  SecureStateSource _stateSource;
 
   // Our FDSK; never part of a property (03_05_01 6.1.3)
   static uint8_t _fdsk[16];

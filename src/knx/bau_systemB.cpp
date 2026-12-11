@@ -96,6 +96,26 @@ void BauSystemB::writeMemory()
     _memory.writeMemory();
 }
 
+#ifdef KNX_ACCESS_POLICY
+uint8_t BauSystemB::refusedFunctionData(InterfaceObject* obj, uint16_t propertyId, const uint8_t* data, uint8_t length, uint8_t* result)
+{
+    result[0] = ReturnCodes::AccessDenied;
+    // PID 51 and 55 of the Security Interface Object and PID 94 of the KNXnet/IP Parameter Object repeat the ServiceID
+    // (03_05_01 6.3.5.3 p.329, 6.3.9.3.3 p.341; 03_08_09 2.3.1.5.6 p.43; 08_TSSJ 3.8.8.3 p.113, 3.8.12.1 p.134)
+    uint16_t type = 0;
+    if (obj == nullptr || length < 2 || obj->property(PID_OBJECT_TYPE) == nullptr || obj->property(PID_OBJECT_TYPE)->read(type) != 1)
+        return 1;
+    bool echo = type == OT_SECURITY && (propertyId == PID_SECURITY_MODE || propertyId == PID_SECURITY_FAILURES_LOG);
+#ifdef KNX_IP_SECURE
+    echo = echo || (type == OT_IP_PARAMETER && propertyId == PID_SECURED_SERVICE_FAMILIES);
+#endif
+    if (!echo)
+        return 1;
+    result[1] = data[1];
+    return 2;
+}
+#endif
+
 
 /**
  * @brief Write back a pending NVM sector before a management read.
@@ -131,20 +151,44 @@ bool BauSystemB::securityModeEnabled()
     return false;
 }
 
-bool BauSystemB::accessPermitted(const AccessPolicy& policy, const SecurityControl& secCtrl, AccessType type)
+bool BauSystemB::accessPermitted(const AccessPolicy& policy, const SecurityControl& secCtrl, AccessType type, bool count)
 {
     if (isPermitted(policy, securityModeEnabled(), secCtrl, type))
         return true;
     println("access denied by the access policy");
+#ifdef USE_DATASECURE
+    if (count)
+        securityAccessFailure();
+#else
+    (void)count;
+#endif
     return false;
 }
 
-bool BauSystemB::propertyAccessPermitted(InterfaceObject* obj, uint8_t propertyId, AccessType type, const SecurityControl& secCtrl)
+bool BauSystemB::propertyAccessPermitted(InterfaceObject* obj, uint8_t propertyId, AccessType type, const SecurityControl& secCtrl, bool count)
 {
     if (obj == nullptr || obj->property((PropertyID)propertyId) == nullptr)
         return true;
-    return accessPermitted(obj->accessPolicy((PropertyID)propertyId), secCtrl, type);
+    return accessPermitted(obj->accessPolicy((PropertyID)propertyId), secCtrl, type, count);
 }
+
+bool BauSystemB::descriptionPermitted(InterfaceObject* obj, uint8_t propertyId, const SecurityControl& secCtrl)
+{
+    // read or write permission (AN193 2.2.4.4 p.7); one refusal counted, not one per access type
+    if (propertyAccessPermitted(obj, propertyId, AccessType::Read, secCtrl, false) ||
+        propertyAccessPermitted(obj, propertyId, AccessType::Write, secCtrl, false))
+        return true;
+#ifdef USE_DATASECURE
+    securityAccessFailure();
+#endif
+    return false;
+}
+
+#ifdef USE_DATASECURE
+void BauSystemB::securityAccessFailure()
+{
+}
+#endif
 
 bool BauSystemB::propertyAccessPermitted(ObjectType objectType, uint8_t objectInstance, uint8_t propertyId, AccessType type,
                                          const SecurityControl& secCtrl)
@@ -554,8 +598,7 @@ void BauSystemB::propertyDescriptionReadIndication(Priority priority, HopCountTy
         obj->readPropertyDescription(pid, propertyIndex, writeEnable, type, numberOfElements, access);
 #ifdef KNX_ACCESS_POLICY
     // checked on the PID resolved above, so a read by index is covered as well
-    descriptionAccess(propertyAccessPermitted(obj, pid, AccessType::Read, secCtrl) || propertyAccessPermitted(obj, pid, AccessType::Write, secCtrl),
-                      requestedIndex, propertyIndex, writeEnable, type, numberOfElements, access);
+    descriptionAccess(descriptionPermitted(obj, pid, secCtrl), requestedIndex, propertyIndex, writeEnable, type, numberOfElements, access);
 #endif
 
     applicationLayer().propertyDescriptionReadResponse(AckRequested, priority, hopType, asap, secCtrl, objectIndex, pid, propertyIndex,
@@ -579,8 +622,7 @@ void BauSystemB::propertyExtDescriptionReadIndication(Priority priority, HopCoun
     if (obj)
         obj->readPropertyDescription(pid, pidx, writeEnable, type, numberOfElements, access);
 #ifdef KNX_ACCESS_POLICY
-    descriptionAccess(propertyAccessPermitted(obj, pid, AccessType::Read, secCtrl) || propertyAccessPermitted(obj, pid, AccessType::Write, secCtrl),
-                      (uint8_t)propertyIndex, pidx, writeEnable, type, numberOfElements, access);
+    descriptionAccess(descriptionPermitted(obj, pid, secCtrl), (uint8_t)propertyIndex, pidx, writeEnable, type, numberOfElements, access);
 #endif
 
     // Return the RESOLVED pid/index (readPropertyDescription resolves them in place, like the non-ext handler):
@@ -831,7 +873,7 @@ void BauSystemB::functionPropertyCommandIndication(Priority priority, HopCountTy
 
 #ifdef KNX_ACCESS_POLICY
     // Data level (03_04_01 6.2.2.1.4 p.37): a function property under its own policy, the application callback under
-    // 3FF/0CC (6.2.6.3.7 p.44). Return codes are function specific (03_03_07 3.4.7.3 p.88): E_ACCESS_DENIED, no data.
+    // 3FF/0CC (6.2.6.3.7 p.44). Return codes are function specific (03_03_07 3.4.7.3 p.88): E_ACCESS_DENIED, no data (PID 51/55/94: ServiceID).
     // An existing property that is no function keeps its answer without return code (p.88); a callback reached for it
     // is not checked. A request for no property and no callback stays silent.
     {
@@ -841,8 +883,8 @@ void BauSystemB::functionPropertyCommandIndication(Priority priority, HopCountTy
         if ((function || (targetProp == nullptr && _functionProperty != 0)) &&
             !accessPermitted(function ? target->accessPolicy((PropertyID)propertyId) : Policy::Default, secCtrl, AccessType::Write))
         {
-            resultData[0] = ReturnCodes::AccessDenied;
-            applicationLayer().functionPropertyStateResponse(AckRequested, priority, hopType, asap, secCtrl, objectIndex, propertyId, resultData, 1);
+            const uint8_t n = refusedFunctionData(target, propertyId, data, length, resultData);
+            applicationLayer().functionPropertyStateResponse(AckRequested, priority, hopType, asap, secCtrl, objectIndex, propertyId, resultData, n);
             return;
         }
     }
@@ -902,7 +944,7 @@ void BauSystemB::functionPropertyStateIndication(Priority priority, HopCountType
 
 #ifdef KNX_ACCESS_POLICY
     // Data level (03_04_01 6.2.2.1.4 p.37): a function property under its own policy, the application callback under
-    // 3FF/0CC (6.2.6.3.7 p.44). Return codes are function specific (03_03_07 3.4.7.3 p.88): E_ACCESS_DENIED, no data.
+    // 3FF/0CC (6.2.6.3.7 p.44). Return codes are function specific (03_03_07 3.4.7.3 p.88): E_ACCESS_DENIED, no data (PID 51/55/94: ServiceID).
     // An existing property that is no function keeps its answer without return code (p.88); a callback reached for it
     // is not checked. A request for no property and no callback stays silent.
     {
@@ -912,8 +954,8 @@ void BauSystemB::functionPropertyStateIndication(Priority priority, HopCountType
         if ((function || (targetProp == nullptr && _functionPropertyState != 0)) &&
             !accessPermitted(function ? target->accessPolicy((PropertyID)propertyId) : Policy::Default, secCtrl, AccessType::Read))
         {
-            resultData[0] = ReturnCodes::AccessDenied;
-            applicationLayer().functionPropertyStateResponse(AckRequested, priority, hopType, asap, secCtrl, objectIndex, propertyId, resultData, 1);
+            const uint8_t n = refusedFunctionData(target, propertyId, data, length, resultData);
+            applicationLayer().functionPropertyStateResponse(AckRequested, priority, hopType, asap, secCtrl, objectIndex, propertyId, resultData, n);
             return;
         }
     }
@@ -976,11 +1018,13 @@ void BauSystemB::functionPropertyExtCommandIndication(Priority priority, HopCoun
 #endif
     if (length == 0) return; // the reserved input octet data[0] must be present; drop a truncated ext function-property command
 #ifdef KNX_ACCESS_POLICY
-    // E_ACCESS_DENIED without data (03_03_07 3.4.8.3 p.93); an absent object or property keeps its error below
-    if (!propertyAccessPermitted(extObject(objectType, objectInstance, propertyId), propertyId, AccessType::Write, secCtrl))
+    // E_ACCESS_DENIED without data (03_03_07 3.4.8.3 p.93), PID 51/55/94 with the ServiceID; an absent object or property keeps its error below
+    InterfaceObject* const policyObj = extObject(objectType, objectInstance, propertyId);
+    if (!propertyAccessPermitted(policyObj, propertyId, AccessType::Write, secCtrl))
     {
-        uint8_t denied = ReturnCodes::AccessDenied;
-        applicationLayer().functionPropertyExtStateResponse(AckRequested, priority, hopType, asap, secCtrl, objectType, objectInstance, propertyId, &denied, 1);
+        uint8_t denied[2];
+        const uint8_t n = refusedFunctionData(policyObj, propertyId, data, length, denied);
+        applicationLayer().functionPropertyExtStateResponse(AckRequested, priority, hopType, asap, secCtrl, objectType, objectInstance, propertyId, denied, n);
         return;
     }
 #endif
@@ -1059,11 +1103,13 @@ void BauSystemB::functionPropertyExtStateIndication(Priority priority, HopCountT
 #endif
     if (length == 0) return; // the reserved input octet data[0] must be present; drop a truncated ext function-property state read
 #ifdef KNX_ACCESS_POLICY
-    // E_ACCESS_DENIED without data (03_03_07 3.4.8.3 p.93); an absent object or property keeps its error below
-    if (!propertyAccessPermitted(extObject(objectType, objectInstance, propertyId), propertyId, AccessType::Read, secCtrl))
+    // E_ACCESS_DENIED without data (03_03_07 3.4.8.3 p.93), PID 51/55/94 with the ServiceID; an absent object or property keeps its error below
+    InterfaceObject* const policyObj = extObject(objectType, objectInstance, propertyId);
+    if (!propertyAccessPermitted(policyObj, propertyId, AccessType::Read, secCtrl))
     {
-        uint8_t denied = ReturnCodes::AccessDenied;
-        applicationLayer().functionPropertyExtStateResponse(AckRequested, priority, hopType, asap, secCtrl, objectType, objectInstance, propertyId, &denied, 1);
+        uint8_t denied[2];
+        const uint8_t n = refusedFunctionData(policyObj, propertyId, data, length, denied);
+        applicationLayer().functionPropertyExtStateResponse(AckRequested, priority, hopType, asap, secCtrl, objectType, objectInstance, propertyId, denied, n);
         return;
     }
 #endif

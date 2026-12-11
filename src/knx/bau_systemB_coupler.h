@@ -37,6 +37,7 @@ class BauSystemBCoupler : public BauSystemB
     void doMasterReset(EraseCode eraseCode, uint8_t channel) override;
 #ifdef USE_DATASECURE
     bool securityModeEnabled() override;
+    void securityAccessFailure() override { _appLayer.accessFailure(); }
     void beforeSecureRestart() override { _secIfObj.beforeRestart(); }
 #endif
 

@@ -65,6 +65,7 @@ class BauSystemBDevice : public BauSystemB
     void doMasterReset(EraseCode eraseCode, uint8_t channel) override;
 #ifdef USE_DATASECURE
     bool securityModeEnabled() override;
+    void securityAccessFailure() override { _appLayer.accessFailure(); }
 #endif
 
     AddressTableObject _addrTable;

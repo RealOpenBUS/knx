@@ -51,7 +51,7 @@ void SecureApplicationLayer::dataGroupIndication(HopCountType hopType, Priority 
 
     if (apdu.type() == SecureService)
     {
-        if (!secureApduLengthValid(apdu))
+        if (!receivedLengthValid(apdu))
             return;
 
         // Will be filled in by decodeSecureApdu()
@@ -65,12 +65,42 @@ void SecureApplicationLayer::dataGroupIndication(HopCountType hopType, Priority 
         if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, true))
         {
             // Process decrypted inner APDU
+            beginIndication(apdu, true);
             ApplicationLayer::dataGroupIndication(hopType, priority, tsap, plainFrame.apdu(), secCtrl);
+            _indActive = false;
         }
         return;
     }
 
+    beginIndication(apdu, false);
     ApplicationLayer::dataGroupIndication(hopType, priority, tsap, apdu);
+    _indActive = false;
+}
+
+void SecureApplicationLayer::beginIndication(APDU& apdu, bool secured)
+{
+    _indActive = true;
+    _indLogged = false;
+    _indSource = apdu.frame().sourceAddress();
+    _indSeq = secured ? sixBytesToUInt64(apdu.data() + 2) : 0; // after the SCF
+}
+
+void SecureApplicationLayer::accessFailure()
+{
+    if (!_indActive || _indLogged)
+        return;
+    _indLogged = true;
+    _secIfObj.securityFailure(SecurityInterfaceObject::AccessFailure, _indSource, _indSeq);
+}
+
+bool SecureApplicationLayer::receivedLengthValid(APDU& apdu)
+{
+    if (secureApduLengthValid(apdu))
+        return true;
+    // a fixed-length service of another length, or too short to be secure: cryptographic failure (03_05_01 6.3.9.3.2 p.340)
+    const uint64_t seq = apdu.length() >= 8 ? sixBytesToUInt64(apdu.data() + 2) : 0;
+    _secIfObj.securityFailure(SecurityInterfaceObject::CryptoFailure, apdu.frame().sourceAddress(), seq);
+    return false;
 }
 
 bool SecureApplicationLayer::takeGroupSendFailure()
@@ -120,7 +150,7 @@ void SecureApplicationLayer::dataBroadcastIndication(HopCountType hopType, Prior
 
     if (apdu.type() == SecureService)
     {
-        if (!secureApduLengthValid(apdu))
+        if (!receivedLengthValid(apdu))
             return;
 
         // Will be filled in by decodeSecureApdu()
@@ -134,12 +164,16 @@ void SecureApplicationLayer::dataBroadcastIndication(HopCountType hopType, Prior
         if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, true))
         {
             // Process decrypted inner APDU
+            beginIndication(apdu, true);
             ApplicationLayer::dataBroadcastIndication(hopType, priority, source, plainFrame.apdu(), secCtrl);
+            _indActive = false;
         }
         return;
     }
 
+    beginIndication(apdu, false);
     ApplicationLayer::dataBroadcastIndication(hopType, priority, source, apdu);
+    _indActive = false;
 }
 
 void SecureApplicationLayer::dataBroadcastConfirm(AckType ack, HopCountType hopType, Priority priority, APDU& apdu, bool status)
@@ -181,7 +215,7 @@ void SecureApplicationLayer::dataSystemBroadcastIndication(HopCountType hopType,
 
     if (apdu.type() == SecureService)
     {
-        if (!secureApduLengthValid(apdu))
+        if (!receivedLengthValid(apdu))
             return;
 
         // Will be filled in by decodeSecureApdu()
@@ -195,12 +229,16 @@ void SecureApplicationLayer::dataSystemBroadcastIndication(HopCountType hopType,
         if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, true))
         {
             // Process decrypted inner APDU
+            beginIndication(apdu, true);
             ApplicationLayer::dataSystemBroadcastIndication(hopType, priority, source, plainFrame.apdu(), secCtrl);
+            _indActive = false;
         }
         return;
     }
 
+    beginIndication(apdu, false);
     ApplicationLayer::dataSystemBroadcastIndication(hopType, priority, source, apdu);
+    _indActive = false;
 }
 
 void SecureApplicationLayer::dataSystemBroadcastConfirm(HopCountType hopType, Priority priority, APDU& apdu, bool status)
@@ -243,7 +281,7 @@ void SecureApplicationLayer::dataIndividualIndication(HopCountType hopType, Prio
 
     if (apdu.type() == SecureService)
     {
-        if (!secureApduLengthValid(apdu))
+        if (!receivedLengthValid(apdu))
             return;
 
         // Will be filled in by decodeSecureApdu()
@@ -257,12 +295,16 @@ void SecureApplicationLayer::dataIndividualIndication(HopCountType hopType, Prio
         if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, true))
         {
             // Process decrypted inner APDU
+            beginIndication(apdu, true);
             ApplicationLayer::dataIndividualIndication(hopType, priority, source, plainFrame.apdu(), secCtrl);
+            _indActive = false;
         }
         return;
     }
 
+    beginIndication(apdu, false);
     ApplicationLayer::dataIndividualIndication(hopType, priority, source, apdu);
+    _indActive = false;
 }
 
 void SecureApplicationLayer::dataIndividualConfirm(AckType ack, HopCountType hopType, Priority priority, uint16_t source, APDU& apdu, bool status)
@@ -308,7 +350,7 @@ void SecureApplicationLayer::dataConnectedIndication(Priority priority, uint16_t
 
     if (apdu.type() == SecureService)
     {
-        if (!secureApduLengthValid(apdu))
+        if (!receivedLengthValid(apdu))
             return;
 
         // Will be filled in by decodeSecureApdu()
@@ -322,12 +364,16 @@ void SecureApplicationLayer::dataConnectedIndication(Priority priority, uint16_t
         if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, true))
         {
             // Process decrypted inner APDU
+            beginIndication(apdu, true);
             ApplicationLayer::dataConnectedIndication(priority, tsap, plainFrame.apdu(), secCtrl);
+            _indActive = false;
         }
         return;
     }
 
+    beginIndication(apdu, false);
     ApplicationLayer::dataConnectedIndication(priority, tsap, apdu);
+    _indActive = false;
 }
 
 void SecureApplicationLayer::dataConnectedConfirm(uint16_t tsap)
@@ -879,9 +925,14 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
     if ((syncReq || syncRes) && dstAddrIsGroupAddr && dstAddr != 0)
         return false;
 
-    // Tool Access flag on a group address: thrown away (5.5.3.2 item 1.1.1 p.167); the Failures Log entry 04h is not written
+    // Tool Access flag on a group address: thrown away; with the address in the Group Key Table an attack, Error Type 04h
+    // (5.5.3.2 items 1.1.1 and 1.2 p.167)
     if (toolAccess && dstAddrIsGroupAddr && dstAddr != 0)
+    {
+        if (fromBus && securityKey(dstAddr, true) != nullptr)
+            _secIfObj.securityFailure(SecurityInterfaceObject::AccessFailure, srcAddr, sixBytesToUInt64((uint8_t*)pBuf));
         return false;
+    }
 
     // From the bus without the Tool Access flag the sender must be in the Security IA Table (5.2.1.1 step 1 p.151)
     if (fromBus && !toolAccess && _secIfObj.indAddressIndex(srcAddr) == 0)
@@ -915,15 +966,17 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
     {
         if (fromBus)
         {
-            uint64_t expectedSeqNumber = lastValidSequenceNumber(toolAccess, srcAddr) + 1;
+            const uint64_t lastValid = lastValidSequenceNumber(toolAccess, srcAddr);
 
-            if (receivedSeqNumber < expectedSeqNumber)
+            // equal: a repetition, ignored and not counted; lower: counted as SeqNr error (5.3.1 p.156)
+            if (receivedSeqNumber <= lastValid)
             {
-                // security failure
                 print("security failure: received seqNum: ");
                 print(receivedSeqNumber, HEX);
-                print(" < expected seqNum: ");
-                print(expectedSeqNumber, HEX);
+                print(" <= last valid seqNum: ");
+                print(lastValid, HEX);
+                if (receivedSeqNumber < lastValid)
+                    _secIfObj.securityFailure(SecurityInterfaceObject::SeqNrFailure, srcAddr, receivedSeqNumber);
                 return false;
             }
         }
@@ -1014,6 +1067,8 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
             print(mac, HEX);
             println("\n");
 
+            if (fromBus)
+                _secIfObj.securityFailure(SecurityInterfaceObject::CryptoFailure, srcAddr, receivedSeqNumber); // 5.4 p.164
             return false;
         }
 
@@ -1066,6 +1121,8 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
             print(decryptedMac, HEX);
             println("\n");
 
+            if (fromBus)
+                _secIfObj.securityFailure(SecurityInterfaceObject::CryptoFailure, srcAddr, receivedSeqNumber); // 5.4 p.164
             return false;
         }
 

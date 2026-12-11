@@ -46,6 +46,20 @@ class SecureApplicationLayer :  public ApplicationLayer
 
     void loop();
 
+    /**
+     * @brief A group object or the access policy refused the received frame in delivery (03_05_01 6.3.9.3.2 p.341, Error
+     *        Type 04h): logged once per frame with its sender and SeqNr (0 for a plain frame). Outside a received frame: nothing.
+     */
+    void accessFailure();
+    /** @brief An own group frame sent within a received one is delivered to the own objects too: not logged against its sender. */
+    bool holdIndication()
+    {
+        const bool active = _indActive;
+        _indActive = false;
+        return active;
+    }
+    /** @brief The received frame is logged again after the own frame, with the state holdIndication() returned. */
+    void resumeIndication(bool active) { _indActive = active; }
     /** @brief Whether the last secured group request was not sent and confirmed negatively (03_03_07 5.5.3.3 p.168); clears it. */
     bool takeGroupSendFailure();
 
@@ -149,5 +163,15 @@ class SecureApplicationLayer :  public ApplicationLayer
     DeviceObject& _deviceObj;
     AddressTableObject* _addrTab = nullptr;
 
+    /** @brief The received frame is in delivery from here on, for accessFailure(); secured: its SeqNr follows the SCF. */
+    void beginIndication(APDU& apdu, bool secured);
+    /** @brief secureApduLengthValid() of a received frame; a wrong length counts as cryptographic failure. */
+    bool receivedLengthValid(APDU& apdu);
+
+    // the received frame in delivery, for accessFailure()
+    bool _indActive = false;
+    bool _indLogged = false;
+    uint16_t _indSource = 0;
+    uint64_t _indSeq = 0;
     bool _groupSendFailed = false;
 };

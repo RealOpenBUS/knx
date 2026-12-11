@@ -126,10 +126,19 @@ class BauSystemB : protected BusAccessUnit
 #ifdef KNX_ACCESS_POLICY
     /** @brief Security Mode (03_05_01 6.3.5); false without a Security Interface Object. */
     virtual bool securityModeEnabled();
-    /** @brief isPermitted() for the client of a received service under the current Security Mode. */
-    bool accessPermitted(const AccessPolicy& policy, const SecurityControl& secCtrl, AccessType type);
+    /** @brief isPermitted() for the client of a received service under the current Security Mode; count: a refusal is logged. */
+    bool accessPermitted(const AccessPolicy& policy, const SecurityControl& secCtrl, AccessType type, bool count = true);
     /** @brief Access Policy check of a property; true for an absent object or property, the normal error handling answers those. */
-    bool propertyAccessPermitted(InterfaceObject* obj, uint8_t propertyId, AccessType type, const SecurityControl& secCtrl);
+    bool propertyAccessPermitted(InterfaceObject* obj, uint8_t propertyId, AccessType type, const SecurityControl& secCtrl, bool count = true);
+    /** @brief A_PropertyDescription_Read permitted: read or write access to the property. */
+    bool descriptionPermitted(InterfaceObject* obj, uint8_t propertyId, const SecurityControl& secCtrl);
+    /** @brief Data of a refused function property response: E_ACCESS_DENIED, for PID 51 and 55 of the Security Interface
+     *         Object followed by the ServiceID data[1] (03_05_01 6.3.5.3 p.329, 6.3.9.3.3 p.341); returns the length (1 or 2). */
+    uint8_t refusedFunctionData(InterfaceObject* obj, uint16_t propertyId, const uint8_t* data, uint8_t length, uint8_t* result);
+#endif
+#ifdef USE_DATASECURE
+    /** @brief The access policy refused the received frame: access failure 04h in the Security Failures Log (03_05_01 6.3.9.3.2 p.341). */
+    virtual void securityAccessFailure();
 #endif
     virtual ApplicationLayer& applicationLayer() = 0;
     virtual InterfaceObject* getInterfaceObject(uint8_t idx);
