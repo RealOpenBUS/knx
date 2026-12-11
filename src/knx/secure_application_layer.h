@@ -62,6 +62,19 @@ class SecureApplicationLayer :  public ApplicationLayer
     void resumeIndication(bool active) { _indActive = active; }
     /** @brief Whether the last secured group request was not sent and confirmed negatively (03_03_07 5.5.3.3 p.168); clears it. */
     bool takeGroupSendFailure();
+#ifdef KNX_SECURITY_PROXY
+    /**
+     * @brief Opens a routed S-A_Data group frame with a key of the Security Proxy Group Key Table (AN192 2.2.2.3 p.12): the
+     *        checks of a received frame (03_03_07 5.3.1 p.156, 5.2.1.1 p.151) with the Security Object Loaded (08_TSSS 3.1.5.5 p.67).
+     * @param plain receives the plain TPDU, TPCI octet first: secured.length() - 12 octets
+     */
+    bool proxyOpenGroup(APDU& secured, const uint8_t* key, uint8_t* plain);
+    /**
+     * @brief Secures a plain group TPDU for the Security Proxy with the own IA and Sequence Number Sending (AN192 2.2.2.3 p.13).
+     * @param secured receives the secure TPDU, TPCI octet first: plainLength + 13 octets
+     */
+    bool proxySealGroup(uint16_t groupAddress, uint8_t* plain, uint8_t plainLength, const uint8_t* key, DataSecurity security, uint8_t* secured);
+#endif
 
   protected:
     // to transport layer
@@ -174,4 +187,8 @@ class SecureApplicationLayer :  public ApplicationLayer
     uint16_t _indSource = 0;
     uint64_t _indSeq = 0;
     bool _groupSendFailed = false;
+#ifdef KNX_SECURITY_PROXY
+    friend class ProxyKeyScope;
+    const uint8_t* _proxyKey = nullptr; // key of the proxy call in work: securityKey() answers it for every group address
+#endif
 };

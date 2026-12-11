@@ -647,6 +647,10 @@ uint16_t SecureApplicationLayer::groupAddressIndex(uint16_t groupAddr)
 
 const uint8_t* SecureApplicationLayer::securityKey(uint16_t addr, bool isGroupAddress)
 {
+#ifdef KNX_SECURITY_PROXY
+    if (_proxyKey != nullptr)
+        return isGroupAddress && addr != 0 ? _proxyKey : nullptr;
+#endif
     if (isGroupAddress)
     {
         uint16_t gaIndex = groupAddressIndex(addr);
@@ -1457,6 +1461,53 @@ bool SecureApplicationLayer::createSecureApdu(APDU& plainApdu, APDU& secureApdu,
 
     return false;
 }
+#ifdef KNX_SECURITY_PROXY
+
+/** @brief Sets the key of a proxy call for its scope and clears it on every return path. */
+class ProxyKeyScope
+{
+  public:
+    ProxyKeyScope(SecureApplicationLayer& sal, const uint8_t* key) : _sal(sal) { _sal._proxyKey = key; }
+    ~ProxyKeyScope()
+    {
+        const uint8_t* volatile* p = &_sal._proxyKey; // a volatile store: the compiler keeps it
+        *p = nullptr;
+    }
+
+  private:
+    SecureApplicationLayer& _sal;
+};
+
+bool SecureApplicationLayer::proxyOpenGroup(APDU& secured, const uint8_t* key, uint8_t* plain)
+{
+    // Decryption needs the Security IA Table, valid only when Loaded (08_TSSS 3.1.5.5.1-.3 p.67-68)
+    if (!_secIfObj.isLoaded() || !receivedLengthValid(secured))
+        return false;
+    KnxRandom::frameEvent(millis());
+    CemiFrame& f = secured.frame();
+    SecurityControl secCtrl;
+    ProxyKeyScope scope(*this, key);
+    // plain from the TPCI octet: secured octet count - 12 (03_03_07 Figure 104 p.148); the TPCI octet ahead of the APCI octet
+    return decrypt(plain, secured.length() - 12, f.sourceAddress(), f.destinationAddress(), true, *(secured.data() - 1),
+                   secured.data() + 1, secCtrl, false, true);
+}
+
+bool SecureApplicationLayer::proxySealGroup(uint16_t groupAddress, uint8_t* plain, uint8_t plainLength, const uint8_t* key, DataSecurity security,
+                                            uint8_t* secured)
+{
+    // Sequence Number Sending runs without the Security Object Loaded (08_TSSS 3.1.5.5.1 p.67, 03_05_01 NOTE 97)
+    if (!_secIfObj.sendable())
+        return false;
+    SecurityControl secCtrl;
+    secCtrl.toolAccess = false;
+    secCtrl.dataSecurity = security;
+    ProxyKeyScope scope(*this, key);
+    if (!secure(secured, kSecureDataPdu, _deviceObj.individualAddress(), groupAddress, true, 0x00, plain, plainLength, secCtrl, false))
+        return false;
+    _secIfObj.sequenceNumberSent();
+    return true;
+}
+#endif
 
 bool SecureApplicationLayer::getRandomNumber(uint64_t& value)
 {
