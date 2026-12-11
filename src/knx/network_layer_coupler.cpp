@@ -803,11 +803,11 @@ void NetworkLayerCoupler::dataIndication(AckType ack, AddressType addrType, uint
                     _counters->incrementFilteredToKnx();
             }
 #ifdef OPENKNX_ROUTE_TRACE
-            traceDecision(RouteTrace::FILTERED, RouteReason::FilterTable, srcIfIdx, true, npdu.hopCount(), source, destination);
+            traceDecision(RouteTrace::FILTERED, RouteReason::Lte, srcIfIdx, true, npdu.hopCount(), source, destination);
 #endif
             return;
         }
-        sendMsgHopCount(ack, addrType, destination, npdu, priority, Broadcast, srcIfIdx, source, RouteReason::FilterTable, true);
+        sendMsgHopCount(ack, addrType, destination, npdu, priority, Broadcast, srcIfIdx, source, RouteReason::Lte, true);
         return;
     }
 #endif

@@ -25,7 +25,8 @@ enum class RouteReason : uint8_t
     Rule,                // an extra routing rule decided (Entry::rule names it)
     Hand,                // manual operation passed it
     Loop,                // sender blocked after a routing loop
-    Proxy                // held by the extended routing of the Security Proxy (AN192 2.2.2)
+    Proxy,               // held by the extended routing of the Security Proxy (AN192 2.2.2)
+    Lte                  // LTE-HEE frame: the LTE Address Routing Table decided
 };
 
 #ifdef OPENKNX_ROUTE_TRACE
@@ -140,6 +141,7 @@ class RouteTrace
             case RouteReason::Hand: return "hand";
             case RouteReason::Loop: return "loop";
             case RouteReason::Proxy: return "proxy";
+            case RouteReason::Lte: return "lte";
             default: return "";
         }
     }
