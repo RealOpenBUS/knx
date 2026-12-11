@@ -17,6 +17,14 @@ Memory::~Memory()
 
 void Memory::readMemory()
 {
+    // A record left out would be neither saved nor restored, without any other sign. A build error, so it stops here.
+    if (_registrationOverflow)
+    {
+        println("NVM: more records than MAXSAVE or MAXTABLEOBJ (memory.h)");
+        _platform.fatalError();
+        return;
+    }
+
     uint8_t* flashStart = _platform.getNonVolatileMemoryStart();
     size_t flashSize = _platform.getNonVolatileMemorySize();
     if (flashStart == nullptr)
@@ -351,7 +359,11 @@ void Memory::saveMemory()
 void Memory::addSaveRestore(SaveRestore* obj)
 {
     if (_saveCount >= MAXSAVE)
+    {
+        // Registered from constructors, often before setup(): only noted here, readMemory() reports it.
+        _registrationOverflow = true;
         return;
+    }
 
     _saveRestores[_saveCount] = obj;
     _saveCount += 1;
@@ -361,7 +373,10 @@ void Memory::addSaveRestore(SaveRestore* obj)
 void Memory::addSaveRestore(TableObject* obj, bool inOlderImages)
 {
     if (_tableObjCount >= MAXTABLEOBJ)
+    {
+        _registrationOverflow = true;
         return;
+    }
 
     _tableObjects[_tableObjCount] = obj;
     _tableInOlderImages[_tableObjCount] = inOlderImages;

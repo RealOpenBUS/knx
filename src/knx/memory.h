@@ -143,6 +143,7 @@ class Memory
     bool _tableInOlderImages[MAXTABLEOBJ] = {false};
     uint8_t _saveCount = 0;
     uint8_t _tableObjCount = 0;
+    bool _registrationOverflow = false; // a record did not fit MAXSAVE or MAXTABLEOBJ; readMemory() stops the device
     MemoryBlock* _freeList = nullptr;
     MemoryBlock* _usedList = nullptr;
     // 4x pushWord + pushByteArray(LEN_HARDWARE_TYPE)
