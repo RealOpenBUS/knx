@@ -166,6 +166,11 @@ void ApplicationLayer::dataBroadcastIndication(HopCountType hopType, Priority pr
             _bau.networkParameterReadIndication(priority, hopType, secCtrl, objectType, data[3], data + 4, apdu.length() - 4);
             break;
         }
+        case DomainAddressSerialNumberWrite:
+            // TP1/IP: only the secured one (S-A_Data, 08_TSSK 2.4.27/2.4.28 p.193-195), the network layer gives a plain one to
+            // dataSystemBroadcastIndication by its APCI; open media (RF): a plain one in a broadcast arrives here as well
+            ipDomainAddressSerialNumberWrite(priority, hopType, secCtrl, apdu);
+            break;
         default:
             print("Broadcast-indication: unhandled APDU-Type: ");
             println(apdu.type());
