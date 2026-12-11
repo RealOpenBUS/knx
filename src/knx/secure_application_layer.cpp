@@ -917,6 +917,11 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
         println("SBC flag in SCF does not match actual communication mode!");
     }
 
+    // Secured system broadcast without the Tool Access flag, S-A_Data and S-A_Sync: only the Tool Key secures it (03_03_07 5.5.6.1 p.175);
+    // ignored, not logged (5.5.6.2 item 1.1 and footnote 37 p.175)
+    if (fromBus && systemBcast && !toolAccess)
+        return false;
+
     secCtrl.toolAccess = toolAccess;
     secCtrl.dataSecurity = authOnly ? DataSecurity::Auth : DataSecurity::AuthConf;
 
