@@ -38,6 +38,8 @@ class KnxIpSecureRouting
         void (*deliver)(void* context, uint8_t* frame, uint16_t length);
         /** @brief Optional: false discards the frame after its first decrypted block (2.2.1.2.2.3 p.9); null: all frames. */
         bool (*interested)(void* context, const uint8_t* head, uint16_t headLength, uint16_t frameLength);
+        /** @brief Optional: true holds a due TIMER_NOTIFY to a later loop(); null: never held. */
+        bool (*holdNotify)(void* context);
     };
 
     enum State : uint8_t

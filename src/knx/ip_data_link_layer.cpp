@@ -196,6 +196,10 @@ bool IpDataLinkLayer::canSendIndication(uint32_t now)
 {
     if (_platform.routingBusyPending())
         return false; // a ROUTING_BUSY arrived and is not read yet
+#ifdef KNX_IP_SECURE_ROUTING
+    if (_srtOn && _groupChangePending)
+        return false; // a SECURE_WRAPPER waits in the queue for the group switch of the next loop(), as srtHoldNotify()
+#endif
     if (_busyHold && (int32_t)(now - _busyUntil) < 0)
         return false; // tw + trandom of a received ROUTING_BUSY
     // 20 ms after every ROUTING_INDICATION (03_02_06 2.1 p.6, also covers tslow of 03_08_05 Figure 5); the 50/s window applies as well.
@@ -1882,6 +1886,13 @@ bool IpDataLinkLayer::srtSend(void* ctx, const uint8_t* data, uint16_t len)
     if (getWord(data + 2) == TimerNotify)
         return self->sendControlMultiCast(const_cast<uint8_t*>(data), len);
     return self->_platform.sendBytesMultiCast(const_cast<uint8_t*>(data), len);
+}
+
+// a domain address write applies the new key at once and the new group in the next loop(): nothing secured goes to the old
+// group under the new key (03_05_02 2.13 step 4 p.26; 03_08_09 2.3.1.2.4 p.38)
+bool IpDataLinkLayer::srtHoldNotify(void* ctx)
+{
+    return ((IpDataLinkLayer*)ctx)->_groupChangePending;
 }
 
 void IpDataLinkLayer::srtSerial(void* ctx, uint8_t serial[6])

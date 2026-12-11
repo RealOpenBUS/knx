@@ -645,7 +645,7 @@ void KnxIpSecureRouting::loop()
     for (uint16_t spent = 0; spent < _budget && busy(); spent++)
         step();
     // E10 waits for a frame received before it, so the events keep their order
-    if (!busy() && (int32_t)(millis() - _notifyAt) >= 0)
+    if (!busy() && (int32_t)(millis() - _notifyAt) >= 0 && (_cb.holdNotify == nullptr || !_cb.holdNotify(_cb.context)))
         notifyExpired();
 }
 #endif

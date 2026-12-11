@@ -367,7 +367,9 @@ class IpDataLinkLayer : public DataLinkLayer
     static bool srtSend(void* ctx, const uint8_t* data, uint16_t len);
     static void srtSerial(void* ctx, uint8_t serial[6]);
     static void srtDeliver(void* ctx, uint8_t* frame, uint16_t len);
-    KnxIpSecureRouting _srt{KnxIpSecureRouting::Callbacks{this, srtSend, srtSerial, srtDeliver, nullptr}};
+    /** @brief While a routing group change waits for loop(), the due TIMER_NOTIFY waits with it. */
+    static bool srtHoldNotify(void* ctx);
+    KnxIpSecureRouting _srt{KnxIpSecureRouting::Callbacks{this, srtSend, srtSerial, srtDeliver, nullptr, srtHoldNotify}};
 #endif
     static_assert(KNX_IP_RX_PER_LOOP >= 1 && KNX_IP_RX_PER_LOOP <= 255, "uint8_t counter");
     static constexpr uint8_t kRxPerLoop = KNX_IP_RX_PER_LOOP; // datagrams read per loop() at most
