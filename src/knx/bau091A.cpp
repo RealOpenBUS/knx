@@ -171,8 +171,8 @@ Bau091A::Bau091A(Platform& platform)
 
     _memory.addSaveRestore(&_ipParameters);
 #ifdef KNX_LTE_ROUTING
-    // A new record: the NVM layout word changes, an image of a build without it is not restored.
-    _memory.addSaveRestore(&_lteObj);
+    // A new record: the NVM layout word changes; an image of a build without it is taken over once, the object as delivered.
+    _memory.addSaveRestore(&_lteObj, false);
 #endif
 #ifdef KNX_SEGMENT_COUPLER
     // Memory drops a record past MAXSAVE without a word (memory.cpp addSaveRestore): count every plain record of the device,

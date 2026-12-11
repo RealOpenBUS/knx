@@ -26,6 +26,14 @@
 #define KNX_NVM_RECORDS_ADDR 0 // NVM offset of the records: header and saved objects; the tables follow them unless fixed
 #endif
 static_assert(KNX_NVM_RECORDS_ADDR % 4 == 0, "KNX_NVM_RECORDS_ADDR: the records start on a 4 octet boundary");
+// KNX_NVM_RECORDS_ADDR_BEFORE: where a router without KNX_LTE_ROUTING kept its records. With KNX_LTE_ROUTING they do not fit below
+// the filter table any longer; an image found only there is taken over once. Data Secure builds kept theirs at KNX_NVM_RECORDS_ADDR.
+#if defined(KNX_NVM_RECORDS_ADDR_BEFORE) && defined(KNX_LTE_ROUTING) && !defined(USE_DATASECURE)
+#if KNX_NVM_RECORDS_ADDR_BEFORE != KNX_NVM_RECORDS_ADDR
+#define KNX_NVM_RECORDS_MOVED
+static_assert(KNX_NVM_RECORDS_ADDR_BEFORE % 4 == 0, "KNX_NVM_RECORDS_ADDR_BEFORE: the records started on a 4 octet boundary");
+#endif
+#endif
 #if MASK_VERSION == 0x091A
 // Most octets the records of mask 091A may take; Memory refuses longer records, bau091A.cpp keeps them off the fixed tables.
 // Host router builds measure 1854 octets with USE_DATASECURE (full key tables), 530 with KNX_LTE_ROUTING and 364 to 440 without.
@@ -72,7 +80,11 @@ class Memory
     void readMemory();
     void writeMemory();
     void saveMemory();
-    void addSaveRestore(SaveRestore* obj);
+    /**
+     * @param inOlderImages false for a record added with KNX_LTE_ROUTING: an apiVersion 3 router image of the layout before it has
+     * no record for it; Memory takes such an image over once (takeOverOlder()), the record keeps its defaults.
+     */
+    void addSaveRestore(SaveRestore* obj, bool inOlderImages = true);
     /**
      * @param inOlderImages false for a table added since apiVersion 2: an image of that version has no record for it.
      * A table added later changes the layout word, so apiVersion 3 images need a migration of their own then.
@@ -115,8 +127,15 @@ class Memory
     bool olderBlockValid(TableObject* table, uint16_t memorySize);
 #if MASK_VERSION == 0x091A
     void unloadAndFill(TableObject* table);
+    void fillOlderTables();
     uint16_t layoutFingerprintBefore57();
-    void takeOverBefore57(const uint8_t* buffer, uint8_t* metadataEnd, VersionCheckResult versionCheck);
+    uint16_t layoutFingerprintWithoutNew();
+    void takeOverOlder(const uint8_t* buffer, uint8_t* metadataEnd, VersionCheckResult versionCheck, bool before57);
+#endif
+#ifdef KNX_NVM_RECORDS_MOVED
+    void retireImageBefore();
+    void clearApiBefore();
+    bool _imageMoved = false; // the image read is the one at KNX_NVM_RECORDS_ADDR_BEFORE
 #endif
 #ifdef USE_DATASECURE
     /** @brief End of the records: KNX_NVM_RECORDS_ADDR plus their size. */
@@ -139,6 +158,7 @@ class Memory
     Platform& _platform;
     DeviceObject& _deviceObject;
     SaveRestore* _saveRestores[MAXSAVE] = {0};
+    bool _saveInOlderImages[MAXSAVE] = {false};
     TableObject* _tableObjects[MAXTABLEOBJ] = {0};
     bool _tableInOlderImages[MAXTABLEOBJ] = {false};
     uint8_t _saveCount = 0;

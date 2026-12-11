@@ -67,6 +67,23 @@ void Memory::readMemory()
 
     uint16_t apiVersion = 0;
     const uint8_t* buffer = popWord(apiVersion, recordsStart);
+#ifdef KNX_NVM_RECORDS_MOVED
+    // No image at KNX_NVM_RECORDS_ADDR (an api word not yet complete counts as none, writeMemory() writes it last): the one at
+    // KNX_NVM_RECORDS_ADDR_BEFORE, if there is one, is taken over and moved.
+    _imageMoved = false;
+    if (apiVersion != _deviceObject.apiVersion && apiVersion != kApiVersionWithoutLayoutWord)
+    {
+        uint16_t apiBefore = 0;
+        const uint8_t* before = popWord(apiBefore, flashStart + KNX_NVM_RECORDS_ADDR_BEFORE);
+        if (apiBefore == _deviceObject.apiVersion || apiBefore == kApiVersionWithoutLayoutWord)
+        {
+            println("NVM: image at the records address before the move");
+            _imageMoved = true;
+            apiVersion = apiBefore;
+            buffer = before;
+        }
+    }
+#endif
 
     // apiVersion 2 is the header before the layout word. Its records are the ones of this build minus the
     // tables registered as new (compared against knx v1 2.4.0 and the 2026 product pins; the IP object and the
@@ -80,10 +97,12 @@ void Memory::readMemory()
     if (!legacy)
         buffer = popWord(layoutWord, buffer);
 #if MASK_VERSION == 0x091A
-    // A router image written before PID 57 was persisted is taken over once (takeOverBefore57()); no other word is.
+    // A router image of an older layout is taken over once (takeOverOlder()): the one without the records registered as new
+    // (addSaveRestore(obj, false)) and the one written before PID 57 was persisted, which has neither; no other word is.
+    const bool withoutNew = !legacy && layoutWord != layoutFingerprint() && layoutWord == layoutFingerprintWithoutNew();
     const bool before57 = !legacy && layoutWord != layoutFingerprint() && layoutWord == layoutFingerprintBefore57();
-    if (before57)
-        layoutWord = layoutFingerprint(); // passes the layout check; the records are read in the layout before PID 57
+    if (withoutNew || before57)
+        layoutWord = layoutFingerprint(); // passes the layout check; the records are read in the older layout
 #endif
 
 
@@ -147,9 +166,9 @@ void Memory::readMemory()
     }
 
 #if MASK_VERSION == 0x091A
-    if (before57)
+    if (withoutNew || before57)
     {
-        takeOverBefore57(buffer, recordsStart + metadataBlockSize, versionCheck);
+        takeOverOlder(buffer, recordsStart + metadataBlockSize, versionCheck, !withoutNew);
         return;
     }
 #endif
@@ -236,10 +255,17 @@ void Memory::readMemory()
         reserveBelow(metadataEnd);
         moveTablesAbove(metadataEnd);
         writeMemory();
+#if MASK_VERSION == 0x091A
+        if (versionCheck == FlashTablesInvalid)
+            fillOlderTables();
+#endif
         println("NVM: migrated");
         // The tables were restored without their caches; start again from the checked new image.
         _platform.restart();
     }
+#ifdef KNX_NVM_RECORDS_MOVED
+    retireImageBefore(); // the image at KNX_NVM_RECORDS_ADDR was read in full: the one before the move is no longer needed
+#endif
 }
 
 /**
@@ -303,7 +329,12 @@ void Memory::writeMemory()
     uint32_t flashPos = KNX_NVM_RECORDS_ADDR;
     uint8_t* bufferPos = buffer;
 
+#ifdef KNX_NVM_RECORDS_MOVED
+    // Moving the records: the api word goes last, an image cut short keeps FFFFh there and is not taken for a complete one.
+    bufferPos = pushWord(_imageMoved ? 0xFFFF : _deviceObject.apiVersion, bufferPos);
+#else
     bufferPos = pushWord(_deviceObject.apiVersion, bufferPos);
+#endif
     bufferPos = pushWord(layoutFingerprint(), bufferPos);
     bufferPos = pushWord(_deviceObject.manufacturerId(), bufferPos);
     bufferPos = pushByteArray(_deviceObject.hardwareType(), LEN_HARDWARE_TYPE, bufferPos);
@@ -349,6 +380,16 @@ void Memory::writeMemory()
 #endif
     
     _platform.commitNonVolatileMemory();
+#ifdef KNX_NVM_RECORDS_MOVED
+    if (_imageMoved)
+    {
+        // FFFFh to the api word clears bits only: the flash driver programs it without erasing the sector
+        uint8_t api[2];
+        pushWord(_deviceObject.apiVersion, api);
+        _platform.writeNonVolatileMemory(KNX_NVM_RECORDS_ADDR, api, sizeof(api));
+        _platform.commitNonVolatileMemory();
+    }
+#endif
 }
 
 void Memory::saveMemory()
@@ -356,7 +397,7 @@ void Memory::saveMemory()
     _platform.commitNonVolatileMemory();
 }
 
-void Memory::addSaveRestore(SaveRestore* obj)
+void Memory::addSaveRestore(SaveRestore* obj, bool inOlderImages)
 {
     if (_saveCount >= MAXSAVE)
     {
@@ -366,6 +407,7 @@ void Memory::addSaveRestore(SaveRestore* obj)
     }
 
     _saveRestores[_saveCount] = obj;
+    _saveInOlderImages[_saveCount] = inOlderImages;
     _saveCount += 1;
     _metadataSize += obj->saveSize();
 }
@@ -410,7 +452,7 @@ bool Memory::takeOlderBlocks(const uint8_t* recordsEnd, const uint16_t* sizes, V
         addNewUsedBlock(table->_data, blockSize);
 #if MASK_VERSION == 0x091A
         if (versionCheck == FlashTablesInvalid)
-            unloadAndFill(table);
+            table->loadState(LS_UNLOADED); // filled with FFh by fillOlderTables() once the new image is stored
 #else
         (void)versionCheck;
 #endif
@@ -419,13 +461,15 @@ bool Memory::takeOlderBlocks(const uint8_t* recordsEnd, const uint16_t* sizes, V
 }
 
 #if MASK_VERSION == 0x091A
-/** @brief layoutFingerprint() of the router image before PID 57 was persisted: the Router Object record without it. */
+/** @brief layoutFingerprint() of the router image before PID 57 was persisted: the Router Object record without it, and
+ *         without the records registered as new. */
 uint16_t Memory::layoutFingerprintBefore57()
 {
     uint32_t hash = 2166136261u; // FNV-1a offset basis
 
     for (int i = 0; i < _saveCount; i++)
-        hash = mixRecord(hash, 0x0001, _saveRestores[i]);
+        if (_saveInOlderImages[i])
+            hash = mixRecord(hash, 0x0001, _saveRestores[i]);
 
     for (int i = 0; i < _tableObjCount; i++)
     {
@@ -438,25 +482,41 @@ uint16_t Memory::layoutFingerprintBefore57()
     return (uint16_t)((hash >> 16) ^ (hash & 0xFFFF));
 }
 
-/**
- * @brief Takes over a router image of the layout before PID 57 like a legacy image: the records in their order, the Router
- *        Object through restoreLegacy() (PID 57 keeps its default 08h), the tables where they are; then the image is
- *        stored in the current layout and the router starts again from it, as after a legacy image: the records were
- *        read before takeOlderBlocks() checked the tables (TableObject::_unvalidatedImage), and the next start reads the
- *        stored image the normal way instead of taking it over again.
- */
-void Memory::takeOverBefore57(const uint8_t* buffer, uint8_t* metadataEnd, VersionCheckResult versionCheck)
+/** @brief layoutFingerprint() of an image without the records registered as new (addSaveRestore(obj, false)). */
+uint16_t Memory::layoutFingerprintWithoutNew()
 {
-    println("NVM: migrating the image before PID 57");
+    uint32_t hash = 2166136261u; // FNV-1a offset basis
+
+    for (int i = 0; i < _saveCount; i++)
+        if (_saveInOlderImages[i])
+            hash = mixRecord(hash, 0x0001, _saveRestores[i]);
+
+    for (int i = 0; i < _tableObjCount; i++)
+        hash = mixRecord(hash, 0x0002, _tableObjects[i]);
+
+    return (uint16_t)((hash >> 16) ^ (hash & 0xFFFF));
+}
+
+/**
+ * @brief Takes over a router image of an older layout like a legacy image: the records in their order without the ones
+ *        registered as new (they keep their defaults), with @p before57 the Router Object through restoreLegacy() (PID 57
+ *        keeps its default 08h), the tables where they are; then the image is stored in the current layout and the router
+ *        starts again from it, as after a legacy image: the records were read before takeOlderBlocks() checked the tables
+ *        (TableObject::_unvalidatedImage), and the next start reads the stored image the normal way.
+ */
+void Memory::takeOverOlder(const uint8_t* buffer, uint8_t* metadataEnd, VersionCheckResult versionCheck, bool before57)
+{
+    println(before57 ? "NVM: migrating the image before PID 57" : "NVM: migrating the image without the new records");
     DataProperty::restoredOutOfStep = false;
     for (int i = 0; i < _saveCount; i++)
-        buffer = _saveRestores[i]->restore(buffer);
+        if (_saveInOlderImages[i])
+            buffer = _saveRestores[i]->restore(buffer);
 
     uint16_t sizes[MAXTABLEOBJ] = {0};
     TableObject::_unvalidatedImage = true; // no table uses its pointer before takeOlderBlocks() checked it
     for (int i = 0; i < _tableObjCount; i++)
     {
-        buffer = _tableObjects[i]->restoreLegacy(buffer);
+        buffer = before57 ? _tableObjects[i]->restoreLegacy(buffer) : _tableObjects[i]->restore(buffer);
         buffer = popWord(sizes[i], buffer);
     }
 
@@ -469,8 +529,29 @@ void Memory::takeOverBefore57(const uint8_t* buffer, uint8_t* metadataEnd, Versi
     reserveBelow(metadataEnd);
     moveTablesAbove(metadataEnd);
     writeMemory();
+    if (versionCheck == FlashTablesInvalid)
+        fillOlderTables();
     println("NVM: migrated");
     _platform.restart();
+}
+
+/**
+ * @brief Fills the tables takeOlderBlocks() unloaded with FFh, after writeMemory() stored the new image: the fill erases the
+ *        sectors of the tables, which with the records moved hold the header of the image taken over.
+ */
+void Memory::fillOlderTables()
+{
+    uint8_t fillByte = 0xff;
+    for (int i = 0; i < _tableObjCount; i++)
+    {
+        TableObject* table = _tableObjects[i];
+        if (!_tableInOlderImages[i] || table->_data == nullptr || table->_size == 0 || table->_state != LS_UNLOADED)
+            continue;
+        const uint32_t start = toRelative(table->_data);
+        for (uint32_t addr = start; addr < start + table->_size; addr++)
+            writeMemory(addr, 1, &fillByte);
+    }
+    _platform.commitNonVolatileMemory();
 }
 
 /** @brief Unloads a table restored from an older firmware version and fills its data with FFh. */
@@ -515,10 +596,43 @@ void Memory::invalidateHeader()
     _platform.commitNonVolatileMemory();
 }
 
+#ifdef KNX_NVM_RECORDS_MOVED
+/** @brief 0000h to the api word at KNX_NVM_RECORDS_ADDR_BEFORE: clears bits only, the flash driver programs it without an erase. */
+void Memory::clearApiBefore()
+{
+    uint8_t none[2] = {0x00, 0x00};
+    _platform.writeNonVolatileMemory(KNX_NVM_RECORDS_ADDR_BEFORE, none, sizeof(none));
+    _platform.commitNonVolatileMemory();
+}
+
+/**
+ * @brief Called at the end of a start that read the image at KNX_NVM_RECORDS_ADDR: clears the header of the image before the
+ *        move, so neither this firmware nor an older one takes it again. The takeover writes the new image and restarts first.
+ */
+void Memory::retireImageBefore()
+{
+    const uint8_t* flashStart = _platform.getNonVolatileMemoryStart();
+    uint16_t api = 0, word = 0;
+    popWord(word, popWord(api, flashStart + KNX_NVM_RECORDS_ADDR));
+    if (api != _deviceObject.apiVersion || word != layoutFingerprint())
+        return; // not the image of this build: the one before the move stays
+    uint16_t before = 0;
+    popWord(before, flashStart + KNX_NVM_RECORDS_ADDR_BEFORE);
+    if (before != _deviceObject.apiVersion && before != kApiVersionWithoutLayoutWord)
+        return;
+    clearApiBefore();
+    println("NVM: header before the move cleared");
+}
+#endif
+
 /** @brief Discards a legacy image that does not fit this build: the next start finds no valid header. */
 void Memory::refuseOlderImage()
 {
     println("NVM: legacy image does not fit, discarded");
+#ifdef KNX_NVM_RECORDS_MOVED
+    if (_imageMoved)
+        clearApiBefore(); // the header the image was read from; the one at KNX_NVM_RECORDS_ADDR is no image either
+#endif
     invalidateHeader();
     _platform.restart(); // the records restored so far are not trustworthy
 }
