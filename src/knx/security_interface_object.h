@@ -133,6 +133,8 @@ private:
   uint8_t _modeHourSaves = 0;
 
   uint16_t getNumberOfElements(PropertyID propId);
+  /** @brief The 20 octets of the P2P entry of an IA index, in the property; nullptr without one or not Loaded. */
+  const uint8_t* p2pEntry(uint16_t addressIndex);
 
   const SecureCounterStorage* _counterStorage = nullptr;
   SecureCounterReservation _sendReservation{nullptr, SecureCounterStorage::SequenceNumberSending, CounterInterval, CounterLead};

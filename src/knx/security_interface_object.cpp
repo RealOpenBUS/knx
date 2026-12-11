@@ -551,36 +551,32 @@ const uint8_t* SecurityInterfaceObject::toolKey()
     return _fdskSet ? _fdsk : nullptr;
 }
 
-const uint8_t* SecurityInterfaceObject::p2pKey(uint16_t addressIndex)
+const uint8_t* SecurityInterfaceObject::p2pEntry(uint16_t addressIndex)
 {
+    // Load State other than Loaded: not found (03_03_07 5.5.2 item 2 p.166; 03_05_01 6.3.6.4 p.332)
     if (!isLoaded())
         return nullptr;
 
-    // Get number of entries for this property
-    uint16_t numElements = getNumberOfElements(PID_P2P_KEY_TABLE);
-
-    if (numElements > 0)
+    // IA_Index | Key | Roles, sorted by IA_Index (03_05_01 Figure 72 p.331); read in place, no copy of the key
+    const uint16_t numElements = getNumberOfElements(PID_P2P_KEY_TABLE);
+    for (uint16_t i = 1; i <= numElements; i++)
     {
-        uint8_t elementSize = propertySize(PID_P2P_KEY_TABLE);
-
-        // Search for address index
-        uint8_t entry[elementSize]; // 2 bytes index + keysize (16 bytes) + 2 bytes(roles) = 20 bytes
-        for (int i = 1; i <= numElements; i++)
-        {
-            property(PID_P2P_KEY_TABLE)->read(i, 1, entry);
-            uint16_t index = (entry[0] << 8) | entry[1];
-            if (index > addressIndex)
-            {
-                return nullptr;
-            }
-            if (index == addressIndex)
-            {
-                return propertyData(PID_P2P_KEY_TABLE, i) + sizeof(index);
-            }
-        }
+        const uint8_t* entry = propertyData(PID_P2P_KEY_TABLE, i);
+        if (entry == nullptr)
+            return nullptr;
+        const uint16_t index = (entry[0] << 8) | entry[1];
+        if (index > addressIndex)
+            return nullptr;
+        if (index == addressIndex)
+            return entry;
     }
-
     return nullptr;
+}
+
+const uint8_t* SecurityInterfaceObject::p2pKey(uint16_t addressIndex)
+{
+    const uint8_t* entry = p2pEntry(addressIndex);
+    return entry != nullptr ? entry + 2 : nullptr;
 }
 
 const uint8_t* SecurityInterfaceObject::groupKey(uint16_t addressIndex)
