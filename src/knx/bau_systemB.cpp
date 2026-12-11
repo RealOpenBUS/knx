@@ -848,6 +848,9 @@ void BauSystemB::functionPropertyCommandIndication(Priority priority, HopCountTy
     }
 #endif
     bool handled = false;
+#ifdef USE_DATASECURE
+    _functionPropertySecurity = &secCtrl; // the function property and the application callback read it
+#endif
 
     InterfaceObject* obj = getInterfaceObject(objectIndex);
     if(obj)
@@ -855,13 +858,7 @@ void BauSystemB::functionPropertyCommandIndication(Priority priority, HopCountTy
         Property* prop = obj->property((PropertyID)propertyId);
         if (prop != nullptr && prop->Type() == PDT_FUNCTION) // property() returns nullptr for an unknown PID -> null-deref
         {
-#if defined(KNX_GO_DIAGNOSTICS) && defined(USE_DATASECURE)
-            _functionPropertySecurity = &secCtrl;
-#endif
             obj->command((PropertyID)propertyId, data, length, resultData, resultLength);
-#if defined(KNX_GO_DIAGNOSTICS) && defined(USE_DATASECURE)
-            _functionPropertySecurity = nullptr;
-#endif
             handled = true;
         }
         else
@@ -883,6 +880,9 @@ void BauSystemB::functionPropertyCommandIndication(Priority priority, HopCountTy
             if(_functionProperty(objectIndex, propertyId, length, data, resultData, resultLength))
                 handled = true;
     }
+#ifdef USE_DATASECURE
+    _functionPropertySecurity = nullptr;
+#endif
 
     // The callee owns resultLength on the way back; bound it to what was granted, so a callee that
     // reports more than the response frame carries cannot build an oversized answer.
@@ -921,6 +921,9 @@ void BauSystemB::functionPropertyStateIndication(Priority priority, HopCountType
     // Was initialised to true, so the "only answer if handled" check below never suppressed anything and
     // a response was built with the untouched resultLength. The command twin above initialises it false.
     bool handled = false;
+#ifdef USE_DATASECURE
+    _functionPropertySecurity = &secCtrl; // the function property and the application callback read it
+#endif
 
     InterfaceObject* obj = getInterfaceObject(objectIndex);
     if(obj)
@@ -928,13 +931,7 @@ void BauSystemB::functionPropertyStateIndication(Priority priority, HopCountType
         Property* prop = obj->property((PropertyID)propertyId);
         if (prop != nullptr && prop->Type() == PDT_FUNCTION) // property() returns nullptr for an unknown PID -> null-deref
         {
-#if defined(KNX_GO_DIAGNOSTICS) && defined(USE_DATASECURE)
-            _functionPropertySecurity = &secCtrl;
-#endif
             obj->state((PropertyID)propertyId, data, length, resultData, resultLength);
-#if defined(KNX_GO_DIAGNOSTICS) && defined(USE_DATASECURE)
-            _functionPropertySecurity = nullptr;
-#endif
             handled = true;
         }
         else
@@ -956,6 +953,9 @@ void BauSystemB::functionPropertyStateIndication(Priority priority, HopCountType
             if(_functionPropertyState(objectIndex, propertyId, length, data, resultData, resultLength))
                 handled = true;
     }
+#ifdef USE_DATASECURE
+    _functionPropertySecurity = nullptr;
+#endif
 
     // The callee owns resultLength on the way back; bound it to what was granted, so a callee that
     // reports more than the response frame carries cannot build an oversized answer.

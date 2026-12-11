@@ -31,6 +31,13 @@ class BauSystemB : protected BusAccessUnit
     void addSaveRestore(SaveRestore* obj);
 
     bool restartRequest(uint16_t asap, const SecurityControl secCtrl);
+#ifdef USE_DATASECURE
+    /**
+     * @brief Security of the function property request being served: command or state, of a function property or of
+     *        the application callback; nullptr outside of one.
+     */
+    const SecurityControl* functionPropertySecurity() const { return _functionPropertySecurity; }
+#endif
     /** @brief M_Reset.req: the implemented steps of a Basic Restart, shortly after the M_Reset.ind (03_06_03 4.1.7.5.1). */
     void cemiServerReset();
     /** @brief IP interface changed: a BAU owning a KNXnet/IP endpoint rebuilds it (03_08_02 Core 4.2).
@@ -196,7 +203,7 @@ class BauSystemB : protected BusAccessUnit
     bool functionPropertyExtSelfFramed(bool isCommand, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl& secCtrl,
                                        ObjectType objectType, uint16_t objectInstance, uint16_t propertyId, uint8_t* data, uint8_t length);
 #endif
-#if defined(KNX_GO_DIAGNOSTICS) && defined(USE_DATASECURE)
+#ifdef USE_DATASECURE
     /** @brief Security of the function property request being served, nullptr outside of one (03_05_01 4.8.1 p.124). */
     const SecurityControl* _functionPropertySecurity = nullptr;
 #endif
