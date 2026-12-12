@@ -27,8 +27,9 @@
 #endif
 static_assert(KNX_NVM_RECORDS_ADDR % 4 == 0, "KNX_NVM_RECORDS_ADDR: the records start on a 4 octet boundary");
 // KNX_NVM_RECORDS_ADDR_BEFORE: where a router without KNX_LTE_ROUTING kept its records. With KNX_LTE_ROUTING they do not fit below
-// the filter table any longer; an image with a valid header there is taken over and its header cleared, also when an older
-// firmware wrote it after the move (Memory::imageBefore()). Data Secure builds kept theirs at KNX_NVM_RECORDS_ADDR.
+// the filter table any longer; an image with a valid header there is taken over and its header cleared when KNX_NVM_RECORDS_ADDR
+// holds no image or one in the layout of this build (Memory::readMemory()). Data Secure builds keep theirs at KNX_NVM_RECORDS_ADDR
+// and never write offset 0.
 #if defined(KNX_NVM_RECORDS_ADDR_BEFORE) && defined(KNX_LTE_ROUTING) && !defined(USE_DATASECURE)
 #if KNX_NVM_RECORDS_ADDR_BEFORE != KNX_NVM_RECORDS_ADDR
 #define KNX_NVM_RECORDS_MOVED
@@ -135,6 +136,7 @@ class Memory
     void takeOverOlder(const uint8_t* buffer, uint8_t* metadataEnd, VersionCheckResult versionCheck, bool before57);
 #endif
 #ifdef KNX_NVM_RECORDS_MOVED
+    bool recordsOfOtherBuild(uint16_t api, const uint8_t* word);
     bool imageBefore();
     void retireImageBefore();
     void clearApiBefore();

@@ -68,9 +68,10 @@ void Memory::readMemory()
     uint16_t apiVersion = 0;
     const uint8_t* buffer = popWord(apiVersion, recordsStart);
 #ifdef KNX_NVM_RECORDS_MOVED
-    // A header at KNX_NVM_RECORDS_ADDR_BEFORE wins over the records at KNX_NVM_RECORDS_ADDR: the move clears it, so only an older
-    // firmware wrote it after the move, or a power cut came before the clear (same content). It is taken over and moved again.
-    _imageMoved = imageBefore();
+    // A header at KNX_NVM_RECORDS_ADDR_BEFORE is taken over and moved again when KNX_NVM_RECORDS_ADDR holds no image or one in the
+    // layout of this build: the move clears it, so an older firmware wrote it after a downgrade, or a power cut came before the
+    // clear (same content). Records of another build there (Secure firmware, which never writes offset 0) leave it unread.
+    _imageMoved = !recordsOfOtherBuild(apiVersion, buffer) && imageBefore();
     if (_imageMoved)
     {
         println("NVM: image at the records address before the move");
@@ -318,6 +319,13 @@ void Memory::writeMemory()
         println("NVM: records longer than KNX_NVM_RECORDS_MAX -- not written");
         return;
     }
+#endif
+
+#ifdef KNX_NVM_RECORDS_MOVED
+    // A header at KNX_NVM_RECORDS_ADDR_BEFORE this start left unread: cleared before the records below hold the word of this build,
+    // else a later start would take it over them.
+    if (!_imageMoved && imageBefore())
+        clearApiBefore();
 #endif
 
     uint8_t buffer[writeBufferSize];
@@ -601,6 +609,22 @@ void Memory::clearApiBefore()
     uint8_t none[2] = {0x00, 0x00};
     _platform.writeNonVolatileMemory(KNX_NVM_RECORDS_ADDR_BEFORE, none, sizeof(none));
     _platform.commitNonVolatileMemory();
+}
+
+/**
+ * @brief Whether the header at KNX_NVM_RECORDS_ADDR (api word @p api, layout word at @p word) belongs to an image of another build:
+ *        api word 0002h (this build writes 0003h), or 0003h with a layout word other than layoutFingerprint(), the word this build
+ *        writes. The word follows the records registered, not the application or firmware version.
+ */
+bool Memory::recordsOfOtherBuild(uint16_t api, const uint8_t* word)
+{
+    if (api == kApiVersionWithoutLayoutWord)
+        return true;
+    if (api != _deviceObject.apiVersion)
+        return false;
+    uint16_t layoutWord = 0;
+    popWord(layoutWord, word);
+    return layoutWord != layoutFingerprint();
 }
 
 /**
