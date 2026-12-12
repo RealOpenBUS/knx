@@ -68,20 +68,13 @@ void Memory::readMemory()
     uint16_t apiVersion = 0;
     const uint8_t* buffer = popWord(apiVersion, recordsStart);
 #ifdef KNX_NVM_RECORDS_MOVED
-    // No image at KNX_NVM_RECORDS_ADDR (an api word not yet complete counts as none, writeMemory() writes it last): the one at
-    // KNX_NVM_RECORDS_ADDR_BEFORE, if there is one, is taken over and moved.
-    _imageMoved = false;
-    if (apiVersion != _deviceObject.apiVersion && apiVersion != kApiVersionWithoutLayoutWord)
+    // A header at KNX_NVM_RECORDS_ADDR_BEFORE wins over the records at KNX_NVM_RECORDS_ADDR: the move clears it, so only an older
+    // firmware wrote it after the move, or a power cut came before the clear (same content). It is taken over and moved again.
+    _imageMoved = imageBefore();
+    if (_imageMoved)
     {
-        uint16_t apiBefore = 0;
-        const uint8_t* before = popWord(apiBefore, flashStart + KNX_NVM_RECORDS_ADDR_BEFORE);
-        if (apiBefore == _deviceObject.apiVersion || apiBefore == kApiVersionWithoutLayoutWord)
-        {
-            println("NVM: image at the records address before the move");
-            _imageMoved = true;
-            apiVersion = apiBefore;
-            buffer = before;
-        }
+        println("NVM: image at the records address before the move");
+        buffer = popWord(apiVersion, flashStart + KNX_NVM_RECORDS_ADDR_BEFORE);
     }
 #endif
 
@@ -266,7 +259,7 @@ void Memory::readMemory()
         _platform.restart();
     }
 #ifdef KNX_NVM_RECORDS_MOVED
-    retireImageBefore(); // the image at KNX_NVM_RECORDS_ADDR was read in full: the one before the move is no longer needed
+    retireImageBefore(); // clears only a half cleared api word 0002h; an image taken over from there restarted above
 #endif
 }
 
@@ -390,6 +383,9 @@ void Memory::writeMemory()
         pushWord(_deviceObject.apiVersion, api);
         _platform.writeNonVolatileMemory(KNX_NVM_RECORDS_ADDR, api, sizeof(api));
         _platform.commitNonVolatileMemory();
+        // only now, with the records complete at KNX_NVM_RECORDS_ADDR: no start takes the image before the move again
+        clearApiBefore();
+        _imageMoved = false;
     }
 #endif
 }
@@ -608,19 +604,30 @@ void Memory::clearApiBefore()
 }
 
 /**
- * @brief Called at the end of a start that read the image at KNX_NVM_RECORDS_ADDR: clears the header of the image before the
- *        move, so neither this firmware nor an older one takes it again. The takeover writes the new image and restarts first.
+ * @brief Whether KNX_NVM_RECORDS_ADDR_BEFORE holds an image header: api word 0003h, or 0002h with the manufacturer at offset 2 and
+ *        not at offset 4. An apiVersion 2 header holds the manufacturer at offset 2 and the hardware type behind it; an apiVersion 3
+ *        header whose api word a cut left half cleared (0002h) holds its layout word there and the manufacturer at offset 4.
+ */
+bool Memory::imageBefore()
+{
+    const uint8_t* at = _platform.getNonVolatileMemoryStart() + KNX_NVM_RECORDS_ADDR_BEFORE;
+    uint16_t api = 0, second = 0, third = 0;
+    popWord(third, popWord(second, popWord(api, at)));
+    if (api == _deviceObject.apiVersion)
+        return true;
+    const uint16_t manufacturer = _deviceObject.manufacturerId();
+    return api == kApiVersionWithoutLayoutWord && second == manufacturer && third != manufacturer;
+}
+
+/**
+ * @brief Called at the end of a start that read the image at KNX_NVM_RECORDS_ADDR: clears an api word 0002h a cut left at
+ *        KNX_NVM_RECORDS_ADDR_BEFORE while it was cleared, which an older firmware would read as an apiVersion 2 image.
  */
 void Memory::retireImageBefore()
 {
-    const uint8_t* flashStart = _platform.getNonVolatileMemoryStart();
-    uint16_t api = 0, word = 0;
-    popWord(word, popWord(api, flashStart + KNX_NVM_RECORDS_ADDR));
-    if (api != _deviceObject.apiVersion || word != layoutFingerprint())
-        return; // not the image of this build: the one before the move stays
     uint16_t before = 0;
-    popWord(before, flashStart + KNX_NVM_RECORDS_ADDR_BEFORE);
-    if (before != _deviceObject.apiVersion && before != kApiVersionWithoutLayoutWord)
+    popWord(before, _platform.getNonVolatileMemoryStart() + KNX_NVM_RECORDS_ADDR_BEFORE);
+    if (before != kApiVersionWithoutLayoutWord)
         return;
     clearApiBefore();
     println("NVM: header before the move cleared");
@@ -631,11 +638,12 @@ void Memory::retireImageBefore()
 void Memory::refuseOlderImage()
 {
     println("NVM: legacy image does not fit, discarded");
-#ifdef KNX_NVM_RECORDS_MOVED
-    if (_imageMoved)
-        clearApiBefore(); // the header the image was read from; the one at KNX_NVM_RECORDS_ADDR is no image either
-#endif
     invalidateHeader();
+#ifdef KNX_NVM_RECORDS_MOVED
+    // the header the image was read from, after the records at KNX_NVM_RECORDS_ADDR: a cut between the two takes the image again
+    if (_imageMoved)
+        clearApiBefore();
+#endif
     _platform.restart(); // the records restored so far are not trustworthy
 }
 
