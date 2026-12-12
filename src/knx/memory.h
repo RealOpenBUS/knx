@@ -29,10 +29,15 @@ static_assert(KNX_NVM_RECORDS_ADDR % 4 == 0, "KNX_NVM_RECORDS_ADDR: the records 
 // KNX_NVM_RECORDS_ADDR_BEFORE: where a router without KNX_LTE_ROUTING kept its records. With KNX_LTE_ROUTING they do not fit below
 // the filter table any longer; an image with a valid header there is taken over and its header cleared when KNX_NVM_RECORDS_ADDR
 // holds no image or one in the layout of this build (Memory::readMemory()). Data Secure builds keep theirs at KNX_NVM_RECORDS_ADDR
-// and never write offset 0.
-#if defined(KNX_NVM_RECORDS_ADDR_BEFORE) && defined(KNX_LTE_ROUTING) && !defined(USE_DATASECURE)
+// and do not read an image there (KNX_NVM_RECORDS_GUARD): it may own the fixed tables of mask 091A, so the start stays
+// unconfigured, and every store clears its header once the records are complete.
+#if defined(KNX_NVM_RECORDS_ADDR_BEFORE)
 #if KNX_NVM_RECORDS_ADDR_BEFORE != KNX_NVM_RECORDS_ADDR
+#if defined(KNX_LTE_ROUTING) && !defined(USE_DATASECURE)
 #define KNX_NVM_RECORDS_MOVED
+#else
+#define KNX_NVM_RECORDS_GUARD
+#endif
 static_assert(KNX_NVM_RECORDS_ADDR_BEFORE % 4 == 0, "KNX_NVM_RECORDS_ADDR_BEFORE: the records started on a 4 octet boundary");
 #endif
 #endif
@@ -137,10 +142,12 @@ class Memory
 #endif
 #ifdef KNX_NVM_RECORDS_MOVED
     bool recordsOfOtherBuild(uint16_t api, const uint8_t* word);
-    bool imageBefore();
     void retireImageBefore();
-    void clearApiBefore();
     bool _imageMoved = false; // the image read is the one at KNX_NVM_RECORDS_ADDR_BEFORE, until writeMemory() moved it
+#endif
+#if defined(KNX_NVM_RECORDS_MOVED) || defined(KNX_NVM_RECORDS_GUARD)
+    bool imageBefore();
+    void clearApiBefore();
 #endif
 #ifdef USE_DATASECURE
     /** @brief End of the records: KNX_NVM_RECORDS_ADDR plus their size. */
