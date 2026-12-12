@@ -1186,6 +1186,11 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
         }
     }
 
+    // 03_03_07 5.2.1.4 p.154: in a verified S-A_Data the SeqNr is followed by 000000b (Figure 99 p.145); otherwise the frame
+    // does not reach the P-AL, its SeqNr stays taken as above and nothing goes into the Security Failures Log
+    if ((plainApdu[0] & 0xFC) != 0)
+        return false;
+
     return true;
 }
 
