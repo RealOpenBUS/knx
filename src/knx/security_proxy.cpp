@@ -150,8 +150,12 @@ SecurityProxy::Verdict SecurityProxy::group(bool fromPrimary, NPDU& npdu, uint16
     }
     else
     {
+        // The reception validation of the S-AL applies (AN192 p.12): its length check first, which counts a frame too short to be
+        // secure; after it the frame holds an SCF and more than kSecureOverhead octets.
+        if (!_sal.proxyLengthValid(apdu))
+            return Verdict::Block;
         // Table 8 case 4.2: the SAI has to match the Security Flags (AN192 p.12)
-        if (octets <= kSecureOverhead || ((apdu.data()[1] >> 4) & 0x07) != (flags == kConfAuth ? 1 : 0))
+        if (((apdu.data()[1] >> 4) & 0x07) != (flags == kConfAuth ? 1 : 0))
             return Verdict::Block;
         _frame = new (_frameStore) CemiFrame(octets - kSecureOverhead);
         uint8_t* out = _frame->apdu().data() - 1;

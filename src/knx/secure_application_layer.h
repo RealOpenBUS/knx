@@ -74,6 +74,11 @@ class SecureApplicationLayer :  public ApplicationLayer
      * @param secured receives the secure TPDU, TPCI octet first: plainLength + 13 octets
      */
     bool proxySealGroup(uint16_t groupAddress, uint8_t* plain, uint8_t plainLength, const uint8_t* key, DataSecurity security, uint8_t* secured);
+    /**
+     * @brief Length check of a routed secured group frame as for a received one: false, and a cryptographic error counted, when the
+     *        frame is too short to be secure (03_05_01 6.3.9.3.2 p.340 item 2).
+     */
+    bool proxyLengthValid(APDU& secured) { return receivedLengthValid(secured); }
 #endif
 
   protected:
