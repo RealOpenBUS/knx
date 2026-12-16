@@ -12,8 +12,8 @@
 using namespace std;
 
 // PID 70 bit 2 and PID 71 promise both forwarding rules on the queue to TP as well: the router env sets TPUART_TX_ORDER.
-#if !defined(TPUART_API_LEVEL) || TPUART_API_LEVEL < 7 || !defined(TPUART_TX_ORDER)
-#error "mask 091A needs TPUart API level 7 built with TPUART_TX_ORDER (transmit queue order) for PID_PRIORITY_FIFO_ENABLED"
+#if !defined(TPUART_API_LEVEL) || TPUART_API_LEVEL < 9 || !defined(TPUART_TX_ORDER)
+#error "mask 091A needs TPUart API level 9 built with TPUART_TX_ORDER (transmit queue order) for PID_PRIORITY_FIFO_ENABLED"
 #endif
 
 // The NVM records (memory.h) beside the fixed tables of mask 091A: the filter table at 0200h-21FFh (03_05_01 5.2.1.2 p.311)
