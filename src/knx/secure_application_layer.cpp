@@ -1025,8 +1025,9 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
         if (!serialIsOurs && !serialIsEmpty)
             return false;
 
-        // if responded to another request within the last 1 second, ignore
-        if (_syncResSent && (millis() - _lastSyncRes) < 1000)
+        // Deviates from 5.3.2 step 1 p.160 (all modes): point to point is exempt, as ETS sends a second sync.req within 1 s
+        // and waits for its answer; the 1 s rule stays for (system) broadcast
+        if (receivedOnBroadcast && _syncResSent && (millis() - _lastSyncRes) < 1000)
         {
             return false;
         }
