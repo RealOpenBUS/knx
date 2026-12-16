@@ -56,12 +56,18 @@ class DataLinkLayer
     virtual DptMedium mediumType() const = 0;
     /** @brief True while the frame being indicated arrived as a KNX IP ROUTING_SYSTEM_BROADCAST (0533h). */
     virtual bool indicatingIpSystemBroadcast() const { return false; }
+#ifdef KNX_BUS_MOCK
+    /** @brief Bus mock (config.h): called with every frame the device sends instead of the medium; may be null. */
+    static void (*busMockSent)(CemiFrame& frame);
+#endif
 
   protected:
     void frameReceived(CemiFrame& frame);
     void dataConReceived(CemiFrame& frame, bool success);
     bool sendTelegram(NPDU& npdu, AckType ack, uint16_t destinationAddr, AddressType addrType, uint16_t sourceAddr, FrameFormat format, Priority priority, SystemBroadcast systemBroadcast, bool doNotRepeat = false);
     virtual bool sendFrame(CemiFrame& frame) = 0;
+    /** @brief sendFrame(), or with the bus mock: hand the frame to busMockSent and confirm it positively. */
+    bool transmitFrame(CemiFrame& frame);
     /** @brief True to refuse a tunnelled frame with a negative L_Data.con before it is processed or forwarded. */
     virtual bool refusedFromTunnel(CemiFrame& frame) { (void)frame; return false; }
     uint8_t* frameData(CemiFrame& frame);

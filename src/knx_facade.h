@@ -285,7 +285,9 @@ template <class P, class B> class KnxFacade : private SaveRestore
             #endif
         }
 
-        enabled(true);
+#ifndef KNX_BUS_MOCK
+        enabled(true); // bus mock (config.h): the medium stays off, no TP-UART reset, no multicast join
+#endif
     }
 
     void setButtonISRFunction(IsrFunctionPtr progButtonISRFuncPtr)

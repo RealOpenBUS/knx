@@ -108,7 +108,7 @@ void DataLinkLayer::dataRequestFromTunnel(CemiFrame& frame)
 #endif
 
     // Send to KNX medium; the L_Data.con is emitted from dataConReceived() with the real TP result
-    sendFrame(frame);
+    transmitFrame(frame);
 }
 #endif
 
@@ -182,8 +182,30 @@ void DataLinkLayer::dataConReceived(CemiFrame& frame, bool success)
     frame.messageCode(backupMsgCode);
 }
 
+#ifdef KNX_BUS_MOCK
+void (*DataLinkLayer::busMockSent)(CemiFrame& frame) = nullptr;
+#endif
+
+bool DataLinkLayer::transmitFrame(CemiFrame& frame)
+{
+#ifdef KNX_BUS_MOCK
+    // no medium: the frame stays in the device. Confirm it like a bus with nobody listening that still acks,
+    // synchronously as the IP data link layer does.
+    if (busMockSent)
+        busMockSent(frame);
+    dataConReceived(frame, true);
+    return true;
+#else
+    return sendFrame(frame);
+#endif
+}
+
 void DataLinkLayer::frameReceived(CemiFrame& frame)
 {
+#ifdef KNX_BUS_MOCK
+    (void)frame; // the medium is never enabled; drop anything that still arrives
+    return;
+#endif
     AckType ack = frame.ack();
     AddressType addrType = frame.addressType();
     uint16_t destination = frame.destinationAddress();
@@ -311,7 +333,7 @@ bool DataLinkLayer::sendTelegram(NPDU & npdu, AckType ack, uint16_t destinationA
     // have to send through the cEMI server tunnel
     // Thus, reuse the modified cEMI frame as "frame" is only passed by reference here!
     if(sendTheFrame)
-        success = sendFrame(frame);
+        success = transmitFrame(frame);
 
 #ifdef USE_CEMI_SERVER
     CemiFrame tmpFrame(frame.data(), frame.totalLenght());

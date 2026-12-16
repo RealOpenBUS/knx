@@ -318,6 +318,14 @@
 #if defined(KNX_TUNNELING) && (MASK_VERSION == 0x57B0)
     #error "MASK_VERSION 0x57B0 with KNX_TUNNELING has no BAU: the facade selects Bau57B0, which cannot serve a tunnel"
 #endif
+// Bus mock for test builds: the medium (TP-UART, KNX IP) is never enabled, every frame the device sends is
+// confirmed positively without leaving the device and nothing is received from a medium. On by default with the
+// OpenBUS ETS mock, so a mock configuration cannot reach a real installation; -D OPENBUS_ETS_MOCK_REAL_BUS keeps
+// the real bus for tests on a bus. Can also be set alone with -D KNX_BUS_MOCK.
+#if defined(OPENBUS_ETS_MOCK) && !defined(OPENBUS_ETS_MOCK_REAL_BUS) && !defined(KNX_BUS_MOCK)
+    #define KNX_BUS_MOCK
+#endif
+
 #if defined(OPENBUS_HW_BUSMON) && !defined(KNX_TUNNELING)
     #error "OPENBUS_HW_BUSMON needs KNX_TUNNELING: the busmonitor is served over a KNXnet/IP tunnelling connection, and both the forward path and the connect handler are compiled only with it"
 #endif

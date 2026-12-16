@@ -904,6 +904,11 @@ bool IpDataLinkLayer::networkChanged(bool afterOutage)
 
 void IpDataLinkLayer::enabled(bool value)
 {
+#ifdef KNX_BUS_MOCK
+    // bus mock (config.h): no multicast endpoint, also not after a network change (networkChanged())
+    if (value)
+        return;
+#endif
 //    _print("own address: ");
 //    _println(_deviceObject.individualAddress());
     if (value && !_enabled)

@@ -259,6 +259,11 @@ void TpUartDataLinkLayer::initialize()
 
 void TpUartDataLinkLayer::enabled(bool value)
 {
+#ifdef KNX_BUS_MOCK
+    // bus mock (config.h): the TP-UART is never initialized, so it neither sends nor acks on a connected bus
+    (void)value;
+    return;
+#endif
     initialize();
 
     stop(!value);
