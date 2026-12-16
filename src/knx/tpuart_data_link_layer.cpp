@@ -582,8 +582,16 @@ void TpUartDataLinkLayer::processRxFrame(TPUart::Frame &tpFrame)
     frameReceived(cemiFrame);
 }
 
+void (*TpUartDataLinkLayer::messageSink)(const char* message, bool error) = nullptr;
+
 void TpUartDataLinkLayer::printMessage(const char *message, bool error)
 {
+    if (messageSink != nullptr)
+    {
+        messageSink(message, error);
+        return;
+    }
+
     if (error)
         print("\e[0;31m");
 

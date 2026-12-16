@@ -144,6 +144,11 @@ class TpUartDataLinkLayer : public DataLinkLayer
     void processDroppedFrame(TPUart::Frame& tpFrame);
     void printMessage(const char *message, bool error);
 
+  public:
+    /** @brief Sink of the TPUart driver messages and the console busmon echo; unset: the stack log (print). */
+    static void (*messageSink)(const char* message, bool error);
+
+  private:
     ITpUartCallBacks& _cb;
     DataLinkLayerCallbacks* _dllcb;
 };
