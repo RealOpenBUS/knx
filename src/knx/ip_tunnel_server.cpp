@@ -2821,6 +2821,15 @@ void IpTunnelServer::HandleBusMonitorConnect(KnxIpConnectRequest& connRequest, u
     uint32_t srcIP = connRequest.hpaiCtrl().ipAddress() ? connRequest.hpaiCtrl().ipAddress() : src_addr;
     uint16_t srcPort = connRequest.hpaiCtrl().ipPortNumber() ? connRequest.hpaiCtrl().ipPortNumber() : src_port;
 
+    // Busmonitor switched off: answered like an unsupported layer, the chip is not touched.
+    if (!_busMonAllowed)
+    {
+        recordRejectedConnect(srcIP, TUN_BUSMON, END_REJ_LAYER, connRequest.cri().layer());
+        KnxIpConnectResponse connRes(0x00, E_CONNECTION_OPTION);
+        sendCounted(srcIP, srcPort, connRes.data(), connRes.totalLength());
+        return;
+    }
+
     // Busmonitor slots: KNX_BUSMON_CONNECTIONS, default 1 (03_08_04 2.2.4 p.8 asks for one per subnetwork).
     const int bmSlot = (_hwBusMon == nullptr) ? -1 : busMonFreeSlot();
     if (bmSlot < 0)

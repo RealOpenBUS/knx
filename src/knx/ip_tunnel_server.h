@@ -319,6 +319,8 @@ class IpTunnelServer
 #ifdef OPENKNX_HW_BUSMON
     /** @brief Register the TP DLL bridge used to enter/leave HW busmonitor mode (router BAU only). */
     void setHwBusMonitorDll(IHwBusMonitorDll* dll) { _hwBusMon = dll; }
+    /** @brief Accept (default) or refuse KNXnet/IP busmonitor connects; refused with E_CONNECTION_OPTION. */
+    void busMonitorAllowed(bool allowed) { _busMonAllowed = allowed; }
     /** @brief True while at least one KNX-Busmonitor tunnel is open (chip in HW monitor mode). */
     bool busMonitorActive()
     {
@@ -568,6 +570,7 @@ class IpTunnelServer
     KnxIpTunnelConnection _busMonTunnel[KNX_BUSMON_CONNECTIONS]; // kept out of the L_Data fan-out
     IHwBusMonitorDll* _hwBusMon = nullptr;    // TP chip bridge (null on non-router BAUs)
     uint8_t _busMonSeq = 0;                   // rolling status/sequence nibble for L_Busmon.ind
+    bool _busMonAllowed = true;               // false: busmonitor connects refused (product parameter)
     bool _busMonLostPending = false; // a capture was dropped; the next indication carries the Lost bit
     bool _busMonExitPending = false;          // exit-recovery poll running (non-blocking)
     uint32_t _busMonExitStart = 0;

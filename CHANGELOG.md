@@ -1,6 +1,13 @@
 # Changelog
 
 
+## ec/v2.6.7-rc.2 - 2026-12-13
+
+A switch to refuse busmonitor connects on top of rc.1.
+
+* New (`OPENKNX_HW_BUSMON`): `IpTunnelServer::busMonitorAllowed(bool)`, default true; false answers every KNXnet/IP busmonitor `CONNECT_REQUEST` with `E_CONNECTION_OPTION` before a slot is taken or the chip is touched (08_TSSH 5.1.4 p.65-66) and records it in the tunnel history as `TUN_BUSMON` / `END_REJ_LAYER` with the requested layer. Products that never call the setter keep the previous path
+
+
 ## ec/v2.6.7-rc.1 - 2026-11-29
 
 Connect answers on IP devices without tunnelling, the TPUart level 5 and 6 paths and a counter for failed CONNECT_RESPONSE sends on top of beta.4.
