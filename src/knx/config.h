@@ -410,4 +410,7 @@
 #ifndef KNX_SECURITY_PROXY_GRP_KEYS
 #define KNX_SECURITY_PROXY_GRP_KEYS 32 // entries of PID_SECURITY_PROXY_GRP_KEY_TABLE, published as MaxSecureProxyGrpKeyTableSize (AN192 2.3.1.5 p.42)
 #endif
+#if defined(KNX_LTE_ROUTING) && !defined(KNX_SECURITY_PROXY_ZONE_KEYS)
+#define KNX_SECURITY_PROXY_ZONE_KEYS 8 // entries of PID_SECURITY_PROXY_ZONE_KEY_TABLE, published as MaxSecureProxyZoneKeyTableSize (AN192 3.5.1 p.54)
+#endif
 #endif

@@ -39,6 +39,9 @@ static_assert(KNX_TUNNELING <= 16, "KNX_NVM_RECORDS_MAX was measured with KNX_TU
 #endif
 #ifdef KNX_LTE_ROUTING
 static_assert(KNX_LTE_ROUTETABLE_ENTRIES <= 32, "KNX_NVM_RECORDS_MAX was measured with KNX_LTE_ROUTETABLE_ENTRIES 32: measure the records again and raise it");
+#ifdef KNX_SECURITY_PROXY
+static_assert(KNX_SECURITY_PROXY_ZONE_KEYS <= 8, "KNX_NVM_RECORDS_MAX was measured with KNX_SECURITY_PROXY_ZONE_KEYS 8: measure the records again and raise it");
+#endif
 #endif
 #if KNX_FLASH_SIZE > 0
 static_assert(KNX_NVM_RECORDS_ADDR + KNX_NVM_RECORDS_MAX <= KNX_FLASH_SIZE, "the NVM records end behind KNX_FLASH_SIZE");
@@ -67,6 +70,9 @@ Bau091A::Bau091A(Platform& platform)
       _ipParameters(_deviceObj, platform, &_counters),
 #ifdef KNX_LTE_ROUTING
       _lteObj(memory()),
+#ifdef KNX_SECURITY_PROXY
+      _zoneKeys(memory(), _routerObj),
+#endif
 #endif
       _dlLayerPrimary(_deviceObj, _ipParameters, _netLayer.getPrimaryInterface(), _platform, *this,
 #ifdef KNX_TUNNELING
@@ -141,6 +147,10 @@ Bau091A::Bau091A(Platform& platform)
     _routerObjSecondary.appendProperties(proxySecondary, sizeof(proxySecondary) / sizeof(proxySecondary[0]));
     _netLayer.extendedRouting(&_extendedRouting);
     _netLayer.securityProxy(&_securityProxy);
+#ifdef KNX_LTE_ROUTING
+    Property* const zoneProps[] = {_zoneKeys.createProperty()};
+    _lteObj.appendProperties(zoneProps, 1);
+#endif
 #endif
 
     _netLayer.getPrimaryInterface().dataLinkLayer(_dlLayerPrimary);
@@ -198,6 +208,9 @@ Bau091A::Bau091A(Platform& platform)
 #endif
 #ifdef KNX_SECURITY_PROXY
                                             + 1 /* Extended routing */ + 1 /* Security Proxy Group Key Table */
+#ifdef KNX_LTE_ROUTING
+                                            + 1 /* Security Proxy Zone Key Table */
+#endif
 #endif
                                             + 1 /* Segment Coupler */;
     static_assert(kSaveRecords <= MAXSAVE, "more NVM records than MAXSAVE (memory.h)");
@@ -208,6 +221,9 @@ Bau091A::Bau091A(Platform& platform)
     // New records: the NVM layout word changes; an image of a build without them is taken over once, PID 80/82 at 01h, PID 81 empty.
     _memory.addSaveRestore(&_extendedRouting, false);
     _memory.addSaveRestore(&_securityProxy, false); // PID 81: a record of its own, absent from every older image
+#ifdef KNX_LTE_ROUTING
+    _memory.addSaveRestore(&_zoneKeys, false); // PID 53: as PID 81
+#endif
 #endif
 
 #ifdef KNX_TUNNELING
@@ -304,6 +320,9 @@ void Bau091A::doMasterReset(EraseCode eraseCode, uint8_t channel)
 #ifdef KNX_SECURITY_PROXY
     _extendedRouting.masterReset(eraseCode);
     _securityProxy.masterReset(eraseCode);
+#ifdef KNX_LTE_ROUTING
+    _zoneKeys.masterReset(eraseCode);
+#endif
 #endif
 }
 

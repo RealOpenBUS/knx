@@ -171,6 +171,9 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
     RouteRules _routeRules;
 #ifdef KNX_LTE_ROUTING
     LteRoutingTableObject _lteObj; // object type 7, 03_05_01 4.6; mandatory for 091Ah (06 Profiles A.3.1 p.151)
+#ifdef KNX_SECURITY_PROXY
+    ProxyZoneKeyTable _zoneKeys; // PID 53 of the LTE Address Routing Table Object (AN192 2.3.2.2 p.47)
+#endif
 #endif
     IpDataLinkLayer _dlLayerPrimary;
     TpUartDataLinkLayer _dlLayerSecondary;

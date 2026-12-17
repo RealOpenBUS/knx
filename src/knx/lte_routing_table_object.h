@@ -29,6 +29,13 @@ class LteRoutingTableObject : public InterfaceObject
     LoadState loadState() const { return _state; }
     void masterReset(EraseCode eraseCode, uint8_t channel) override;
     void writeProperty(PropertyID id, uint16_t start, uint8_t* data, uint8_t& count) override;
+#if defined(KNX_ACCESS_POLICY) && defined(KNX_SECURITY_PROXY)
+    /** @brief PID 53 00C/00C (AN192 2.3.2.2 p.47); every other property 3FF/0CC. */
+    AccessPolicy accessPolicy(PropertyID id) const override
+    {
+        return id == PID_SECURITY_PROXY_ZONE_KEY_TABLE ? Policy::ToolOnly : Policy::Default;
+    }
+#endif
 
     uint8_t* save(uint8_t* buffer) override;
     const uint8_t* restore(const uint8_t* buffer) override;

@@ -240,6 +240,9 @@ enum PropertyID
     /** LTE Address Routing Table Object (03_05_01 4.6) */
     PID_LTE_ROUTESELECT = 51,
     PID_LTE_ROUTETABLE = 52,
+#ifdef KNX_SECURITY_PROXY
+    PID_SECURITY_PROXY_ZONE_KEY_TABLE = 53,     // AN192 2.3.2.2
+#endif
 #endif
 };
 

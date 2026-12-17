@@ -197,4 +197,99 @@ const uint8_t* SecurityProxy::restore(const uint8_t* buffer)
     return buffer;
 }
 
+#ifdef KNX_LTE_ROUTING
+/** @brief PID_SECURITY_PROXY_ZONE_KEY_TABLE: PDT_GENERIC_20[], access levels 2/2 (AN192 2.3.2.2 p.47); kept by ProxyZoneKeyTable. */
+class ProxyZoneKeyTableProperty : public Property
+{
+  public:
+    explicit ProxyZoneKeyTableProperty(ProxyZoneKeyTable& t)
+        : Property(PID_SECURITY_PROXY_ZONE_KEY_TABLE, true, PDT_GENERIC_20, KNX_SECURITY_PROXY_ZONE_KEYS, ReadLv2 | WriteLv2), _t(t)
+    {}
+    uint8_t read(uint16_t start, uint8_t count, uint8_t* data) const override { return _t.readTable(start, count, data); }
+    uint8_t write(uint16_t start, uint8_t count, const uint8_t* data) override { return _t.writeTable(start, count, data); }
+
+  private:
+    ProxyZoneKeyTable& _t;
+};
+
+ProxyZoneKeyTable::ProxyZoneKeyTable(Memory& memory, RouterObject& primary) : _memory(memory), _router(primary) {}
+
+Property* ProxyZoneKeyTable::createProperty()
+{
+    return new ProxyZoneKeyTableProperty(*this);
+}
+
+bool ProxyZoneKeyTable::active() const
+{
+    return _count != 0 && _router.loadState() == LS_LOADED;
+}
+
+uint8_t ProxyZoneKeyTable::readTable(uint16_t start, uint8_t count, uint8_t* data) const
+{
+    if (start == 0)
+    {
+        pushWord(_count, data);
+        return 1;
+    }
+    if (count == 0 || start > _count || count > _count - start + 1)
+        return 0;
+    memcpy(data, _table[start - 1], count * kEntrySize);
+    return count;
+}
+
+uint8_t ProxyZoneKeyTable::writeTable(uint16_t start, uint8_t count, const uint8_t* data)
+{
+    if (count == 0 || start > KNX_SECURITY_PROXY_ZONE_KEYS || start + count > KNX_SECURITY_PROXY_ZONE_KEYS + 1)
+        return 0;
+    if (start == 0)
+    {
+        // element 0 = 0000h empties the table (default "no elements", AN192 2.3.2.2.4 p.48)
+        if (count != 1 || data[0] != 0 || data[1] != 0)
+            return 0;
+        clear();
+        _memory.scheduleSave();
+        return 1;
+    }
+    memcpy(_table[start - 1], data, count * kEntrySize);
+    if (start + count - 1 > _count)
+        _count = start + count - 1;
+    _memory.scheduleSave();
+    return count;
+}
+
+void ProxyZoneKeyTable::clear()
+{
+    wipeOctets(&_table[0][0], sizeof(_table));
+    _count = 0;
+}
+
+void ProxyZoneKeyTable::masterReset(EraseCode eraseCode)
+{
+    // KNX default by 02h and 07h, a local reset erases the image; 01h, 05h, 06h and a power cycle keep it (AN192 2.3.2.2.6 p.48)
+    if (eraseCode == EraseCode::FactoryReset || eraseCode == EraseCode::FactoryResetWithoutIA)
+        clear();
+}
+
+uint8_t* ProxyZoneKeyTable::save(uint8_t* buffer)
+{
+    buffer = pushWord(_count, buffer);
+    return pushByteArray(&_table[0][0], sizeof(_table), buffer);
+}
+
+const uint8_t* ProxyZoneKeyTable::restore(const uint8_t* buffer)
+{
+    uint16_t count = 0;
+    buffer = popWord(count, buffer);
+    if (count > KNX_SECURITY_PROXY_ZONE_KEYS)
+    {
+        clear(); // out of step: the table stays empty
+        return buffer + sizeof(_table);
+    }
+    buffer = popByteArray(&_table[0][0], sizeof(_table), buffer);
+    _count = count;
+    wipeOctets(&_table[0][0] + count * kEntrySize, (KNX_SECURITY_PROXY_ZONE_KEYS - count) * kEntrySize); // behind the count all zero
+    return buffer;
+}
+#endif
+
 #endif

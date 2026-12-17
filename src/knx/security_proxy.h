@@ -79,4 +79,44 @@ class SecurityProxy : public SaveRestore
     uint16_t _source = 0;
 };
 
+#ifdef KNX_LTE_ROUTING
+static_assert(KNX_SECURITY_PROXY_ZONE_KEYS >= 1 && KNX_SECURITY_PROXY_ZONE_KEYS <= 255, "KNX_SECURITY_PROXY_ZONE_KEYS out of range");
+
+/**
+ * @brief PID_SECURITY_PROXY_ZONE_KEY_TABLE (53) of the LTE Address Routing Table Object (AN192 2.3.2.2 p.47-48), kept as one NVM
+ *        record of its own (2 + 20 * KNX_SECURITY_PROXY_ZONE_KEYS octets).
+ * @details The table decides whether the coupler is Security Proxy for T_Data_Tag_Group (2.2.2.4 p.14-15); a tag group frame is
+ *          not translated with it.
+ */
+class ProxyZoneKeyTable : public SaveRestore
+{
+  public:
+    static constexpr uint8_t kEntrySize = 20; // EFF 1, zone address 2, key 16, Security Settings 1 (AN192 Figure 26 p.47)
+
+    ProxyZoneKeyTable(Memory& memory, RouterObject& primary);
+
+    /** @brief PID 53 of the LTE Address Routing Table Object (AN192 2.2.2.2 p.11). */
+    Property* createProperty();
+    /** @brief Security Proxy for T_Data_Tag_Group: entries and Router Object 1 Loaded (AN192 2.3.2.2.6 p.48). */
+    bool active() const;
+
+    void masterReset(EraseCode eraseCode);
+
+    uint8_t* save(uint8_t* buffer) override;
+    const uint8_t* restore(const uint8_t* buffer) override;
+    uint16_t saveSize() override { return 2 + KNX_SECURITY_PROXY_ZONE_KEYS * kEntrySize; }
+
+  private:
+    friend class ProxyZoneKeyTableProperty;
+    uint8_t readTable(uint16_t start, uint8_t count, uint8_t* data) const;
+    uint8_t writeTable(uint16_t start, uint8_t count, const uint8_t* data);
+    void clear();
+
+    Memory& _memory;
+    RouterObject& _router;
+    uint16_t _count = 0;
+    uint8_t _table[KNX_SECURITY_PROXY_ZONE_KEYS][kEntrySize] = {};
+};
+#endif
+
 #endif
