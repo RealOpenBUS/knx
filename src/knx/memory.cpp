@@ -380,8 +380,9 @@ void Memory::writeMemory()
 
         flashPos = _platform.writeNonVolatileMemory(flashPos, buffer, bufferPos - buffer);
     }
-#ifdef USE_DATASECURE
-    // a shorter stream leaves the end of the previous one behind: the keys of a cleared table would stay in the flash
+#ifdef KNX_NVM_RECORDS_LOCKED
+    // a shorter stream leaves the end of the previous one behind: the keys of a cleared table, or of a build with longer records,
+    // would stay in the flash
     const uint32_t end = recordsEnd();
     memset(buffer, 0xFF, writeBufferSize);
     while (flashPos < end)
@@ -889,7 +890,7 @@ void Memory::writeMemory(uint32_t relativeAddress, size_t size, uint8_t* data)
     const size_t nvmSize = _platform.getNonVolatileMemorySize();
     if (size > nvmSize || relativeAddress > nvmSize - size)
         return;
-#ifdef USE_DATASECURE
+#ifdef KNX_NVM_RECORDS_LOCKED
     if (holdsKeys(relativeAddress, size))
         return; // the records are written by writeMemory() only
 #endif
@@ -924,14 +925,14 @@ uint8_t* Memory::toAbsoluteChecked(uint32_t relativeAddress, size_t size)
     const size_t nvmSize = _platform.getNonVolatileMemorySize();
     if (size > nvmSize || relativeAddress > nvmSize - size)
         return nullptr;
-#ifdef USE_DATASECURE
+#ifdef KNX_NVM_RECORDS_LOCKED
     if (holdsKeys(relativeAddress, size))
         return nullptr;
 #endif
     return toAbsolute(relativeAddress);
 }
 
-#ifdef USE_DATASECURE
+#ifdef KNX_NVM_RECORDS_LOCKED
 bool Memory::holdsKeys(uint32_t relativeAddress, size_t size)
 {
     // a range starting below the records reaches them when it is longer than the gap; an empty range counts as one octet
@@ -943,7 +944,11 @@ bool Memory::holdsKeys(uint32_t relativeAddress, size_t size)
 uint32_t Memory::recordsEnd()
 {
     // the static_asserts of bau091A.cpp and KNX_NVM_RECORDS_MAX keep the fixed tables of mask 091A out of this range
+#ifdef KNX_NVM_RECORDS_WINDOW
+    return KNX_NVM_RECORDS_ADDR + KNX_NVM_RECORDS_WINDOW;
+#else
     return KNX_NVM_RECORDS_ADDR + alignToPageSize(_metadataSize);
+#endif
 }
 #endif
 

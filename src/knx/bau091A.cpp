@@ -27,6 +27,11 @@ static_assert(apart(KNX_NVM_RECORDS_ADDR, KNX_NVM_RECORDS_MAX, KNX_091A_APPLICAT
               "the NVM records overlap the application program (KNX_091A_APPLICATION_PROGRAM_ADDR/_SIZE)");
 static_assert(apart(KNX_091A_APPLICATION_PROGRAM_ADDR, KNX_091A_APPLICATION_PROGRAM_SIZE, kFilterTableAddr, kFilterTableSize),
               "the application program overlaps the filter table 0200h-21FFh");
+#ifdef KNX_NVM_RECORDS_WINDOW
+static_assert(apart(KNX_NVM_RECORDS_ADDR, KNX_NVM_RECORDS_WINDOW, kFilterTableAddr, kFilterTableSize) &&
+                  apart(KNX_NVM_RECORDS_ADDR, KNX_NVM_RECORDS_WINDOW, KNX_091A_APPLICATION_PROGRAM_ADDR, KNX_091A_APPLICATION_PROGRAM_SIZE),
+              "KNX_NVM_RECORDS_WINDOW overlaps the filter table or the application program");
+#endif
 // The tiers of KNX_NVM_RECORDS_MAX were measured with 16 tunnels and 32 LTE route table entries (a limit of the measurement, not
 // of the KNX specification); each one more lengthens the records: measure them again (host case rt-records-fit), raise the tier.
 #ifdef KNX_TUNNELING
@@ -37,6 +42,9 @@ static_assert(KNX_LTE_ROUTETABLE_ENTRIES <= 32, "KNX_NVM_RECORDS_MAX was measure
 #endif
 #if KNX_FLASH_SIZE > 0
 static_assert(KNX_NVM_RECORDS_ADDR + KNX_NVM_RECORDS_MAX <= KNX_FLASH_SIZE, "the NVM records end behind KNX_FLASH_SIZE");
+#ifdef KNX_NVM_RECORDS_WINDOW
+static_assert(KNX_NVM_RECORDS_ADDR + KNX_NVM_RECORDS_WINDOW <= KNX_FLASH_SIZE, "KNX_NVM_RECORDS_WINDOW ends behind KNX_FLASH_SIZE");
+#endif
 static_assert(KNX_091A_APPLICATION_PROGRAM_ADDR + KNX_091A_APPLICATION_PROGRAM_SIZE <= KNX_FLASH_SIZE,
               "the application program ends behind KNX_FLASH_SIZE");
 #endif

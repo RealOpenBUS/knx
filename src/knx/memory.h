@@ -55,6 +55,15 @@ static_assert(KNX_NVM_RECORDS_ADDR_BEFORE % 4 == 0, "KNX_NVM_RECORDS_ADDR_BEFORE
 #else
 #define KNX_NVM_RECORDS_MAX 0x200
 #endif
+#if defined(KNX_NVM_RECORDS_MOVED) || defined(KNX_NVM_RECORDS_GUARD)
+// Every 091A build with its records at KNX_NVM_RECORDS_ADDR keeps them below this end: the largest tier above. Locked and filled with
+// FFh as a whole, so a build with shorter records neither shows nor keeps the keys a longer one left behind them.
+#define KNX_NVM_RECORDS_WINDOW 0xC00
+static_assert(KNX_NVM_RECORDS_MAX <= KNX_NVM_RECORDS_WINDOW, "KNX_NVM_RECORDS_MAX past KNX_NVM_RECORDS_WINDOW: raise the window");
+#endif
+#endif
+#if defined(USE_DATASECURE) || defined(KNX_NVM_RECORDS_WINDOW)
+#define KNX_NVM_RECORDS_LOCKED // no management service reads or writes the records
 #endif
 
 class MemoryBlock
@@ -106,7 +115,7 @@ class Memory
     void readMemory(uint32_t relativeAddress, size_t size, uint8_t* data);
     uint8_t* toAbsolute(uint32_t relativeAddress);
     uint8_t* toAbsoluteChecked(uint32_t relativeAddress, size_t size);
-#ifdef USE_DATASECURE
+#ifdef KNX_NVM_RECORDS_LOCKED
     /**
      * @brief The range reaches into the records of the interface objects, which hold the keys of the Security Interface
      *        Object: no management service reads or writes there (03_05_01 6.3.10.2 p.342, 03_08_09 2.3.1.1 p.37).
@@ -149,8 +158,8 @@ class Memory
     bool imageBefore();
     void clearApiBefore();
 #endif
-#ifdef USE_DATASECURE
-    /** @brief End of the records: KNX_NVM_RECORDS_ADDR plus their size. */
+#ifdef KNX_NVM_RECORDS_LOCKED
+    /** @brief End of the locked range: KNX_NVM_RECORDS_ADDR plus KNX_NVM_RECORDS_WINDOW, else plus the size of the records. */
     uint32_t recordsEnd();
 #endif
     void invalidateHeader();
