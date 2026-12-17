@@ -647,13 +647,18 @@ void NetworkLayerCoupler::routeDataIndividual(AckType ack, uint16_t destination,
         // dropping it left the device acknowledging on layer 2 and then answering nothing.
         // The mask is derived from the address as DataLinkLayer::isRoutedPA() does it, so the two
         // address-derived topology rules cannot contradict each other: x.0.0 area mask, x.y.0 subnet mask.
-        // Not so for a Segment Coupler: there isRoutedPA() follows PID_DA_FILTER_TABLE, this mask does not.
+        // A Segment Coupler takes PID_DA_FILTER_TABLE while it counts, as isRoutedPA() does.
         const uint16_t ownMask = ((ownAddress & 0x0F00) == 0x0) ? 0xF000 : 0xFF00;
         const uint16_t netaddr = ownAddress & ownMask;
         const uint16_t Z = destination & ownMask;
 
         // if destination is not within our scope then send via primary interface, else via secondary interface
         uint8_t destIfidx = (Z != netaddr) ? kPrimaryIfIndex : kSecondaryIfIndex;
+#ifdef KNX_SEGMENT_COUPLER
+        // AN195 Figure 2 p.16: the side of a device address is in PID_DA_FILTER_TABLE, as routed P->S (2.3.3.2.2.2 p.12)
+        if (_couplerType == SegmentCouplerType && _segment->tableLoaded())
+            destIfidx = _segment->routesIndividual(destination, ownAddress, true) ? kSecondaryIfIndex : kPrimaryIfIndex;
+#endif
 
         // 03_03_03 2.4.2.4.1 b: a partner is answered on the interface its request arrived on, whatever its address.
         const uint8_t arrivalIfidx = arrivalInterface(destination);

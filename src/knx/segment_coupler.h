@@ -41,6 +41,8 @@ class SegmentCoupler : public SaveRestore
     Property* createSegmentStatusProperty(uint8_t side);
 
     uint8_t couplerType() const { return _couplerType; }
+    /** @brief Router Object instance 2 is Loaded: PID_DA_FILTER_TABLE counts (AN195 Table 2 p.17). */
+    bool tableLoaded() const { return _loadState == LS_LOADED; }
 
     /** @brief Routing condition of AN195 2.3.3.2.2.2/3 for a frame not addressed to the coupler, Control = PHYS_ROUTE. */
     bool routesIndividual(uint16_t destination, uint16_t ownAddress, bool fromPrimary);
