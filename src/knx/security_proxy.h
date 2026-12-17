@@ -16,6 +16,7 @@ class Memory;
 class DeviceObject;
 class RouterObject;
 class SecureApplicationLayer;
+class ProxyZoneKeyTable;
 
 /**
  * @brief Security Proxy for group communication (AN192 2.2.2.3 p.12-13): PID_SECURITY_PROXY_GRP_KEY_TABLE (81) of the primary
@@ -40,12 +41,16 @@ class SecurityProxy : public SaveRestore
     /** @brief PID 81, primary Router Object only (AN192 2.7.2 p.52). */
     Property* createGroupKeyTableProperty();
 
+    /** @brief PID 53, which makes the coupler Security Proxy for T_Data_Tag_Group; none without KNX_LTE_ROUTING. */
+    void zoneKeys(const ProxyZoneKeyTable* table) { _zoneKeys = table; }
+
     /**
-     * @brief Decision for a T_Data_Group frame the normal routing passes, hop count already decremented.
+     * @brief Decision for a group frame the normal routing passes, hop count already decremented.
      * @param fromPrimary the frame arrived on the primary side
+     * @param lte an LTE-HEE frame, routed by the LTE Address Routing Table: no T_Data_Group
      * @return Translated: frame() and source() hold the frame to send; call sent() after it went out
      */
-    Verdict group(bool fromPrimary, NPDU& npdu, uint16_t source, uint16_t destination);
+    Verdict group(bool fromPrimary, NPDU& npdu, uint16_t source, uint16_t destination, bool lte = false);
     NPDU& frame() { return _frame->npdu(); }
     uint16_t source() const { return _source; }
     /** @brief The translated frame went out: its octets are overwritten. */
@@ -72,6 +77,7 @@ class SecurityProxy : public SaveRestore
     DeviceObject& _deviceObject;
     RouterObject& _router;
     SecureApplicationLayer& _sal;
+    const ProxyZoneKeyTable* _zoneKeys = nullptr;
     uint16_t _count = 0;
     uint8_t _table[KNX_SECURITY_PROXY_GRP_KEYS][kEntrySize] = {};
     alignas(CemiFrame) uint8_t _frameStore[sizeof(CemiFrame)] = {};

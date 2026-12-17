@@ -94,25 +94,28 @@ void SecurityProxy::wipeFrame()
     _frame = nullptr;
 }
 
-SecurityProxy::Verdict SecurityProxy::group(bool fromPrimary, NPDU& npdu, uint16_t source, uint16_t destination)
+SecurityProxy::Verdict SecurityProxy::group(bool fromPrimary, NPDU& npdu, uint16_t source, uint16_t destination, bool lte)
 {
+    APDU& apdu = npdu.frame().apdu();
+    uint8_t* tpdu = apdu.data() - 1; // TPCI octet
+    const uint8_t octets = apdu.length();
+    const bool secured = octets >= 1 && apdu.type() == SecureService;
+    // S-A_Sync_Req or S-A_Sync_Res (SCF service 2 or 3) is not forwarded on a GA (AN192 2.2.2.3 p.12) nor on a TSAP (2.2.2.4 p.15)
+    const bool sync = secured && octets >= 2 && ((apdu.data()[1] & 0x07) == 0x02 || (apdu.data()[1] & 0x07) == 0x03);
+    // T_Data_Tag_Group and LTE-HEE: the Proxy Zone Key Table decides whether the coupler is Security Proxy (AN192 2.3.2.2.6 p.48)
+    if (lte || (tpdu[0] & 0xFC) != 0)
+    {
+#ifdef KNX_LTE_ROUTING
+        if (sync && _zoneKeys != nullptr && _zoneKeys->active())
+            return Verdict::Block;
+#endif
+        return Verdict::Unchanged;
+    }
     // An empty table or a primary Router Object not Loaded: the coupler does not act as Security Proxy (AN192 p.46)
     if (_count == 0 || _router.loadState() != LS_LOADED)
         return Verdict::Unchanged;
-    APDU& apdu = npdu.frame().apdu();
-    uint8_t* tpdu = apdu.data() - 1; // TPCI octet
-    // T_Data_Tag_Group belongs to the Proxy Zone Key Table (AN192 2.2.2.4 p.14), not to this one
-    if ((tpdu[0] & 0xFC) != 0)
-        return Verdict::Unchanged;
-    const uint8_t octets = apdu.length();
-    const bool secured = octets >= 1 && apdu.type() == SecureService;
-    // S-A_Sync on a group address is not forwarded (AN192 p.12)
-    if (secured && octets >= 2)
-    {
-        const uint8_t service = apdu.data()[1] & 0x07;
-        if (service == 0x02 || service == 0x03)
-            return Verdict::Block;
-    }
+    if (sync)
+        return Verdict::Block;
     const uint8_t* e = entry(destination);
     if (e == nullptr)
         return Verdict::Unchanged; // Table 8 cases 2 and 5 p.45

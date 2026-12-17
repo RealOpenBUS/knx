@@ -150,6 +150,7 @@ Bau091A::Bau091A(Platform& platform)
 #ifdef KNX_LTE_ROUTING
     Property* const zoneProps[] = {_zoneKeys.createProperty()};
     _lteObj.appendProperties(zoneProps, 1);
+    _securityProxy.zoneKeys(&_zoneKeys);
 #endif
 #endif
 

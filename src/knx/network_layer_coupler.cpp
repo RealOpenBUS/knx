@@ -492,15 +492,16 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
             return;
         }
     }
-    // Security Proxy (AN192 2.2.2.3 p.12): a routed group frame goes on unchanged, translated or not at all
+    // Security Proxy (AN192 2.2.2.3 p.12, 2.2.2.4 p.14): a routed group frame goes on unchanged, translated or not at all
     bool proxied = false;
-#ifdef KNX_LTE_ROUTING
-    if (_secProxy != nullptr && !proxyFrame && !lteDecided)
-#else
     if (_secProxy != nullptr && !proxyFrame)
-#endif
     {
-        const SecurityProxy::Verdict verdict = _secProxy->group(sourceInterfaceIndex == kPrimaryIfIndex, npdu, source, destination);
+#ifdef KNX_LTE_ROUTING
+        const bool lte = lteDecided;
+#else
+        const bool lte = false;
+#endif
+        const SecurityProxy::Verdict verdict = _secProxy->group(sourceInterfaceIndex == kPrimaryIfIndex, npdu, source, destination, lte);
         if (verdict == SecurityProxy::Verdict::Block)
         {
             if (_counters != nullptr)
