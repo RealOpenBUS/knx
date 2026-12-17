@@ -111,6 +111,8 @@ uint8_t* pushWord(uint16_t w, uint8_t* data);
 uint8_t* pushInt(uint32_t i, uint8_t* data);
 uint8_t* pushByteArray(const uint8_t* src, uint32_t size, uint8_t* data);
 uint16_t getWord(const uint8_t* data);
+/** @brief Overwrites len octets with zero; volatile stores, so the compiler does not drop them as dead. */
+void wipeOctets(uint8_t* data, size_t len);
 uint32_t getInt(const uint8_t* data);
 
 void sixBytesFromUInt64(uint64_t num, uint8_t* toByteArray);

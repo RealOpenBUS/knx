@@ -36,6 +36,14 @@ static void wipeAesCtx(struct AES_ctx* ctx)
         p[i] = 0;
 }
 
+/** @brief Frame for a decrypted APDU: overwritten when it goes out of scope, so no plaintext stays on the stack. */
+class PlainFrame : public CemiFrame
+{
+  public:
+    explicit PlainFrame(uint16_t apduLength) : CemiFrame(apduLength) {}
+    ~PlainFrame() { wipe(); }
+};
+
 SecureApplicationLayer::SecureApplicationLayer(DeviceObject &deviceObj, SecurityInterfaceObject &secIfObj, BusAccessUnit& bau):
     ApplicationLayer(bau),
     _secIfObj(secIfObj),
@@ -68,7 +76,7 @@ void SecureApplicationLayer::dataGroupIndication(HopCountType hopType, Priority 
         // Decrypt secure APDU
         // Somehow ugly that we need to know the size in advance here at this point
         uint16_t plainApduLength = apdu.length() - 3 - 6 - 4; // secureAdsuLength - sizeof(tpci,apci,scf) - sizeof(seqNum) - sizeof(mac)
-        CemiFrame plainFrame(plainApduLength);
+        PlainFrame plainFrame(plainApduLength);
         // Decrypt secure APDU
         if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, true))
         {
@@ -139,7 +147,7 @@ void SecureApplicationLayer::dataGroupConfirm(AckType ack, HopCountType hopType,
         // Decrypt secure APDU
         // Somehow ugly that we need to know the size in advance here at this point
         uint16_t plainApduLength = apdu.length() - 3 - 6 - 4; // secureAdsuLength - sizeof(tpci,apci,scf) - sizeof(seqNum) - sizeof(mac)
-        CemiFrame plainFrame(plainApduLength);
+        PlainFrame plainFrame(plainApduLength);
         // Decrypt secure APDU
         if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, false))
         {
@@ -167,7 +175,7 @@ void SecureApplicationLayer::dataBroadcastIndication(HopCountType hopType, Prior
         // Decrypt secure APDU
         // Somehow ugly that we need to know the size in advance here at this point
         uint16_t plainApduLength = apdu.length() - 3 - 6 - 4; // secureAdsuLength - sizeof(tpci,apci,scf) - sizeof(seqNum) - sizeof(mac)
-        CemiFrame plainFrame(plainApduLength);
+        PlainFrame plainFrame(plainApduLength);
         // Decrypt secure APDU
         if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, true))
         {
@@ -205,7 +213,7 @@ void SecureApplicationLayer::dataBroadcastConfirm(AckType ack, HopCountType hopT
         // Decrypt secure APDU
         // Somehow ugly that we need to know the size in advance here at this point
         uint16_t plainApduLength = apdu.length() - 3 - 6 - 4; // secureAdsuLength - sizeof(tpci,apci,scf) - sizeof(seqNum) - sizeof(mac)
-        CemiFrame plainFrame(plainApduLength);
+        PlainFrame plainFrame(plainApduLength);
         // Decrypt secure APDU
         if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, false))
         {
@@ -232,7 +240,7 @@ void SecureApplicationLayer::dataSystemBroadcastIndication(HopCountType hopType,
         // Decrypt secure APDU
         // Somehow ugly that we need to know the size in advance here at this point
         uint16_t plainApduLength = apdu.length() - 3 - 6 - 4; // secureAdsuLength - sizeof(tpci,apci,scf) - sizeof(seqNum) - sizeof(mac)
-        CemiFrame plainFrame(plainApduLength);
+        PlainFrame plainFrame(plainApduLength);
         // Decrypt secure APDU
         if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, true))
         {
@@ -270,7 +278,7 @@ void SecureApplicationLayer::dataSystemBroadcastConfirm(HopCountType hopType, Pr
         // Decrypt secure APDU
         // Somehow ugly that we need to know the size in advance here at this point
         uint16_t plainApduLength = apdu.length() - 3 - 6 - 4; // secureAdsuLength - sizeof(tpci,apci,scf) - sizeof(seqNum) - sizeof(mac)
-        CemiFrame plainFrame(plainApduLength);
+        PlainFrame plainFrame(plainApduLength);
         // Decrypt secure APDU
         if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, false))
         {
@@ -298,7 +306,7 @@ void SecureApplicationLayer::dataIndividualIndication(HopCountType hopType, Prio
         // Decrypt secure APDU
         // Somehow ugly that we need to know the size in advance here at this point
         uint16_t plainApduLength = apdu.length() - 3 - 6 - 4; // secureAdsuLength - sizeof(tpci,apci,scf) - sizeof(seqNum) - sizeof(mac)
-        CemiFrame plainFrame(plainApduLength);
+        PlainFrame plainFrame(plainApduLength);
         // Decrypt secure APDU
         if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, true))
         {
@@ -336,7 +344,7 @@ void SecureApplicationLayer::dataIndividualConfirm(AckType ack, HopCountType hop
         // Decrypt secure APDU
         // Somehow ugly that we need to know the size in advance here at this point
         uint16_t plainApduLength = apdu.length() - 3 - 6 - 4; // secureAdsuLength - sizeof(tpci,apci,scf) - sizeof(seqNum) - sizeof(mac)
-        CemiFrame plainFrame(plainApduLength);
+        PlainFrame plainFrame(plainApduLength);
         // Decrypt secure APDU
         if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, false))
         {
@@ -367,7 +375,7 @@ void SecureApplicationLayer::dataConnectedIndication(Priority priority, uint16_t
         // Decrypt secure APDU
         // Somehow ugly that we need to know the size in advance here at this point
         uint16_t plainApduLength = apdu.length() - 3 - 6 - 4; // secureAdsuLength - sizeof(tpci,apci,scf) - sizeof(seqNum) - sizeof(mac)
-        CemiFrame plainFrame(plainApduLength);
+        PlainFrame plainFrame(plainApduLength);
         // Decrypt secure APDU
         if (decodeSecureApdu(apdu, plainFrame.apdu(), secCtrl, true))
         {

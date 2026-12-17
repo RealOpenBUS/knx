@@ -275,6 +275,11 @@ const uint8_t* CemiFrame::data() const
     return _data;
 }
 
+void CemiFrame::wipe()
+{
+    wipeOctets(buffer, sizeof(buffer));
+}
+
 uint16_t CemiFrame::dataLength()
 {
     return _length;

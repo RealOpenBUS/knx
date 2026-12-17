@@ -17,14 +17,6 @@ static constexpr uint8_t kAuth = 0x01;    // Security Flags: auth
 static constexpr uint8_t kConfAuth = 0x03; // conf and auth
 static constexpr uint8_t kSecureOverhead = 13; // APCI octet, SCF, SeqNr 6, TPCI octet of the plain APDU, MAC 4 (03_03_07 Figure 103/104 p.147-148)
 
-/** @brief Overwrites len octets; volatile so the stores are not dropped. */
-static void wipe(uint8_t* p, size_t len)
-{
-    volatile uint8_t* v = p;
-    for (size_t i = 0; i < len; i++)
-        v[i] = 0;
-}
-
 /** @brief PID_SECURITY_PROXY_GRP_KEY_TABLE: PDT_GENERIC_19[], access levels 2/2 (AN192 2.3.1.5 p.42); kept by SecurityProxy. */
 class ProxyGroupKeyTableProperty : public Property
 {
@@ -92,13 +84,13 @@ const uint8_t* SecurityProxy::entry(uint16_t groupAddress) const
 
 void SecurityProxy::clear()
 {
-    wipe(&_table[0][0], sizeof(_table));
+    wipeOctets(&_table[0][0], sizeof(_table));
     _count = 0;
 }
 
 void SecurityProxy::wipeFrame()
 {
-    wipe(_frameStore, sizeof(_frameStore));
+    wipeOctets(_frameStore, sizeof(_frameStore));
     _frame = nullptr;
 }
 
@@ -201,7 +193,7 @@ const uint8_t* SecurityProxy::restore(const uint8_t* buffer)
     }
     buffer = popByteArray(&_table[0][0], sizeof(_table), buffer);
     _count = count;
-    wipe(&_table[count][0], (KNX_SECURITY_PROXY_GRP_KEYS - count) * kEntrySize); // behind the count all zero (writeTable())
+    wipeOctets(&_table[count][0], (KNX_SECURITY_PROXY_GRP_KEYS - count) * kEntrySize); // behind the count all zero (writeTable())
     return buffer;
 }
 

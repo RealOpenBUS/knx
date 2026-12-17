@@ -41,6 +41,8 @@ class CemiFrame
     uint8_t* data();
     const uint8_t* data() const; // read-only access for a const CemiFrame& (e.g. the IP encoders) -> lets them take the frame by const reference instead of by value (avoids a per-frame full-frame copy)
     uint16_t dataLength();
+    /** @brief Overwrites the own storage of the frame (apduLength constructor); its octets are gone. */
+    void wipe();
 
     FrameFormat frameType() const;
     void frameType(FrameFormat value);

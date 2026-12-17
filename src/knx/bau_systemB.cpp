@@ -813,6 +813,7 @@ void BauSystemB::propertyValueReadIndication(Priority priority, HopCountType hop
     
     applicationLayer().propertyValueReadResponse(AckRequested, priority, hopType, asap, secCtrl, objectIndex, propertyId, elementCount,
                                         startIndex, data, size);
+    wipeOctets(data, sizeof(data)); // a key table read leaves no key on the stack
 }
 
 void BauSystemB::propertyValueExtReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, ObjectType objectType, uint16_t objectInstance,
@@ -867,6 +868,7 @@ void BauSystemB::propertyValueExtReadIndication(Priority priority, HopCountType 
 
     applicationLayer().propertyValueExtReadResponse(AckRequested, priority, hopType, asap, secCtrl, objectType, objectInstance, propertyId, elementCount,
                                            startIndex, data, size);
+    wipeOctets(data, sizeof(data)); // a key table read leaves no key on the stack
 }
 
 bool BauSystemB::functionPropertyLocal(bool isCommand, ObjectType objectType, uint8_t objectInstance, uint8_t propertyId,

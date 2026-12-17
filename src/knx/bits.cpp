@@ -72,6 +72,13 @@ uint8_t* pushInt(uint32_t i, uint8_t* data)
     return data;
 }
 
+void wipeOctets(uint8_t* data, size_t len)
+{
+    volatile uint8_t* v = data;
+    for (size_t i = 0; i < len; i++)
+        v[i] = 0;
+}
+
 uint8_t* pushByteArray(const uint8_t* src, uint32_t size, uint8_t* data)
 {
     for (uint32_t i = 0; i < size; i++)

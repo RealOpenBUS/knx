@@ -1188,6 +1188,7 @@ void ApplicationLayer::propertyDataSend(ApduType type, AckType ack, Priority pri
         memcpy(apduData, data, length);
 
     individualSend(ack, hopType, priority, asap, apdu, secCtrl);
+    frame.wipe(); // the plain response of a key table read
 }
 
 void ApplicationLayer::propertyExtDataSend(ApduType type, AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl& secCtrl,
@@ -1212,6 +1213,7 @@ void ApplicationLayer::propertyExtDataSend(ApduType type, AckType ack, Priority 
         memcpy(apduData+8, data, length);
 
     individualSend(ack, hopType, priority, asap, apdu, secCtrl);
+    frame.wipe(); // the plain response of a key table read
 }
 
 void ApplicationLayer::groupValueSend(ApduType type, AckType ack, uint16_t asap, Priority priority, HopCountType hopType, const SecurityControl &secCtrl,
