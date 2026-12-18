@@ -88,8 +88,41 @@ BauSystemB::BauSystemB(Platform& platform): _memory(platform, _deviceObj),
 
 void BauSystemB::readMemory()
 {
+#if defined(USE_DATASECURE) || defined(KNX_IP_SECURE)
+    _nvmErased = nvmBlank();
+#endif
     _memory.readMemory();
 }
+
+#if defined(USE_DATASECURE) || defined(KNX_IP_SECURE)
+bool BauSystemB::nvmBlank()
+{
+    // with KNX_FLASH_CALLBACK the mapped flash itself: a write that did not reach the flash counts as not written
+    const uint8_t* nvm = _platform.getNonVolatileMemoryStart();
+    const size_t size = nvm != nullptr ? _platform.getNonVolatileMemorySize() : 0;
+    bool blank = size > 0;
+    for (size_t i = 0; i < size && blank; i++)
+        blank = nvm[i] == 0xFF;
+    return blank;
+}
+
+void BauSystemB::factoryResetIfErased()
+{
+    if (!_nvmErased)
+        return;
+    resetAndWrite(0x02);
+    // no knx image written (writeMemory() refused it, or the flash write failed): a restart would reset again on every start
+    if (nvmBlank())
+    {
+        println("NVM still erased after the factory reset -- no restart");
+        return;
+    }
+#ifdef KNX_TCP
+    beforePlatformRestart();
+#endif
+    _platform.restart();
+}
+#endif
 
 void BauSystemB::writeMemory()
 {
@@ -550,6 +583,15 @@ void BauSystemB::restartRequestIndication(Priority priority, HopCountType hopTyp
 
 void BauSystemB::remoteResetIndication(uint8_t command)
 {
+    resetAndWrite(command);
+#ifdef KNX_TCP
+    beforePlatformRestart();
+#endif
+    _platform.restart();
+}
+
+void BauSystemB::resetAndWrite(uint8_t command)
+{
 #ifdef USE_DATASECURE
     beforeSecureRestart();
 #endif
@@ -559,10 +601,6 @@ void BauSystemB::remoteResetIndication(uint8_t command)
     if (command == 0x02)
         doMasterReset(EraseCode::FactoryReset, 0);
     _memory.writeMemory(); // also a remote configuration whose save is still due (IpDataLinkLayer::remoteSave())
-#ifdef KNX_TCP
-    beforePlatformRestart();
-#endif
-    _platform.restart();
 }
 
 void BauSystemB::remoteConfigurationWritten()

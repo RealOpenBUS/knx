@@ -29,6 +29,15 @@ class BauSystemB : protected BusAccessUnit
     void readMemory();
     void writeMemory();
     void addSaveRestore(SaveRestore* obj);
+#if defined(USE_DATASECURE) || defined(KNX_IP_SECURE)
+    /** @brief Every NVM octet was FFh at readMemory(): erased, or never written. */
+    bool nvmErased() const { return _nvmErased; }
+    /**
+     * @brief Master Reset 02h (as M_Reset 02h) when readMemory() found the NVM erased; called after the application loaded what
+     *        it keeps outside the NVM. Restarts only when the knx image left the NVM no longer erased.
+     */
+    void factoryResetIfErased();
+#endif
 
     bool restartRequest(uint16_t asap, const SecurityControl secCtrl);
 #ifdef USE_DATASECURE
@@ -295,6 +304,12 @@ class BauSystemB : protected BusAccessUnit
     uint32_t _selfResetAt = 0;
     EraseCode _selfResetErase = EraseCode::Void;
     uint8_t _selfResetChannel = 0;
+#if defined(USE_DATASECURE) || defined(KNX_IP_SECURE)
+    bool _nvmErased = false; // every NVM octet FFh at readMemory(): erased, or never written
+    bool nvmBlank();         // every NVM octet FFh now
+#endif
+    /** @brief The steps of remoteResetIndication() before the platform restart: hooks, Master Reset 02h if asked, knx image. */
+    void resetAndWrite(uint8_t command);
 #ifdef OPENKNX_FTC_CLIENT
     void (*_ftcResponseCb)(uint16_t pa, uint8_t objectIndex, uint8_t propertyId, uint8_t* data, uint8_t length) = nullptr;
     void (*_ftcDdCb)(uint16_t pa, uint8_t descriptorType, const uint8_t* data) = nullptr;
