@@ -41,6 +41,9 @@ static_assert(KNX_NVM_RECORDS_ADDR % 4 == 0, "KNX_NVM_RECORDS_ADDR: the records 
 static_assert(KNX_NVM_RECORDS_ADDR_BEFORE % 4 == 0, "KNX_NVM_RECORDS_ADDR_BEFORE: the records started on a 4 octet boundary");
 #endif
 #endif
+#if MASK_VERSION != 0x091A && defined(USE_DATASECURE)
+#undef KNX_NVM_RECORDS_WINDOW // Data Secure locks its own records; the window of its release build would cut into its tables
+#endif
 #if MASK_VERSION == 0x091A
 // Most octets the records of mask 091A may take; Memory refuses longer records, bau091A.cpp keeps them off the fixed tables.
 // Host router builds measure 1854 octets with USE_DATASECURE (full key tables), 530 with KNX_LTE_ROUTING and 364 to 440 without.
@@ -60,6 +63,15 @@ static_assert(KNX_NVM_RECORDS_ADDR_BEFORE % 4 == 0, "KNX_NVM_RECORDS_ADDR_BEFORE
 // FFh as a whole, so a build with shorter records neither shows nor keeps the keys a longer one left behind them.
 #define KNX_NVM_RECORDS_WINDOW 0xC00
 static_assert(KNX_NVM_RECORDS_MAX <= KNX_NVM_RECORDS_WINDOW, "KNX_NVM_RECORDS_MAX past KNX_NVM_RECORDS_WINDOW: raise the window");
+#endif
+#elif defined(KNX_NVM_RECORDS_WINDOW)
+// Set by the build where a firmware for the same hardware with longer records (Data Secure) may have stored before: the window is locked
+// and filled with FFh as on mask 091A, bounds the records and holds no table; the tables start behind it.
+#define KNX_NVM_RECORDS_MAX KNX_NVM_RECORDS_WINDOW
+#define KNX_NVM_TABLES_BEHIND_WINDOW
+static_assert(KNX_NVM_RECORDS_WINDOW % 4 == 0, "KNX_NVM_RECORDS_WINDOW: the tables start on a 4 octet boundary");
+#if KNX_FLASH_SIZE > 0
+static_assert(KNX_NVM_RECORDS_ADDR + KNX_NVM_RECORDS_WINDOW < KNX_FLASH_SIZE, "KNX_NVM_RECORDS_WINDOW leaves no room for the tables");
 #endif
 #endif
 #if defined(USE_DATASECURE) || defined(KNX_NVM_RECORDS_WINDOW)
@@ -168,6 +180,10 @@ class Memory
     void copyBackwards(uint8_t* from, uint8_t* to, size_t size);
     bool pushTablesAbove(uint8_t* end);
     void moveTablesAbove(uint8_t* end);
+#ifdef KNX_NVM_TABLES_BEHIND_WINDOW
+    void moveBehindWindow(uint8_t* end);
+    bool _apiLast = false; // the next writeMemory() writes the api word after the records (set by moveBehindWindow())
+#endif
 
     void readEraseBlockToBuffer(uint32_t blockNum);
     uint8_t* eraseBlockStart(uint32_t blockNum);

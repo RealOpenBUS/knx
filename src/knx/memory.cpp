@@ -37,11 +37,16 @@ void Memory::readMemory()
     // An empty free list makes allocMemory() return nullptr, answered with E_MAX_TABLE_LENGTH_EXEEDED.
     size_t metadataBlockSize = alignToPageSize(_metadataSize);
     uint8_t* const recordsStart = flashStart + KNX_NVM_RECORDS_ADDR;
+#ifdef KNX_NVM_TABLES_BEHIND_WINDOW
+    const size_t tablesStart = MAX(metadataBlockSize, (size_t)KNX_NVM_RECORDS_WINDOW); // longer records are refused below
+#else
+    const size_t tablesStart = metadataBlockSize;
+#endif
 
-    if (KNX_NVM_RECORDS_ADDR + metadataBlockSize >= flashSize)
+    if (KNX_NVM_RECORDS_ADDR + tablesStart >= flashSize)
     {
         print("metadata block of ");
-        print((uint32_t)metadataBlockSize);
+        print((uint32_t)tablesStart);
         print(" bytes does not fit the NVM of ");
         print((uint32_t)flashSize);
         println(" bytes -- nothing is restored and no memory is managed");
@@ -57,7 +62,7 @@ void Memory::readMemory()
     printHex("RESTORED ", recordsStart, _metadataSize);
 #endif
 
-    _freeList = new MemoryBlock(recordsStart + metadataBlockSize, flashSize - KNX_NVM_RECORDS_ADDR - metadataBlockSize);
+    _freeList = new MemoryBlock(recordsStart + tablesStart, flashSize - KNX_NVM_RECORDS_ADDR - tablesStart);
 #ifdef KNX_NVM_RECORDS_MAX
     if (metadataBlockSize > KNX_NVM_RECORDS_MAX)
     {
@@ -235,6 +240,18 @@ void Memory::readMemory()
             unloadAndFill(_tableObjects[i]);
 #endif
     }
+#ifdef KNX_NVM_TABLES_BEHIND_WINDOW
+    // Tables of a build without the window lie in it: moved behind it, stored (the store fills the window with FFh), started again
+    for (MemoryBlock* b = legacy ? nullptr : _usedList; b != nullptr; b = b->next)
+        if (b->address < recordsStart + tablesStart)
+        {
+            moveBehindWindow(recordsStart + tablesStart);
+            writeMemory();
+            println("NVM: tables moved behind the record window");
+            _platform.restart(); // the tables cached their old place
+            return;
+        }
+#endif
 
     if (legacy)
     {
@@ -257,9 +274,13 @@ void Memory::readMemory()
             }
 #endif
         // The grown metadata block now reaches into what the legacy image used for tables.
-        uint8_t* metadataEnd = recordsStart + metadataBlockSize;
+        uint8_t* metadataEnd = recordsStart + tablesStart;
         reserveBelow(metadataEnd);
+#ifdef KNX_NVM_TABLES_BEHIND_WINDOW
+        moveBehindWindow(metadataEnd);
+#else
         moveTablesAbove(metadataEnd);
+#endif
         writeMemory();
 #if MASK_VERSION == 0x091A
         if (versionCheck == FlashTablesInvalid)
@@ -345,6 +366,8 @@ void Memory::writeMemory()
 #ifdef KNX_NVM_RECORDS_MOVED
     // Moving the records: the api word goes last, an image cut short keeps FFFFh there and is not taken for a complete one.
     bufferPos = pushWord(_imageMoved ? 0xFFFF : _deviceObject.apiVersion, bufferPos);
+#elif defined(KNX_NVM_TABLES_BEHIND_WINDOW)
+    bufferPos = pushWord(_apiLast ? 0xFFFF : _deviceObject.apiVersion, bufferPos); // as above, after the tables moved behind the window
 #else
     bufferPos = pushWord(_deviceObject.apiVersion, bufferPos);
 #endif
@@ -399,6 +422,16 @@ void Memory::writeMemory()
     // only now, with the records complete: a cut before this keeps the image at KNX_NVM_RECORDS_ADDR_BEFORE, and the start unconfigured
     if (imageBefore())
         clearApiBefore();
+#endif
+#ifdef KNX_NVM_TABLES_BEHIND_WINDOW
+    if (_apiLast)
+    {
+        uint8_t api[2];
+        pushWord(_deviceObject.apiVersion, api); // clears bits of FFFFh only: programmed without an erase
+        _platform.writeNonVolatileMemory(KNX_NVM_RECORDS_ADDR, api, sizeof(api));
+        _platform.commitNonVolatileMemory();
+        _apiLast = false;
+    }
 #endif
 #ifdef KNX_NVM_RECORDS_MOVED
     if (_imageMoved)
@@ -798,6 +831,30 @@ void Memory::moveTablesAbove(uint8_t* end)
         delete old;
     }
 }
+
+#ifdef KNX_NVM_TABLES_BEHIND_WINDOW
+/**
+ * @brief moveTablesAbove() with the header cleared first, FFh in every octet behind the records that no table holds (committed
+ *        before the move reads the flash), and the api word written last by the next writeMemory().
+ * @note A move may erase a sector the old header still points into, and it would carry pad octets and gaps of the window along.
+ */
+void Memory::moveBehindWindow(uint8_t* end)
+{
+    invalidateHeader();
+    _apiLast = true;
+    uint8_t ff = 0xFF;
+    for (uint8_t* p = toAbsolute(KNX_NVM_RECORDS_ADDR + alignToPageSize(_metadataSize)); p < toAbsolute(memorySize()); p++)
+    {
+        bool table = false;
+        for (int i = 0; i < _tableObjCount; i++)
+            table = table || (_tableObjects[i]->_data != nullptr && p >= _tableObjects[i]->_data && p < _tableObjects[i]->_data + _tableObjects[i]->_size);
+        if (!table)
+            _platform.writeNonVolatileMemory(toRelative(p), &ff, 1);
+    }
+    _platform.commitNonVolatileMemory();
+    moveTablesAbove(end);
+}
+#endif
 
 size_t Memory::memorySize()
 {
