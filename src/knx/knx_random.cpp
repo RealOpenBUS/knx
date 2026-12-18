@@ -56,8 +56,8 @@ namespace KnxRandom
         uint8_t nonce[16];
         if (!entropy(entropyInput, sizeof(entropyInput)) || !entropy(nonce, sizeof(nonce)))
         {
-            memset(entropyInput, 0, sizeof(entropyInput));
-            memset(nonce, 0, sizeof(nonce));
+            KnxCrypto::secureZero(entropyInput, sizeof(entropyInput));
+            KnxCrypto::secureZero(nonce, sizeof(nonce));
             return false;
         }
 
@@ -80,10 +80,10 @@ namespace KnxRandom
         _instantiated = true;
         _eventCount = 0;
 
-        memset(entropyInput, 0, sizeof(entropyInput));
-        memset(nonce, 0, sizeof(nonce));
-        memset(seed, 0, sizeof(seed));
-        memset(pers, 0, sizeof(pers));
+        KnxCrypto::secureZero(entropyInput, sizeof(entropyInput));
+        KnxCrypto::secureZero(nonce, sizeof(nonce));
+        KnxCrypto::secureZero(seed, sizeof(seed));
+        KnxCrypto::secureZero(pers, sizeof(pers));
         return true;
     }
 
@@ -107,7 +107,7 @@ namespace KnxRandom
         const bool haveFresh = entropy(fresh, sizeof(fresh));
         drbg().reseed(haveFresh ? fresh : reinterpret_cast<const uint8_t*>(_events), haveFresh ? sizeof(fresh) : sizeof(_events),
                       reinterpret_cast<const uint8_t*>(_events), sizeof(_events));
-        memset(fresh, 0, sizeof(fresh));
+        KnxCrypto::secureZero(fresh, sizeof(fresh));
     }
 
     void reset()
