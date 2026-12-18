@@ -35,7 +35,8 @@ namespace ProvisioningSlot
      */
     ProvisioningState parse(const uint8_t* slot, const uint8_t* deviceSerial, uint8_t* serialOut, uint8_t* fdskOut);
 
-    /** @brief Reads the slot, sets serial number and FDSK, or no FDSK; call once before readMemory(). */
+    /** @brief Reads the slot, sets serial number and FDSK, or no FDSK; call once before readMemory().
+     *  With the crypto facade it also sets the DRBG seed source (knx_random.h) to the seed of a valid version 02h slot. */
     ProvisioningState apply(Platform& platform, DeviceObject& deviceObject);
 
     /** @brief Result of the last apply(). */

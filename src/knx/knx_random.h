@@ -27,7 +27,8 @@ namespace KnxRandom
     void platform(Platform* platform);
     /** @brief Entropy source that takes precedence over the platform (host cases); nullptr removes it. */
     void entropySourceOverride(EntropySource source);
-    /** @brief Hook for the provisioning-slot seed; not wired yet, so the personalization is the serial number only. */
+    /** @brief Source of the provisioning-slot seed, set by ProvisioningSlot::apply(); without it or without a seed the
+     *  personalization is the serial number only. */
     void provisioningSeedSource(ProvisioningSeedSource source);
 
     /** @brief Seeds the DRBG once: 32 octets entropy, 16 octets nonce, personalization = serial (+ slot seed). */

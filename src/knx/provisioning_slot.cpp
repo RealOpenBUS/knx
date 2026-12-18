@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "device_object.h"
+#include "knx_random.h"
 #include "security_interface_object.h"
 
 namespace ProvisioningSlot
@@ -18,6 +19,10 @@ namespace ProvisioningSlot
     namespace
     {
         ProvisioningState _state = ProvisioningState::NotRead;
+#ifdef KNX_CRYPTO_AVAILABLE
+        Platform* _platform = nullptr;
+        DeviceObject* _deviceObject = nullptr;
+#endif
 
         /** @brief CRC-16/CCITT-FALSE: polynomial 1021h, init FFFFh, no reflection, xorout 0000h. */
         uint16_t crc16(const uint8_t* data, size_t length)
@@ -39,6 +44,24 @@ namespace ProvisioningSlot
             while (length--)
                 *p++ = 0;
         }
+
+#ifdef KNX_CRYPTO_AVAILABLE
+        /** @brief DRBG seed source: octets 28-43 of a version 02h slot that parse() accepts; false for any other slot. */
+        bool slotSeed(uint8_t seed[16])
+        {
+            uint8_t slot[kHeaderSize];
+            uint8_t serial[6];
+            uint8_t fdsk[16];
+            const uint8_t* deviceSerial = _deviceObject->propertyData(PID_SERIAL_NUMBER);
+            const bool ok = deviceSerial != nullptr && _platform->readProvisioningSlot(slot, sizeof(slot)) &&
+                            parse(slot, deviceSerial, serial, fdsk) == ProvisioningState::Provisioned && slot[4] == 0x02;
+            if (ok)
+                memcpy(seed, slot + 28, 16);
+            wipe(slot, sizeof(slot));
+            wipe(fdsk, sizeof(fdsk));
+            return ok;
+        }
+#endif
     }
 
     ProvisioningState parse(const uint8_t* slot, const uint8_t* deviceSerial, uint8_t* serialOut, uint8_t* fdskOut)
@@ -94,6 +117,12 @@ namespace ProvisioningSlot
         wipe(slot, sizeof(slot));
         wipe(fdsk, sizeof(fdsk));
         _state = result;
+#ifdef KNX_CRYPTO_AVAILABLE
+        // device-specific DRBG seed (03_08_09 2.2.4.1 p.36): the slot is read and checked again when the DRBG is seeded
+        _platform = &platform;
+        _deviceObject = &deviceObject;
+        KnxRandom::provisioningSeedSource(slotSeed);
+#endif
         return result;
     }
 
