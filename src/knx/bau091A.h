@@ -63,6 +63,17 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
     RouteLoopGuard& getRouteLoopGuard() { return _netLayer.routeLoopGuard(); }
 #endif
 
+#ifdef KNX_SECURITY_PROXY
+    /** @brief Security Proxy state and counters, for diagnostics; no key leaves through it. */
+    const SecurityProxy& getSecurityProxy() const { return _securityProxy; }
+    /** @brief PID 80 and 82 of both sides, for diagnostics. */
+    const ExtendedRouting& getExtendedRouting() const { return _extendedRouting; }
+#ifdef KNX_LTE_ROUTING
+    /** @brief PID 53 state, for diagnostics; no key leaves through it. */
+    const ProxyZoneKeyTable& getProxyZoneKeys() const { return _zoneKeys; }
+#endif
+#endif
+
     /** @brief Extra routing rules: ETS rules from PID_CUSTOM_ROUTE_RULES and the temporary ones. Main loop only. */
     RouteRules& getRouteRules() { return _routeRules; }
 

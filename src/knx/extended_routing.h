@@ -55,6 +55,11 @@ class ExtendedRouting : public SaveRestore
      */
     bool routes(Side to, FrameClass cls, uint16_t source, uint16_t destination) const;
 
+    /** @brief PTP_ROUTE of PID 80 of a side: kBlock or kRule (AN192 2.3.1.1 p.22-23). */
+    uint8_t ptpRoute(Side side) const { return _ptp[(uint8_t)side] & 0x03; }
+    /** @brief BC_ROUTE of PID 82 of a side: kBlock or kRule (AN192 2.3.1.2 p.24-25). */
+    uint8_t bcRoute(Side side) const { return _bc[(uint8_t)side] & 0x03; }
+
     /** @brief Ends expired white lists and temporary modes; loop context. */
     void loop();
     void masterReset(EraseCode eraseCode);

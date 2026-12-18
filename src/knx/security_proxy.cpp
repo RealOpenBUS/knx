@@ -94,6 +94,30 @@ void SecurityProxy::wipeFrame()
     _frame = nullptr;
 }
 
+bool SecurityProxy::active() const
+{
+    return _count != 0 && _router.loadState() == LS_LOADED;
+}
+
+uint8_t SecurityProxy::sides() const
+{
+    uint8_t s = 0;
+    for (uint16_t i = 0; i < _count; i++)
+    {
+        if (_table[i][0] == 0 && _table[i][1] == 0)
+            continue; // a gap (writeTable())
+        const uint8_t sec = _table[i][kEntrySize - 1] & (kSecPrim | kSecSec);
+        s |= sec == kSecPrim ? 0x01 : sec == kSecSec ? 0x02 : 0x04;
+    }
+    return s;
+}
+
+SecurityProxy::Verdict SecurityProxy::block(Drop why, bool fromPrimary)
+{
+    count(_dropped[why][fromPrimary ? 1 : 0]);
+    return Verdict::Block;
+}
+
 SecurityProxy::Verdict SecurityProxy::group(bool fromPrimary, NPDU& npdu, uint16_t source, uint16_t destination, bool lte)
 {
     APDU& apdu = npdu.frame().apdu();
@@ -107,15 +131,15 @@ SecurityProxy::Verdict SecurityProxy::group(bool fromPrimary, NPDU& npdu, uint16
     {
 #ifdef KNX_LTE_ROUTING
         if (sync && _zoneKeys != nullptr && _zoneKeys->active())
-            return Verdict::Block;
+            return block(DropSync, fromPrimary);
 #endif
         return Verdict::Unchanged;
     }
     // An empty table or a primary Router Object not Loaded: the coupler does not act as Security Proxy (AN192 p.46)
-    if (_count == 0 || _router.loadState() != LS_LOADED)
+    if (!active())
         return Verdict::Unchanged;
     if (sync)
-        return Verdict::Block;
+        return block(DropSync, fromPrimary);
     const uint8_t* e = entry(destination);
     if (e == nullptr)
         return Verdict::Unchanged; // Table 8 cases 2 and 5 p.45
@@ -124,22 +148,22 @@ SecurityProxy::Verdict SecurityProxy::group(bool fromPrimary, NPDU& npdu, uint16
     const bool txSecure = (settings & (fromPrimary ? kSecSec : kSecPrim)) != 0;
     // Rule p.44: identical settings on both sides are a configuration mistake. Table 8 cases 3.2 and 4.1 p.45.
     if (rxSecure == txSecure || rxSecure != secured)
-        return Verdict::Block;
+        return block(DropSetting, fromPrimary);
     // auth or conf and auth; 00b and 10b secure nothing (EXAMPLE 5 p.46)
     const uint8_t flags = settings & 0x03;
     if (flags != kAuth && flags != kConfAuth)
-        return Verdict::Block;
+        return block(DropSetting, fromPrimary);
     if (!secured)
     {
         // Table 8 case 3.1: secured with the proxy's IA and its own SeqNr (AN192 p.13)
         if (octets + kSecureOverhead > MAX_APDU_OCTET_COUNT)
-            return Verdict::Block;
+            return block(DropSeal, fromPrimary);
         _frame = new (_frameStore) CemiFrame(octets + kSecureOverhead);
         if (!_sal.proxySealGroup(destination, tpdu, (uint8_t)(octets + 1), e + 2, flags == kConfAuth ? DataSecurity::AuthConf : DataSecurity::Auth,
                                  _frame->apdu().data() - 1))
         {
             wipeFrame();
-            return Verdict::Block;
+            return block(DropSeal, fromPrimary);
         }
         _source = _deviceObject.individualAddress();
     }
@@ -148,21 +172,22 @@ SecurityProxy::Verdict SecurityProxy::group(bool fromPrimary, NPDU& npdu, uint16
         // The reception validation of the S-AL applies (AN192 p.12): its length check first, which counts a frame too short to be
         // secure; after it the frame holds an SCF and more than kSecureOverhead octets.
         if (!_sal.proxyLengthValid(apdu))
-            return Verdict::Block;
+            return block(DropAuth, fromPrimary);
         // Table 8 case 4.2: the SAI has to match the Security Flags (AN192 p.12)
         if (((apdu.data()[1] >> 4) & 0x07) != (flags == kConfAuth ? 1 : 0))
-            return Verdict::Block;
+            return block(DropSetting, fromPrimary);
         _frame = new (_frameStore) CemiFrame(octets - kSecureOverhead);
         uint8_t* out = _frame->apdu().data() - 1;
         if (!_sal.proxyOpenGroup(apdu, e + 2, out))
         {
             wipeFrame(); // A+C: the plaintext is written before the MAC is checked
-            return Verdict::Block;
+            return block(DropAuth, fromPrimary);
         }
         out[0] &= 0x03; // T_Data_Group; the plain TPCI octet keeps the APCI bits only
         _source = source;
     }
     _frame->npdu().hopCount(npdu.hopCount());
+    count(_translated[fromPrimary ? 1 : 0]);
     return Verdict::Translated;
 }
 

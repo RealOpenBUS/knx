@@ -34,6 +34,15 @@ class SecurityProxy : public SaveRestore
         Block,
         Translated
     };
+    /** @brief Why group() blocked a frame. */
+    enum Drop : uint8_t
+    {
+        DropSync,    // S-A_Sync on a group or tag group address (AN192 2.2.2.3 p.12, 2.2.2.4 p.15)
+        DropAuth,    // reception validation failed: length, sender, SeqNr or MAC (AN192 p.12, 03_03_07 5.3.1 p.156)
+        DropSetting, // the frame does not fit the Security Settings of its entry (AN192 p.12, Rule p.44, Table 8 cases 3.2 and 4.1 p.45)
+        DropSeal,    // not secured: too long, or no Sequence Number Sending (AN192 p.13)
+        DropReasons
+    };
     static constexpr uint8_t kEntrySize = 19; // GA 2, key 16, Security Settings 1 (AN192 Figure 24 p.42)
 
     SecurityProxy(Memory& memory, DeviceObject& deviceObject, RouterObject& primary, SecureApplicationLayer& sal);
@@ -56,6 +65,17 @@ class SecurityProxy : public SaveRestore
     /** @brief The translated frame went out: its octets are overwritten. */
     void sent();
 
+    /** @brief Element count of PID 81 (its element 0). */
+    uint16_t entries() const { return _count; }
+    /** @brief Security Proxy for T_Data_Group: entries and Router Object 1 Loaded (AN192 p.46). */
+    bool active() const;
+    /** @brief Sec@Prim/Sec@Sec of the entries: bit 0 primary side secured only, bit 1 secondary side only, bit 2 both or none. */
+    uint8_t sides() const;
+    /** @brief Frames group() translated, by the side they were sent onto; since the start, saturating. */
+    uint32_t translated(bool toPrimary) const { return _translated[toPrimary ? 0 : 1]; }
+    /** @brief Frames group() blocked for why, by the side they would have been sent onto; since the start, saturating. */
+    uint32_t dropped(Drop why, bool toPrimary) const { return _dropped[why][toPrimary ? 0 : 1]; }
+
     void masterReset(EraseCode eraseCode);
 
     uint8_t* save(uint8_t* buffer) override;
@@ -72,6 +92,13 @@ class SecurityProxy : public SaveRestore
     void clear();
     /** @brief Overwrites the frame storage; frame() is gone. */
     void wipeFrame();
+    /** @brief Counts a blocked frame of the side fromPrimary for why. */
+    Verdict block(Drop why, bool fromPrimary);
+    static void count(uint32_t& v)
+    {
+        if (v != 0xFFFFFFFF)
+            v++;
+    }
 
     Memory& _memory;
     DeviceObject& _deviceObject;
@@ -83,6 +110,8 @@ class SecurityProxy : public SaveRestore
     alignas(CemiFrame) uint8_t _frameStore[sizeof(CemiFrame)] = {};
     CemiFrame* _frame = nullptr; // built in _frameStore with the octet count of the frame to send (CemiFrame::valid())
     uint16_t _source = 0;
+    uint32_t _translated[2] = {};           // [to primary, to secondary]
+    uint32_t _dropped[DropReasons][2] = {}; // [reason][to primary, to secondary]
 };
 
 #ifdef KNX_LTE_ROUTING
@@ -105,6 +134,8 @@ class ProxyZoneKeyTable : public SaveRestore
     Property* createProperty();
     /** @brief Security Proxy for T_Data_Tag_Group: entries and Router Object 1 Loaded (AN192 2.3.2.2.6 p.48). */
     bool active() const;
+    /** @brief Element count of PID 53 (its element 0). */
+    uint16_t entries() const { return _count; }
 
     void masterReset(EraseCode eraseCode);
 
