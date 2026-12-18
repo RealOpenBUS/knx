@@ -383,7 +383,8 @@ void Memory::writeMemory()
 #ifdef KNX_NVM_RECORDS_LOCKED
     // a shorter stream leaves the end of the previous one behind: the keys of a cleared table, or of a build with longer records,
     // would stay in the flash
-    const uint32_t end = recordsEnd();
+    // the window may reach past a smaller NVM (ESP32: KNX_FLASH_SIZE 0, no static bound): the fill stops at its end
+    const uint32_t end = MIN(recordsEnd(), (uint32_t)memorySize());
     memset(buffer, 0xFF, writeBufferSize);
     while (flashPos < end)
     {
