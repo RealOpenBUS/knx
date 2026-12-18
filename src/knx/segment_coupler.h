@@ -47,6 +47,16 @@ class SegmentCoupler : public SaveRestore
     /** @brief Routing condition of AN195 2.3.3.2.2.2/3 for a frame not addressed to the coupler, Control = PHYS_ROUTE. */
     bool routesIndividual(uint16_t destination, uint16_t ownAddress, bool fromPrimary);
 
+    /** @brief Frames routed by PID_DA_FILTER_TABLE or the temporary IA, by the side they were sent onto; since the start, saturating. */
+    uint32_t routedByTable(bool toPrimary) const { return _routedByTable[toPrimary ? 0 : 1]; }
+    /** @brief The network layer routed such a frame; loop context. */
+    void countRouted(bool toPrimary)
+    {
+        uint32_t& v = _routedByTable[toPrimary ? 0 : 1];
+        if (v != 0xFFFFFFFF)
+            v++;
+    }
+
     void masterReset(EraseCode eraseCode);
     /** @brief Clears an expired temporary IA; loop context. */
     void loop();
@@ -80,6 +90,7 @@ class SegmentCoupler : public SaveRestore
     // Volatile (AN195 2.4.2.2.1 p.18); device address only, 0 = not set (NOTE 5 p.18). Read on the TP receive path.
     volatile uint8_t _tempDa = 0;
     volatile uint32_t _tempUntil = 0;
+    uint32_t _routedByTable[2] = {}; // [to primary, to secondary]
 };
 
 #endif

@@ -289,6 +289,11 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
     NPDU& npdu = outFrame.npdu();
 
     uint8_t interfaceIndex = (sourceInterfaceIndex == kSecondaryIfIndex) ? kPrimaryIfIndex : kSecondaryIfIndex;
+#ifdef KNX_SEGMENT_COUPLER
+    // decided by PID_DA_FILTER_TABLE or the temporary IA: a device of the own subnetwork (AN195 2.3.3.2.2.2/3 p.12-13); counted when routed
+    const bool segmentTable = why == RouteReason::IndividualTopology && _couplerType == SegmentCouplerType &&
+                              ((destination ^ _deviceObj.individualAddress()) & 0xFF00) == 0;
+#endif
 #ifdef OPENKNX_ROUTE_TRACE
     // Read before the decrement below, otherwise a forwarded telegram would be recorded one hop short
     // and a loop would not line up as 6,5,4...0 in the list.
@@ -554,6 +559,10 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
         else
             _counters->incrementRoutedToKnx();
     }
+#ifdef KNX_SEGMENT_COUPLER
+    if (segmentTable)
+        _segment->countRouted(interfaceIndex == kPrimaryIfIndex);
+#endif
 
 #ifdef OPENKNX_ROUTE_TRACE
     _loopGuard.routed(loopSeen, source, destination, npdu.hopCount());

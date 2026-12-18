@@ -63,6 +63,10 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
     RouteLoopGuard& getRouteLoopGuard() { return _netLayer.routeLoopGuard(); }
 #endif
 
+#ifdef KNX_SEGMENT_COUPLER
+    /** @brief Segment Coupler state and counters, for diagnostics. */
+    const SegmentCoupler& getSegmentCoupler() const { return _segmentCoupler; }
+#endif
 #ifdef KNX_SECURITY_PROXY
     /** @brief Security Proxy state and counters, for diagnostics; no key leaves through it. */
     const SecurityProxy& getSecurityProxy() const { return _securityProxy; }
