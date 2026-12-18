@@ -48,10 +48,11 @@ void Memory::readMemory()
         return;
     }
 
-#ifdef USE_DATASECURE
+#ifdef KNX_NVM_RECORDS_LOCKED
+    // the records hold the keys of the Security Interface Object, or of a Secure build that stored in the record window before
     print("RESTORED ");
     print(_metadataSize);
-    println(" octets"); // the records hold the keys of the Security Interface Object
+    println(" octets");
 #else
     printHex("RESTORED ", recordsStart, _metadataSize);
 #endif
