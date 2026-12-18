@@ -113,6 +113,10 @@ uint8_t* pushByteArray(const uint8_t* src, uint32_t size, uint8_t* data);
 uint16_t getWord(const uint8_t* data);
 /** @brief Overwrites len octets with zero; volatile stores, so the compiler does not drop them as dead. */
 void wipeOctets(uint8_t* data, size_t len);
+#ifdef KNX_WIPE_PROBE
+/** @brief Test hook: called by wipeOctets() with each range before it is zeroed; only the host tests define it. */
+void knxWipeProbe(const uint8_t* data, size_t len);
+#endif
 uint32_t getInt(const uint8_t* data);
 
 void sixBytesFromUInt64(uint64_t num, uint8_t* toByteArray);

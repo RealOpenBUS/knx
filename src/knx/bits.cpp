@@ -74,6 +74,9 @@ uint8_t* pushInt(uint32_t i, uint8_t* data)
 
 void wipeOctets(uint8_t* data, size_t len)
 {
+#ifdef KNX_WIPE_PROBE
+    knxWipeProbe(data, len);
+#endif
     volatile uint8_t* v = data;
     for (size_t i = 0; i < len; i++)
         v[i] = 0;
