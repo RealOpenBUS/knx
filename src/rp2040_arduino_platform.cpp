@@ -38,6 +38,7 @@ For usage of KNX-IP you have to define either
 #include <pico/unique_id.h>    // from Pico SDK
 #ifdef KNX_PLATFORM_ENTROPY
 #include <pico/rand.h>         // from Pico SDK: ROSC (RP2040) or TRNG (RP2350), timer and bus counter
+#include "knx/knx_crypto.h"    // KnxCrypto::secureZero; KNX_PLATFORM_ENTROPY on RP2040 implies KNX_CRYPTO_AVAILABLE
 #endif
 #include <string.h>
 
@@ -175,15 +176,16 @@ bool RP2040ArduinoPlatform::entropy(uint8_t* out, size_t len)
 {
     // pico_rand hashes its sources into a 128-bit software PRNG state; its output is only the entropy input of the
     // DRBG, never used directly. pico/rand.h: the ROSC source needs a running ROSC that does not clock the CPU.
+    rng_128_t r;
     while (len > 0)
     {
-        rng_128_t r;
         get_rand_128(&r);
         const size_t n = len < sizeof(r.r) ? len : sizeof(r.r);
         memcpy(out, r.r, n);
         out += n;
         len -= n;
     }
+    KnxCrypto::secureZero(&r, sizeof(r));
     return true;
 }
 #endif
