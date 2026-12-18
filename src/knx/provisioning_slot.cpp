@@ -13,12 +13,18 @@
 #include "device_object.h"
 #include "knx_random.h"
 #include "security_interface_object.h"
+#if defined(KNX_IP_SECURE) && defined(USE_IP)
+#include "ip_parameter_object.h"
+#endif
 
 namespace ProvisioningSlot
 {
     namespace
     {
         ProvisioningState _state = ProvisioningState::NotRead;
+#if defined(KNX_IP_SECURE) && defined(USE_IP)
+        IpParameterObject* _ipParameters = nullptr;
+#endif
 #ifdef KNX_CRYPTO_AVAILABLE
         Platform* _platform = nullptr;
         DeviceObject* _deviceObject = nullptr;
@@ -110,6 +116,11 @@ namespace ProvisioningSlot
         {
             deviceObject.bauNumber(((uint32_t)serial[2] << 24) | ((uint32_t)serial[3] << 16) | ((uint32_t)serial[4] << 8) | serial[5]);
             SecurityInterfaceObject::setFdsk(fdsk);
+#if defined(KNX_IP_SECURE) && defined(USE_IP)
+            // ex-factory and after every factory reset PID 92 is the FDSK (03_08_09 2.3.1.3.3 p.38)
+            if (_ipParameters != nullptr)
+                _ipParameters->factoryDeviceAuthenticationCode(fdsk);
+#endif
         }
         else
             SecurityInterfaceObject::setFdsk(nullptr);
@@ -125,6 +136,19 @@ namespace ProvisioningSlot
 #endif
         return result;
     }
+
+#if defined(KNX_IP_SECURE) && defined(USE_IP)
+    void attachIpParameters(IpParameterObject* ip)
+    {
+        _ipParameters = ip;
+    }
+
+    void detachIpParameters(IpParameterObject* ip)
+    {
+        if (_ipParameters == ip)
+            _ipParameters = nullptr;
+    }
+#endif
 
     ProvisioningState state()
     {

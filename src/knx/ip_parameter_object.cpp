@@ -10,6 +10,9 @@
 #include <string.h>
 #include "function_property.h"
 #include "knx_crypto.h"
+#ifdef KNX_PROVISIONING_SLOT
+#include "provisioning_slot.h"
+#endif
 #endif
 
 // 224.0.23.12
@@ -413,8 +416,18 @@ IpParameterObject::IpParameterObject(DeviceObject& deviceObject, Platform& platf
     memset(_hashSet, 0, sizeof(_hashSet));
     memcpy(_hashes[0], kEmptyPasswordHash, 16);
     _hashSet[0] = 0x01;
+#ifdef KNX_PROVISIONING_SLOT
+    ProvisioningSlot::attachIpParameters(this); // ProvisioningSlot::apply() hands it the FDSK of a valid slot
+#endif
 #endif
 }
+
+#if defined(KNX_IP_SECURE) && defined(KNX_PROVISIONING_SLOT)
+IpParameterObject::~IpParameterObject()
+{
+    ProvisioningSlot::detachIpParameters(this);
+}
+#endif
 
 // Give a property that came back empty its 0.0.0.0 default (03_08_03 2.5.11-2.5.13 p.12: "not configured"
 // is the value, not an absent element). Uses the same write path ETS uses, so nothing else can diverge.

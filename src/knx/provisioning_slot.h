@@ -13,6 +13,9 @@
 #ifdef KNX_PROVISIONING_SLOT
 
 class DeviceObject;
+#ifdef KNX_IP_SECURE
+class IpParameterObject;
+#endif
 
 /** @brief Result of the slot read at start-up; none of them carries key material. */
 enum class ProvisioningState : uint8_t
@@ -35,9 +38,16 @@ namespace ProvisioningSlot
      */
     ProvisioningState parse(const uint8_t* slot, const uint8_t* deviceSerial, uint8_t* serialOut, uint8_t* fdskOut);
 
-    /** @brief Reads the slot, sets serial number and FDSK, or no FDSK; call once before readMemory().
+    /** @brief Reads the slot, sets serial number and FDSK (also as ex-factory PID 92), or no FDSK; call once before readMemory().
      *  With the crypto facade it also sets the DRBG seed source (knx_random.h) to the seed of a valid version 02h slot. */
     ProvisioningState apply(Platform& platform, DeviceObject& deviceObject);
+
+#ifdef KNX_IP_SECURE
+    /** @brief The KNXnet/IP Parameter Object whose ex-factory PID 92 apply() sets to the FDSK of a valid slot; its constructor calls it. */
+    void attachIpParameters(IpParameterObject* ip);
+    /** @brief Undoes attachIpParameters() for ip; its destructor calls it. */
+    void detachIpParameters(IpParameterObject* ip);
+#endif
 
     /** @brief Result of the last apply(). */
     ProvisioningState state();
