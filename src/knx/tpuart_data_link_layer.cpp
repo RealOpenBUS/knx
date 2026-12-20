@@ -323,6 +323,10 @@ void TpUartDataLinkLayer::initialize()
         _tpuart.registerCheckAcknowledge(std::bind(&TpUartDataLinkLayer::checkAcknowledge, this, std::placeholders::_1, std::placeholders::_2));
         // Without this a frame the transmitter discards on a BCU reset gets no negative L_Data.con.
         _tpuart.registerDroppedFrame(std::bind(&TpUartDataLinkLayer::processDroppedFrame, this, std::placeholders::_1));
+#if defined(KNX_LTE_ROUTING) && defined(TPUART_API_LEVEL) && TPUART_API_LEVEL >= 10
+        // the LTE router keeps its acknowledge decision for frames with EFF != 0000b
+        _tpuart.acknowledgeExtendedFormats(true);
+#endif
 #ifdef NCN5120
         _tpuart.begin(TPUart::BcuType::BCU_NCN5120, _platform.interface());
 #else
