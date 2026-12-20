@@ -24,7 +24,7 @@ static inline void bumpTo(uint32_t& v) { if (v != 0xFFFFFFFFu) v++; }
 static_assert(LEN_TUNNEL_FEATURE_HEAD + TUNNEL_FEATURE_VALUE_MAX <= KNX_TUNNEL_RESEND_BUF, "a feature datagram must fit a FIFO slot");
 #endif
 
-// Interface Features of 03_08_04 3.6 p.12-17; values as 09_03 3.5.3.3/3.5.3.4 p.31-35 (02-core-v2.md 2.2)
+// Interface Features of 03_08_04 3.6 p.12-17; values as 09_03 3.5.3.3/3.5.3.4 p.31-35
 enum : uint8_t
 {
     FeatureSupportedEmiType = 0x01,
@@ -154,7 +154,7 @@ uint8_t IpTunnelServer::tunnelFeatureWrite(KnxIpTunnelConnection* t, uint8_t fea
     }
 
     // every other feature here is read-only (3.6.2-3.6.8, Tables 1/2/4/5/7): the response carries its current value, which
-    // 08_TSSK 2.7.2 (30402) p.266 reads from the FBh response; a wrong length answers FEh (3.3 p.11, plan WP5)
+    // 08_TSSK 2.7.2 (30402) p.266 reads from the FBh response; a wrong length answers FEh (3.3 p.11)
     const uint8_t rc = tunnelFeatureRead(t, featureId, value, valueLen);
     if (rc != Success)
         return rc;

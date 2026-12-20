@@ -1877,7 +1877,7 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
             // also every request of a secure session: PID 97 holds no right for the busmonitor, which has no address
             if (tcp || rxSession() != 0)
             {
-                // no busmonitor over TCP yet: refused with E_TUNNELLING_LAYER (plan decision E15)
+                // no busmonitor over TCP yet: refused with E_TUNNELLING_LAYER
                 KnxIpConnectResponse connRes(0x00, E_TUNNELING_LAYER);
                 reply(rIp, rPort, connRes.data(), connRes.totalLength());
                 return;
