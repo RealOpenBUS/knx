@@ -448,6 +448,12 @@ void IpDataLinkLayer::loop()
         const uint32_t previous = _joinedGroup;
         _joinedGroup = _pendingGroup;
         _enabled = joinMultiCast();
+#ifdef KNX_IP_SECURE_ROUTING
+        // the key belongs to the requested group: not used on a group kept instead (03_08_09 2.2.2.1 p.15, 2.3.1.2.4 p.38)
+        _srtGroupKept = !_enabled && previous != _pendingGroup;
+        if (_srtGroupKept)
+            println("routing group not joinable, previous group kept");
+#endif
         if (!_enabled)
         {
             // Not joinable here: keep the endpoint on the group that worked rather than losing it until reboot.
@@ -1058,6 +1064,7 @@ void IpDataLinkLayer::changeRoutingGroup(uint32_t group)
 #ifdef KNX_IP_SECURE_ROUTING
         if (_joinedGroup != 0 && group != _joinedGroup)
             _srt.newDomain(); // E11 also without an endpoint (03_08_09 2.2.2.3.2.5 p.19)
+        _srtGroupKept = false;
 #endif
         _joinedGroup = group; // joined with the endpoint
         _groupChangePending = false;
@@ -1143,6 +1150,9 @@ void IpDataLinkLayer::reinitialise()
     _ttl = ttl;
     _platform.multicastTtl(ttl);
     const uint32_t group = usableGroup(multiCastAddress());
+#ifdef KNX_IP_SECURE_ROUTING
+    rejoin = rejoin || _srtGroupKept; // a restart retries the requested group and lifts the hold
+#endif
     if (group != _joinedGroup || rejoin)
         changeRoutingGroup(group);
 }
@@ -1199,6 +1209,10 @@ bool IpDataLinkLayer::networkChanged(bool afterOutage)
     flushTxQueue();
 #endif
     _enabled = joinMultiCast(); // the socket is gone if this failed; enabled() must not claim otherwise
+#ifdef KNX_IP_SECURE_ROUTING
+    if (_enabled && _srtGroupKept)
+        _groupChangePending = true; // loop() tries the requested group again
+#endif
 #ifdef KNX_TCP
     // the listener was bound to the interface that went away: rebuilt with the endpoint, its connections are gone
     tcpStop();
@@ -1225,6 +1239,10 @@ void IpDataLinkLayer::enabled(bool value)
         _ttl = ttl;
         _platform.multicastTtl(ttl);
         _enabled = joinMultiCast();        // no endpoint, no enabled(): enabled() must not report a lie
+#ifdef KNX_IP_SECURE_ROUTING
+        if (_enabled && _srtGroupKept)
+            _groupChangePending = true; // loop() tries the requested group again
+#endif
 #ifdef KNX_TCP
         if (_enabled)
             tcpStart();
@@ -1314,7 +1332,7 @@ bool IpDataLinkLayer::sendBytes(uint8_t* bytes, uint16_t length, bool* held)
 
 #ifdef KNX_IP_SECURE_ROUTING
     // secured routing family: every ROUTING_INDICATION leaves in a SECURE_WRAPPER (03_08_09 2.2.1.4.5 p.14)
-    const bool sent = _srtOn ? _srt.send(bytes, length) : _platform.sendBytesMultiCast(bytes, length);
+    const bool sent = _srtOn ? !_srtGroupKept && _srt.send(bytes, length) : _platform.sendBytesMultiCast(bytes, length);
 #else
     const bool sent = _platform.sendBytesMultiCast(bytes, length);
 #endif
@@ -1323,7 +1341,12 @@ bool IpDataLinkLayer::sendBytes(uint8_t* bytes, uint16_t length, bool* held)
     // receive buffer. Other refusals are counted; the KNX_ROUTING_SEND_RETRIES-th refused attempt counts it as lost.
     if (held != nullptr)
     {
-        if (!sent)
+#ifdef KNX_IP_SECURE_ROUTING
+        const bool retry = !(_srtOn && _srtGroupKept); // nothing leaves on a group kept: lost at once
+#else
+        const bool retry = true;
+#endif
+        if (!sent && retry)
         {
             _platform.pollReceive();
             *held = true;
@@ -1852,7 +1875,7 @@ bool IpDataLinkLayer::routingSecured(bool on, bool powerUp)
 // SECURE_WRAPPER and TIMER_NOTIFY of the routing endpoint only (03_08_09 2.2.1.4.5 p.14); our own ones looped back are ignored.
 void IpDataLinkLayer::secureRoutingReceived(const uint8_t* buffer, uint16_t len, uint32_t remoteAddr)
 {
-    if (!_srtOn || remoteAddr == htonl(_platform.currentIpAddress()))
+    if (!_srtOn || _srtGroupKept || remoteAddr == htonl(_platform.currentIpAddress()))
         return;
     const uint32_t dest = _platform.lastMulticastDestination();
     if (dest != 0 && dest != _joinedGroup)
@@ -1889,10 +1912,12 @@ bool IpDataLinkLayer::srtSend(void* ctx, const uint8_t* data, uint16_t len)
 }
 
 // a domain address write applies the new key at once and the new group in the next loop(): nothing secured goes to the old
-// group under the new key (03_05_02 2.13 step 4 p.26; 03_08_09 2.3.1.2.4 p.38)
+// group under the new key, neither while the change waits nor when the old group is kept (03_05_02 2.13 step 4 p.26;
+// 03_08_09 2.3.1.2.4 p.38)
 bool IpDataLinkLayer::srtHoldNotify(void* ctx)
 {
-    return ((IpDataLinkLayer*)ctx)->_groupChangePending;
+    const IpDataLinkLayer* self = (IpDataLinkLayer*)ctx;
+    return self->_groupChangePending || self->_srtGroupKept;
 }
 
 void IpDataLinkLayer::srtSerial(void* ctx, uint8_t serial[6])

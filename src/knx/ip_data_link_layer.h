@@ -359,6 +359,7 @@ class IpDataLinkLayer : public DataLinkLayer
 #ifdef KNX_IP_SECURE_ROUTING
     bool _srtOn = false;
     bool _srtPowerUp = false;   // routingSecured(true, true) not started yet: the waiting start is still the power-up one
+    bool _srtGroupKept = false; // the requested routing group was not joined, the previous one kept: the key is not used there
     uint32_t _srtRemote = 0;    // sender of the datagram in the unit, as readBytesMultiCast() gives it
     uint32_t _srtRxUs = 0;      // micros() at its intake: entropy for the DRBG (03_08_09 2.2.4.1 p.36)
     uint32_t _srtAuthentic = 0; // frames with a valid MAC already handed to the DRBG
@@ -367,7 +368,7 @@ class IpDataLinkLayer : public DataLinkLayer
     static bool srtSend(void* ctx, const uint8_t* data, uint16_t len);
     static void srtSerial(void* ctx, uint8_t serial[6]);
     static void srtDeliver(void* ctx, uint8_t* frame, uint16_t len);
-    /** @brief While a routing group change waits for loop(), the due TIMER_NOTIFY waits with it. */
+    /** @brief While a routing group change waits for loop() or the previous group is kept, the due TIMER_NOTIFY waits. */
     static bool srtHoldNotify(void* ctx);
     KnxIpSecureRouting _srt{KnxIpSecureRouting::Callbacks{this, srtSend, srtSerial, srtDeliver, nullptr, srtHoldNotify}};
 #endif
