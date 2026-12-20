@@ -201,11 +201,15 @@ void DataLinkLayer::frameReceived(CemiFrame& frame)
     NPDU& npdu = frame.npdu();
     uint16_t ownAddr = _deviceObject.individualAddress();
     SystemBroadcast systemBroadcast = frame.systemBroadcast();
-#ifdef KNX_LTE_ROUTING
     // 03_03_02 2.2.4 p.10: a frame of an unknown frame format is ignored totally, not passed on and not routed; besides
     // EFF 0000b only LTE-HEE (01xxb on a group address) is defined (03_02_02 Figure 34 p.29-30). The TP side does not run valid().
+#ifdef KNX_LTE_ROUTING
     const uint8_t eff = frame.extendedFrameFormat();
     if (eff != 0 && !frame.isLteHee())
+        return;
+#else
+    // without LTE routing only EFF 0000b is known
+    if (frame.extendedFrameFormat() != 0)
         return;
 #endif
 
