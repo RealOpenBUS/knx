@@ -543,6 +543,16 @@ TPAckType Bau091A::isAckRequired(uint16_t address, bool isGrpAddr)
 
     if (isGrpAddr)
     {
+#ifdef KNX_LTE_ROUTING
+        // LTE-HEE is multicast zone addressed, zone 0000h too (03_02_02 Figure 34 p.30, 03_03_03 2.4.2.3 p.12): GROUP_IACK_ROUT (03_05_01
+        // 4.5.5 p.93) follows the LTE table routing condition for frames from TP (03_03_03 2.4.2.4.5.3 p.19), as NetworkLayerCoupler routes
+        if (eff != 0)
+        {
+            routed = _lteObj.isRouted(eff, address, false);
+            ack = (routed || !(lcconfig & LCCONFIG::GROUP_IACK_ROUT)) ? TPAckType::AckReqAck : TPAckType::AckReqNone;
+        }
+        else
+#endif
         // ACK for broadcasts
         if (address == 0)
         {
