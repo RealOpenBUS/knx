@@ -526,7 +526,11 @@ bool Bau091A::refuseTunnelFrameToIp(CemiFrame& frame)
 #endif
 }
 
+#ifdef KNX_LTE_ROUTING
+TPAckType Bau091A::isAckRequired(uint16_t address, bool isGrpAddr, uint8_t eff)
+#else
 TPAckType Bau091A::isAckRequired(uint16_t address, bool isGrpAddr)
+#endif
 {
     // called from TpUartDataLinkLayer
     TPAckType ack = TPAckType::AckReqNone;

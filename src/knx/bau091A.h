@@ -110,7 +110,11 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
     InterfaceObject* getInterfaceObject(ObjectType objectType, uint16_t objectInstance);
 
     // For TP1 only
+#ifdef KNX_LTE_ROUTING
+    TPAckType isAckRequired(uint16_t address, bool isGrpAddr, uint8_t eff) override;
+#else
     TPAckType isAckRequired(uint16_t address, bool isGrpAddr) override;
+#endif
     bool refuseTunnelFrameToIp(CemiFrame& frame) override;
 
     void doMasterReset(EraseCode eraseCode, uint8_t channel) override;

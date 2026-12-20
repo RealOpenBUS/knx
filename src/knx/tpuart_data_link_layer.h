@@ -21,7 +21,12 @@ class ITpUartCallBacks
 {
   public:
     virtual ~ITpUartCallBacks() = default;
+#ifdef KNX_LTE_ROUTING
+    /** @param eff Extended Frame Format: 0000b, or 01xxb on a group address (LTE-HEE); TpUartDataLinkLayer passes no other. */
+    virtual TPAckType isAckRequired(uint16_t address, bool isGrpAddr, uint8_t eff) = 0;
+#else
     virtual TPAckType isAckRequired(uint16_t address, bool isGrpAddr) = 0;
+#endif
     /** @brief True refuses a tunnelled frame with a negative L_Data.con before it is processed or forwarded. */
     virtual bool refuseTunnelFrameToIp(CemiFrame& frame) { (void)frame; return false; }
 };
@@ -119,7 +124,11 @@ class TpUartDataLinkLayer : public DataLinkLayer
     TPUart::Interface::Abstract* _tpuartInterface = nullptr;
     TPUart::DataLinkLayer _tpuart;
     void initialize();
+#ifdef KNX_LTE_ROUTING
+    TPUart::AcknowledgeType checkAcknowledge(unsigned short destination, bool isGroupAddress, unsigned char eff);
+#else
     TPUart::AcknowledgeType checkAcknowledge(unsigned short destination, bool isGroupAddress);
+#endif
    
     volatile bool _stopped = false;
     volatile bool _connected = false;

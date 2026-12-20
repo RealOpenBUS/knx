@@ -11,6 +11,10 @@
 
 #include <memory>
 
+#if defined(KNX_LTE_ROUTING) && (!defined(TPUART_API_LEVEL) || TPUART_API_LEVEL < 11)
+#error "KNX_LTE_ROUTING needs TPUart API level 11: the LTE router decides the acknowledge with the EFF"
+#endif
+
 void TpUartDataLinkLayer::setRepetitions(uint8_t nack, uint8_t busy)
 {
     _tpuart.setRepetitions(nack, busy);
@@ -320,13 +324,14 @@ void TpUartDataLinkLayer::initialize()
     {
         _tpuart.registerReceivedFrame(std::bind(&TpUartDataLinkLayer::processRxFrame, this, std::placeholders::_1));
         _tpuart.registerMessage(std::bind(&TpUartDataLinkLayer::printMessage, this, std::placeholders::_1, std::placeholders::_2));
+#ifdef KNX_LTE_ROUTING
+        // the LTE router decides the acknowledge of every frame format itself
+        _tpuart.registerCheckAcknowledgeEff(std::bind(&TpUartDataLinkLayer::checkAcknowledge, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3));
+#else
         _tpuart.registerCheckAcknowledge(std::bind(&TpUartDataLinkLayer::checkAcknowledge, this, std::placeholders::_1, std::placeholders::_2));
+#endif
         // Without this a frame the transmitter discards on a BCU reset gets no negative L_Data.con.
         _tpuart.registerDroppedFrame(std::bind(&TpUartDataLinkLayer::processDroppedFrame, this, std::placeholders::_1));
-#if defined(KNX_LTE_ROUTING) && defined(TPUART_API_LEVEL) && TPUART_API_LEVEL >= 10
-        // the LTE router keeps its acknowledge decision for frames with EFF != 0000b
-        _tpuart.acknowledgeExtendedFormats(true);
-#endif
 #ifdef NCN5120
         _tpuart.begin(TPUart::BcuType::BCU_NCN5120, _platform.interface());
 #else
@@ -441,9 +446,18 @@ bool TpUartDataLinkLayer::refusedFromTunnel(CemiFrame& frame)
     return _cb.refuseTunnelFrameToIp(frame);
 }
 
+#ifdef KNX_LTE_ROUTING
+TPUart::AcknowledgeType TpUartDataLinkLayer::checkAcknowledge(unsigned short destination, bool isGroupAddress, unsigned char eff)
+{
+    // 03_03_02 2.2.4 p.10: no acknowledge for a reserved frame format, which frameReceived() drops as well
+    if (eff != 0 && !CemiFrame::lteHee(isGroupAddress, eff))
+        return TPUart::AcknowledgeType::ACK_None;
+    TPAckType ack = _cb.isAckRequired(destination, isGroupAddress, eff);
+#else
 TPUart::AcknowledgeType TpUartDataLinkLayer::checkAcknowledge(unsigned short destination, bool isGroupAddress)
 {
     TPAckType ack = _cb.isAckRequired(destination, isGroupAddress);
+#endif
 
     if (ack == TPAckType::AckReqAck)
         return TPUart::AcknowledgeType::ACK_Addressed;
