@@ -450,6 +450,8 @@ void SecureApplicationLayer::dataBroadcastRequest(AckType ack, HopCountType hopT
         {
             ApplicationLayer::dataBroadcastRequest(ack, hopType, SystemPriority, secureFrame.apdu(), secCtrl);
         }
+        else
+            ApplicationLayer::dataBroadcastConfirm(ack, hopType, SystemPriority, apdu, secCtrl, false); // 5.5.7.3 1.1.2 p.177
         return;
     }
 
@@ -474,6 +476,8 @@ void SecureApplicationLayer::dataSystemBroadcastRequest(AckType ack, HopCountTyp
         {
             ApplicationLayer::dataSystemBroadcastRequest(ack, hopType, SystemPriority, secureFrame.apdu(), secCtrl);
         }
+        else
+            ApplicationLayer::dataSystemBroadcastConfirm(hopType, SystemPriority, apdu, secCtrl, false); // 5.5.6.3 1.1.2 p.176
         return;
     }
 
@@ -497,6 +501,8 @@ void SecureApplicationLayer::dataIndividualRequest(AckType ack, HopCountType hop
         {
             ApplicationLayer::dataIndividualRequest(ack, hopType, priority, destination, secureFrame.apdu(), secCtrl);
         }
+        else
+            ApplicationLayer::dataIndividualConfirm(ack, hopType, priority, destination, apdu, secCtrl, false); // 5.5.5.3 1.1.2.2 p.174
         return;
     }
 
@@ -520,6 +526,8 @@ void SecureApplicationLayer::dataConnectedRequest(uint16_t tsap, Priority priori
         {
             ApplicationLayer::dataConnectedRequest(tsap, priority, secureFrame.apdu(), secCtrl);
         }
+        else // the connected confirm carries no status: confirmed negatively as an individual service
+            ApplicationLayer::dataIndividualConfirm(AckDontCare, NetworkLayerParameter, priority, tsap, apdu, secCtrl, false); // 5.5.5.3 1.1.2.2 p.174
         return;
     }
 
