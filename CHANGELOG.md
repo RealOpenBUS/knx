@@ -1,6 +1,36 @@
 # Changelog
 
 
+## Unreleased
+
+Build switches of the Atlas branch. A product sets them with `-D`, except `KNX_ACCESS_POLICY`, which `config.h` derives.
+
+**IP**
+* New (`KNX_TCP`, needs `USE_IP`): KNXnet/IP over TCP (03_08_02 8.4.3); `KNX_TCP_CONNECTIONS` (default 2), `KNX_TCP_FRAME_CAP`, `KNX_TCP_RX_RING` and `KNX_TCP_IDLE_MS` size it
+* New (`KNX_IP_SECURE`, needs `KNX_TCP`): KNXnet/IP Secure unicast sessions over TCP (03_08_09: X25519, CCM), the secure properties PID 91-97, secure discovery and the access control of secure connects
+* New (`KNX_IP_SECURE_ROUTING`, needs `KNX_IP_SECURE` and the router mask 091A): KNXnet/IP Secure routing on the multicast endpoint; plain and secured routing follow PID 91, 94, 95 and 96
+* New (`KNX_TUNNEL_ACCESS`, needs `KNX_TUNNELING`): rights per tunnel slot and for device management (full, group addresses only, GroupValue_Read only, group address range; device management full or read only) and refused service classes, set by the product from its parameters; without it every connection has full rights
+* New (`KNX_SERVICE_FAMILY_REMOTE_CONF=1`): KNXnet/IP Remote Diagnosis and Configuration (03_08_07); served and reported only while `IpDataLinkLayer::remoteConfDiag(true)`, and not while the device Security Mode is on
+
+**Coupler**
+* New (`KNX_LTE_ROUTING`, router mask 091A): LTE Address Routing Table Object (object type 7); LTE-HEE group frames (EFF 01xxb) are routed by it instead of the filter table
+* New (`KNX_SEGMENT_COUPLER`, needs `KNX_ROUTER_OBJECT_SECONDARY`): IP-TP Segment Coupler after AN195; with a device address other than 0 individual frames are routed by PID_DA_FILTER_TABLE
+* New (`KNX_SECURITY_PROXY`, needs `KNX_SEGMENT_COUPLER`, `KNX_ROUTER_OBJECT_SECONDARY` and `USE_DATASECURE`): Security Proxy after AN192 with extended routing (PID 80-84), the group key table PID 81 and, with `KNX_LTE_ROUTING`, the zone key table PID 53
+
+**Data Secure and access**
+* New (`KNX_ACCESS_POLICY`, set by `USE_DATASECURE` or `KNX_IP_SECURE`): access policies of 03_04_01 6.2 and AN193 checked per client for properties, function properties, memory services, restart and address writes
+* New (`USE_DATASECURE`): Security Failures Log (PID 55), Last Valid SeqNr and log kept through `SecureCounterStorage`, one Sequence Number Sending kept in non-volatile memory, `BauSystemB::functionPropertySecurity()`, the Roles of a P2P key table entry applied to the access policy
+* New (`USE_DATASECURE` and `KNX_IP_SECURE_ROUTING`, router): A_DomainAddressSerialNumber_Write with the 21 octet domain address takes the backbone key, secured with the Tool Key only
+* New (`KNX_SECURE_AONLY_MAC_PLAIN`): the authentication-only MAC field is MSB32(Yn) alone instead of MSB32(Yn) xor MSB32(S0); not interoperable with the default
+
+**Diagnostics**
+* New (`KNX_GO_DIAGNOSTICS`, not with a coupler mask): PID_OPERATION_MODE (PID 52) of the Application Program Object with the Diagnostic Mode, and PID_GO_DIAGNOSTICS (PID 66) of the Group Object Table Object (03_05_01 4.4.1, 4.8.1)
+
+**Extended frame format**
+* Fix: without `KNX_LTE_ROUTING` a received frame with EFF != 0000b is dropped before the tunnel and the network layer (03_03_02 2.2.4 p.10); before, such a frame reached the tunnel and the network layer, EFF 4 to zone 0000h as a broadcast (A_IndividualAddress_Write in programming mode applied). `CemiFrame::extendedFrameFormat()` exists in every build
+* Fix (`KNX_LTE_ROUTING`): no acknowledge for a reserved EFF or EFF/address type combination (03_02_02 Figure 34 p.29-30); with TPUart level 11 the data link layer registers `registerCheckAcknowledgeEff()`, a build against a lower level stops with `#error`
+* Fix (`KNX_LTE_ROUTING`): an LTE-HEE frame from TP is acknowledged by the LTE Address Routing Table, as it is routed (`LteRoutingTableObject::isRouted()`, 03_05_01 4.5.5 p.93, 03_03_03 2.4.2.4.5.3 p.19); `GROUP_IACK_ROUT` 0 acknowledges it regardless; before, the group filter table decided for a zone other than 0000h, and zone 0000h was always acknowledged
+
 ## ec/v2.6.7-rc.2 - 2026-12-13
 
 A switch to refuse busmonitor connects on top of rc.1.
