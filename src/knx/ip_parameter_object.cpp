@@ -908,10 +908,11 @@ void IpParameterObject::writeProperty(PropertyID id, uint16_t start, uint8_t* da
 {
 #ifdef KNX_IP_SECURE
     // Element 0 of PID 93 is the element count; ETS writes it (03_04_01 4.3.3.3 p.18). Entries from n on lose their hash.
+    // At least 1: user 01h stays (03_08_09 2.3.1.4.1 p.39, footnote a p.53).
     if (id == PID_PASSWORD_HASHES && start == 0 && count == 1 && data != nullptr)
     {
         const uint16_t n = (uint16_t)((data[0] << 8) | data[1]);
-        if (n > KNX_IP_SECURE_USERS)
+        if (n == 0 || n > KNX_IP_SECURE_USERS)
         {
             LOG_REFUSED_COUNT(id, n);
             count = 0;
@@ -924,8 +925,6 @@ void IpParameterObject::writeProperty(PropertyID id, uint16_t start, uint8_t* da
                 continue;
             memset(_hashes[entry], 0, 16);
             _hashSet[entry / 8] &= (uint8_t)~bit;
-            if (entry == 0)
-                _hash1IsDefault = false;
             secureChanged(PID_PASSWORD_HASHES, (uint8_t)(entry + 1));
         }
         return;
