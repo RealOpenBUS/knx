@@ -969,6 +969,10 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
         return false;
     }
 
+    // S-A_Data with Tool Access in (system) broadcast is secured for one target device: the others do not log it (footnote
+    // 37 p.175), so its SeqNr is checked once the MAC verified under the own Tool Key; an S-A_Sync names its target by serial
+    const bool toolBroadcast = fromBus && toolAccess && dstAddrIsGroupAddr && service == kSecureDataPdu;
+
     // From the bus without the Tool Access flag the sender must be in the Security IA Table (5.2.1.1 step 1 p.151)
     if (fromBus && !toolAccess && _secIfObj.indAddressIndex(srcAddr) == 0)
         return false;
@@ -996,6 +1000,22 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
     pBuf = popByteArray(seqNum, 6, pBuf);
     uint64_t receivedSeqNumber = sixBytesToUInt64(seqNum);
 
+    // equal: a repetition, ignored and not counted; lower: counted as SeqNr error (5.3.1 p.156)
+    auto refusedSeqNr = [&]() -> bool {
+        const uint64_t lastValid = lastValidSequenceNumber(toolAccess, srcAddr);
+        if (receivedSeqNumber <= lastValid)
+        {
+            print("security failure: received seqNum: ");
+            print(receivedSeqNumber, HEX);
+            print(" <= last valid seqNum: ");
+            print(lastValid, HEX);
+            if (receivedSeqNumber < lastValid)
+                _secIfObj.securityFailure(SecurityInterfaceObject::SeqNrFailure, srcAddr, receivedSeqNumber);
+            return true;
+        }
+        return false;
+    };
+
     // Provide array for KNX serial number if it is a SyncRequest
     // DataService and SyncResponse do not use this variable.
     uint8_t knxSerialNumber[6];
@@ -1004,22 +1024,8 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
 
     if (service == kSecureDataPdu)
     {
-        if (fromBus)
-        {
-            const uint64_t lastValid = lastValidSequenceNumber(toolAccess, srcAddr);
-
-            // equal: a repetition, ignored and not counted; lower: counted as SeqNr error (5.3.1 p.156)
-            if (receivedSeqNumber <= lastValid)
-            {
-                print("security failure: received seqNum: ");
-                print(receivedSeqNumber, HEX);
-                print(" <= last valid seqNum: ");
-                print(lastValid, HEX);
-                if (receivedSeqNumber < lastValid)
-                    _secIfObj.securityFailure(SecurityInterfaceObject::SeqNrFailure, srcAddr, receivedSeqNumber);
-                return false;
-            }
-        }
+        if (fromBus && !toolBroadcast && refusedSeqNr())
+            return false;
     }
     else if(syncReq)
     {
@@ -1108,14 +1114,11 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
             print(mac, HEX);
             println("\n");
 
-            if (fromBus)
+            if (fromBus && !toolBroadcast)
                 _secIfObj.securityFailure(SecurityInterfaceObject::CryptoFailure, srcAddr, receivedSeqNumber); // 5.4 p.164
             return false;
         }
 
-        // 03_03_07 5.3.1 p.156: after the security checks passed, the SeqNr becomes the Last Valid SeqNr of the sender
-        if (fromBus)
-            updateLastValidSequence(toolAccess, srcAddr, receivedSeqNumber);
         // plainApdu already holds the octets after the SeqNr (popByteArray above); nothing to copy.
     }
     else
@@ -1165,7 +1168,7 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
             print(decryptedMac, HEX);
             println("\n");
 
-            if (fromBus)
+            if (fromBus && !toolBroadcast)
                 _secIfObj.securityFailure(SecurityInterfaceObject::CryptoFailure, srcAddr, receivedSeqNumber); // 5.4 p.164
             return false;
         }
@@ -1187,20 +1190,15 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
             receivedSyncResponse(srcAddr, secCtrl, plainApdu);
             return false;
         }
-        else
-        {
-            // The confirmation of our own frame changes nothing: createSecureApdu() already advanced Sequence Number Sending.
-            if (fromBus)
-            {
-                print("Update last valid ");
-                print(toolAccess ? "tool access" : "");
-                print(" seq from ");
-                print(srcAddr, HEX);
-                print(" -> ");
-                println(receivedSeqNumber, HEX);
-                updateLastValidSequence(toolAccess, srcAddr, receivedSeqNumber);
-            }
-        }
+    }
+
+    // S-A_Data: after the security checks passed, the SeqNr becomes the Last Valid SeqNr of the sender (5.3.1 p.156);
+    // the confirmation of an own frame changes nothing, createSecureApdu() already advanced Sequence Number Sending
+    if (fromBus)
+    {
+        if (toolBroadcast && refusedSeqNr())
+            return false;
+        updateLastValidSequence(toolAccess, srcAddr, receivedSeqNumber);
     }
 
     // 03_03_07 5.2.1.4 p.154: in a verified S-A_Data the SeqNr is followed by 000000b (Figure 99 p.145); otherwise the frame
