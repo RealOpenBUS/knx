@@ -938,8 +938,8 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
     }
 
     // Secured system broadcast without the Tool Access flag, S-A_Data and S-A_Sync: only the Tool Key secures it (03_03_07 5.5.6.1 p.175);
-    // ignored, not logged (5.5.6.2 item 1.1 and footnote 37 p.175)
-    if (fromBus && systemBcast && !toolAccess)
+    // ignored, not logged (5.5.6.2 item 1.1 and footnote 37 p.175); with the SBC flag cleared ignored totally (5.2.1.3 p.154)
+    if (fromBus && systemBcast && !(toolAccess && systemBroadcast))
         return false;
 
     secCtrl.toolAccess = toolAccess;
