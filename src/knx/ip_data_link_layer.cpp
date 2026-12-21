@@ -194,12 +194,16 @@ IpDataLinkLayer::SendResult IpDataLinkLayer::sendIndicationNow(uint8_t* data, ui
 
 bool IpDataLinkLayer::canSendIndication(uint32_t now)
 {
-    if (_platform.routingBusyPending())
-        return false; // a ROUTING_BUSY arrived and is not read yet
 #ifdef KNX_IP_SECURE_ROUTING
+    // the platform marks a plain ROUTING_BUSY only; secured, that one holds nothing (loopReceive())
+    const bool marks = !_srtOn;
     if (_srtOn && _groupChangePending)
         return false; // a SECURE_WRAPPER waits in the queue for the group switch of the next loop(), as srtHoldNotify()
+#else
+    const bool marks = true;
 #endif
+    if (marks && _platform.routingBusyPending())
+        return false; // a ROUTING_BUSY arrived and is not read yet
     if (_busyHold && (int32_t)(now - _busyUntil) < 0)
         return false; // tw + trandom of a received ROUTING_BUSY
     // 20 ms after every ROUTING_INDICATION (03_02_06 2.1 p.6, also covers tslow of 03_08_05 Figure 5); the 50/s window applies as well.
@@ -208,7 +212,7 @@ bool IpDataLinkLayer::canSendIndication(uint32_t now)
     if (sendLimitPeek(now))
         return false;
     _platform.pollReceive(); // a ROUTING_BUSY may still wait in the network chip
-    return !_platform.routingBusyPending();
+    return !(marks && _platform.routingBusyPending());
 }
 
 void IpDataLinkLayer::loopTxQueue()
@@ -423,11 +427,12 @@ void IpDataLinkLayer::loopRoutingBusy(uint16_t txQueueFill)
 
     uint8_t busy[] = {KNXIP_HEADER_LEN, KNXIP_PROTOCOL_VERSION, 0x05, 0x32, 0x00, 0x0C, 0x06, _ipParameters.deviceState(),
                       (uint8_t)(tw >> 8), (uint8_t)tw, 0x00, 0x00};
+    if (!sendControlMultiCast(busy, sizeof(busy)))
+        return; // not sent (secured unit not ready, group change waiting): the next pass tries again
     _busySentAt = now;
     _busySent = true;
     _busyEpisode = true;
     _ipRxSinceBusy = false;
-    sendControlMultiCast(busy, sizeof(busy));
 }
 #endif
 
@@ -479,7 +484,7 @@ void IpDataLinkLayer::loop()
     loopSystemBroadcast();
 
     // Up to kRxPerLoop datagrams of every service (routing, tunnelling, discovery) per pass, router and interface alike.
-    // Router: the queue is served between datagrams; a ROUTING_BUSY still unread holds the send (canSendIndication()).
+    // Router: the queue is served between datagrams; a plain ROUTING_BUSY still unread holds the send unless secured (canSendIndication()).
 #ifdef KNX_IS_ROUTER
     if (_sbcCount != 0 && (uint32_t)(millis() - _routingSentAt) >= KNX_ROUTING_SLOW_GAP_MS)
         while (_sbcCount != 0)
@@ -755,6 +760,10 @@ bool IpDataLinkLayer::loopReceive()
 #endif
         case RoutingBusy:
 #ifdef KNX_IS_ROUTER
+#ifdef KNX_IP_SECURE_ROUTING
+            if (_srtOn)
+                break; // secured: only a ROUTING_BUSY in a SECURE_WRAPPER holds sending (srtDeliver())
+#endif
             handleRoutingBusy(buffer, (uint16_t)len, remoteAddr);
 #else
             // 03_08_05 5.4 Figure 8 p.17: header + 6 (03_02_06 Figure 4 shows + 4, its own fields add to 6); a
@@ -1314,7 +1323,13 @@ bool IpDataLinkLayer::sendControlUniCast(uint32_t addr, uint16_t port, uint8_t* 
 // ROUTING_BUSY, ROUTING_LOST_MESSAGE: counted as sendBytes() counts a sent datagram, never PID 72. Callers hold _enabled.
 bool IpDataLinkLayer::sendControlMultiCast(uint8_t* bytes, uint16_t length)
 {
+#ifdef KNX_IP_SECURE_ROUTING
+    // secured: the own ROUTING_BUSY and ROUTING_LOST_MESSAGE in a SECURE_WRAPPER, held as Routing.ind on a group change; TIMER_NOTIFY plain
+    const bool sent = _srtOn && getWord(bytes + 2) != TimerNotify ? !srtHoldNotify(this) && _srt.send(bytes, length)
+                                                                  : _platform.sendBytesMultiCast(bytes, length);
+#else
     const bool sent = _platform.sendBytesMultiCast(bytes, length);
+#endif
     if (sent && _counters != nullptr && !(_ipParameters.deviceState() & IpParameterObject::DeviceStateIpFault))
         _counters->incrementTransmitToIp();
     return sent;
@@ -1350,7 +1365,11 @@ bool IpDataLinkLayer::sendBytes(uint8_t* bytes, uint16_t length, bool* held)
         {
             _platform.pollReceive();
             *held = true;
+#ifdef KNX_IP_SECURE_ROUTING
+            if (!_srtOn && _platform.routingBusyPending()) // secured, a plain ROUTING_BUSY holds nothing (loopReceive())
+#else
             if (_platform.routingBusyPending())
+#endif
                 return false;
             if (++_sendRefusals < KNX_ROUTING_SEND_RETRIES)
             {
@@ -1900,7 +1919,7 @@ void IpDataLinkLayer::loopSecureRouting()
     }
 }
 
-// SECURE_WRAPPER (counted by sendBytes()) and TIMER_NOTIFY (a control datagram) to the routing group
+// SECURE_WRAPPER (counted once, by sendBytes() or sendControlMultiCast()) and TIMER_NOTIFY (a control datagram) to the routing group
 bool IpDataLinkLayer::srtSend(void* ctx, const uint8_t* data, uint16_t len)
 {
     IpDataLinkLayer* self = (IpDataLinkLayer*)ctx;

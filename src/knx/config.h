@@ -277,7 +277,7 @@
 #endif
 
 // KNX_ROUTING_SEND_RETRIES - refused send attempts (not retries) of a queued ROUTING_INDICATION before it is counted as lost (PID 72).
-// A refusal while a ROUTING_BUSY waits in the network chip does not count. 1..255.
+// A refusal while a plain ROUTING_BUSY waits in the network chip does not count, except while routing is secured. 1..255.
 #ifndef KNX_ROUTING_SEND_RETRIES
 #define KNX_ROUTING_SEND_RETRIES 8
 #endif
