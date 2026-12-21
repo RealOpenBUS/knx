@@ -76,7 +76,10 @@ void KnxIpSecureRouting::backboneKey(const uint8_t key[16])
     if (_running)
         restart(false, true); // E11 -> A7, mc_timer reset to 0 (2.2.2.2.2 p.15)
     else if (!first)
+    {
         _zeroOnStart = true;
+        lowerStored(); // asked down now, durable at the storage's next save: narrows the window in which a power loss starts above the old key's value (p.15, p.21)
+    }
 }
 
 void KnxIpSecureRouting::newDomain()
