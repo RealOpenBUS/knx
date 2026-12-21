@@ -20,7 +20,7 @@ SecurityInterfaceObject::SecurityInterfaceObject()
     Property* properties[] =
     {
         new DataProperty( PID_OBJECT_TYPE, false, PDT_UNSIGNED_INT, 1, ReadLv3 | WriteLv0, (uint16_t)OT_SECURITY ),
-        new CallbackProperty<SecurityInterfaceObject>(this, PID_LOAD_STATE_CONTROL, true, PDT_CONTROL, 1, ReadLv3 | WriteLv3,
+        new CallbackProperty<SecurityInterfaceObject>(this, PID_LOAD_STATE_CONTROL, true, PDT_CONTROL, 1, ReadLv2 | WriteLv2, // 6.3.4 p.327
             // ReadCallback of PID_LOAD_STATE_CONTROL
             [](SecurityInterfaceObject* obj, uint16_t start, uint8_t count, uint8_t* data) -> uint8_t {
                 if (start == 0)
@@ -90,9 +90,10 @@ SecurityInterfaceObject::SecurityInterfaceObject()
                 resultData[0] = ReturnCodes::GenericError;
                 resultLength = 1;
             }),
-        new DataProperty( PID_P2P_KEY_TABLE, true, PDT_GENERIC_20, P2PKeyTableEntries, ReadLv3 | WriteLv0 ), // written by ETS
-        new DataProperty( PID_GRP_KEY_TABLE, true, PDT_GENERIC_18, GroupKeyTableEntries, ReadLv3 | WriteLv0 ), // written by ETS
-        new DataProperty( PID_SECURITY_INDIVIDUAL_ADDRESS_TABLE, true, PDT_GENERIC_08, IndividualAddressTableEntries, ReadLv3 | WriteLv0 ), // written by ETS
+        // access level 2/2 (03_05_01 6.3.6 p.330, 6.3.7 p.333, 6.3.8 p.334); written by ETS
+        new DataProperty( PID_P2P_KEY_TABLE, true, PDT_GENERIC_20, P2PKeyTableEntries, ReadLv2 | WriteLv2 ),
+        new DataProperty( PID_GRP_KEY_TABLE, true, PDT_GENERIC_18, GroupKeyTableEntries, ReadLv2 | WriteLv2 ),
+        new DataProperty( PID_SECURITY_INDIVIDUAL_ADDRESS_TABLE, true, PDT_GENERIC_08, IndividualAddressTableEntries, ReadLv2 | WriteLv2 ),
         // 03_05_01 6.3.9.3 p.337-342: [reserved 00h][ServiceID][ServiceInfo]; an error answers its return code and the ServiceID
         new FunctionProperty<SecurityInterfaceObject>(this, PID_SECURITY_FAILURES_LOG,
             // Command Callback of PID_SECURITY_FAILURES_LOG: WriteServiceID 00h Clear (ServiceInfo 00h)
@@ -153,11 +154,12 @@ SecurityInterfaceObject::SecurityInterfaceObject()
                 resultData[0] = ReturnCodes::Success;
                 resultLength = 3 + n;
             }),
-        new DataProperty( PID_TOOL_KEY, true, PDT_GENERIC_16, 1, ReadLv3 | WriteLv0 ), // no element until ETS programs the tool key; until then the FDSK applies
-        new DataProperty( PID_SECURITY_REPORT, true, PDT_BITSET8, 1, ReadLv3 | WriteLv0, _secReport ), // Not implemented
-        new DataProperty( PID_SECURITY_REPORT_CONTROL, true, PDT_BINARY_INFORMATION, 1, ReadLv3 | WriteLv0, _secReportCtrl ), // Not implemented
+        // access level X/2: not readable (6.3.10 p.342), X as level 0; no element until ETS programs the tool key, until then the FDSK applies
+        new DataProperty( PID_TOOL_KEY, true, PDT_GENERIC_16, 1, ReadLv0 | WriteLv2 ),
+        new DataProperty( PID_SECURITY_REPORT, true, PDT_BITSET8, 1, ReadLv3 | WriteLv2, _secReport ), // 6.3.11 p.344; not implemented
+        new DataProperty( PID_SECURITY_REPORT_CONTROL, true, PDT_BINARY_INFORMATION, 1, ReadLv2 | WriteLv2, _secReportCtrl ), // 6.3.12 p.345; not implemented
         // the SeqNr of the next frame; a write is used at once (03_05_01 6.3.13.3 p.347), 0 is refused (TSSJ 3.8.15.8 p.177)
-        new CallbackProperty<SecurityInterfaceObject>(this, PID_SEQUENCE_NUMBER_SENDING, true, PDT_GENERIC_06, 1, ReadLv3 | WriteLv0,
+        new CallbackProperty<SecurityInterfaceObject>(this, PID_SEQUENCE_NUMBER_SENDING, true, PDT_GENERIC_06, 1, ReadLv2 | WriteLv2, // 6.3.13 p.346
             [](SecurityInterfaceObject* obj, uint16_t start, uint8_t, uint8_t* data) -> uint8_t {
                 if (start == 0)
                 {
@@ -170,8 +172,8 @@ SecurityInterfaceObject::SecurityInterfaceObject()
             [](SecurityInterfaceObject* obj, uint16_t start, uint8_t, const uint8_t* data) -> uint8_t {
                 return start == 1 && obj->sequenceNumberSending(sixBytesToUInt64((uint8_t*)data)) ? 1 : 0;
             }),
-        new DataProperty( PID_ZONE_KEY_TABLE, true, PDT_GENERIC_19, 1, ReadLv3 | WriteLv0 ), // written by ETS
-        new DataProperty( PID_GO_SECURITY_FLAGS, true, PDT_GENERIC_01, KNX_GO_SECURITY_FLAGS_MAX, ReadLv3 | WriteLv0 ), // written by ETS, one per group object
+        new DataProperty( PID_ZONE_KEY_TABLE, true, PDT_GENERIC_19, 1, ReadLv2 | WriteLv2 ), // 6.3.14 p.347; written by ETS
+        new DataProperty( PID_GO_SECURITY_FLAGS, true, PDT_GENERIC_01, KNX_GO_SECURITY_FLAGS_MAX, ReadLv2 | WriteLv2 ), // 6.3.15 p.348; written by ETS, one per group object
         new DataProperty( PID_ROLE_TABLE, true, PDT_GENERIC_01, 1, ReadLv3 | WriteLv0 ), // written by ETS
         new DataProperty( PID_ERROR_CODE, false, PDT_ENUM8, 1, ReadLv3 | WriteLv0, (uint8_t)E_NO_FAULT)
     };
