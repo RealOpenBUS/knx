@@ -1506,7 +1506,7 @@ bool SecureApplicationLayer::proxyOpenGroup(APDU& secured, const uint8_t* key, u
     CemiFrame& f = secured.frame();
     SecurityControl secCtrl;
     ProxyKeyScope scope(*this, key);
-    // plain from the TPCI octet: secured octet count - 12 (03_03_07 Figure 104 p.148); the TPCI octet ahead of the APCI octet
+    // plain from the TPCI octet: secured octet count - 12 (03_03_07 Figure 104 p.149); the TPCI octet ahead of the APCI octet
     return decrypt(plain, secured.length() - 12, f.sourceAddress(), f.destinationAddress(), true, *(secured.data() - 1),
                    secured.data() + 1, secCtrl, false, true);
 }

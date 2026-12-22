@@ -15,7 +15,7 @@ static constexpr uint8_t kSecPrim = 0x80; // Sec@Prim (AN192 Figure 25 p.43)
 static constexpr uint8_t kSecSec = 0x40;  // Sec@Sec
 static constexpr uint8_t kAuth = 0x01;    // Security Flags: auth
 static constexpr uint8_t kConfAuth = 0x03; // conf and auth
-static constexpr uint8_t kSecureOverhead = 13; // APCI octet, SCF, SeqNr 6, TPCI octet of the plain APDU, MAC 4 (03_03_07 Figure 103/104 p.147-148)
+static constexpr uint8_t kSecureOverhead = 13; // APCI octet, SCF, SeqNr 6, TPCI octet of the plain APDU, MAC 4 (03_03_07 Figure 103/104 p.147/149)
 
 /** @brief PID_SECURITY_PROXY_GRP_KEY_TABLE: PDT_GENERIC_19[], access levels 2/2 (AN192 2.3.1.5 p.42); kept by SecurityProxy. */
 class ProxyGroupKeyTableProperty : public Property
