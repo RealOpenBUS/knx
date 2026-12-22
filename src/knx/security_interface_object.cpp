@@ -523,7 +523,9 @@ void SecurityInterfaceObject::masterReset(EraseCode eraseCode, uint8_t channel)
     if (factory)
     {
         println("Factory reset of security interface object requested.");
-        setSecurityMode(false);
+        // 6.3.5.4 p.330: only 02h disables the Security Mode, 07h leaves it
+        if (eraseCode == FactoryReset)
+            setSecurityMode(false);
         clearResource(PID_TOOL_KEY);
         // 03_05_01 6.3.9.2 p.337: 02h and 07h clear the Security Failures Log; the save before the restart ran already
         memset(_failureCount, 0, sizeof(_failureCount));
