@@ -798,7 +798,7 @@ void SecureApplicationLayer::sendSyncResponse(uint16_t dstAddr, bool dstAddrIsGr
 
     uint8_t asdu[12];
     sixBytesFromUInt64(ourNextSeqNum, &asdu[0]);
-    sixBytesFromUInt64(remoteNextSeqNum, &asdu[6]);
+    sixBytesFromUInt64(remoteNextSeqNum < 0xFFFFFFFFFFFFull ? remoteNextSeqNum : 0xFFFFFFFFFFFFull, &asdu[6]); // last valid + 1 may pass 48 bits
 
     CemiFrame response(2 + 6 + sizeof(asdu) + 4); // 2 bytes (APCI, SCF) + 6 bytes (SeqNum) + 12 bytes + 4 bytes (MAC)
                                                       // Note: additional TPCI byte is already handled internally!

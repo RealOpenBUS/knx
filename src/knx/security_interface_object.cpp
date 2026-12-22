@@ -651,16 +651,17 @@ bool SecurityInterfaceObject::countersReady()
 {
     if (_sendStarted && _toolStarted)
         return true;
-    // values up to stored + D may have been used before a power loss: the start lies above them
+    // values up to stored + D may have been used before a power loss: the start lies above them; PID 59 holds 48 bits
+    constexpr uint64_t max = 0xFFFFFFFFFFFFull;
     uint64_t first = 0;
     if (!_sendStarted && _sendReservation.start(0, first))
     {
-        _sequenceNumberSending = first;
+        _sequenceNumberSending = first < max ? first : max;
         _sendStarted = true;
     }
     if (!_toolStarted && _toolReservation.start(0, first))
     {
-        _lastValidToolSequenceNumber = first - 1; // first >= 1: a value above every one taken before
+        _lastValidToolSequenceNumber = first - 1; // first >= 1: a value above every one taken before; above 48 bits nothing is taken
         _toolStarted = true;
     }
     return _sendStarted && _toolStarted;
@@ -708,7 +709,7 @@ void SecurityInterfaceObject::beforeRestart()
     // the next start takes these as they are: the SeqNr of the next frame, the first SeqNr not taken from the tool
     if (_sendStarted)
         _counterStorage->requestExact(_counterStorage->context, SecureCounterStorage::SequenceNumberSending, _sequenceNumberSending);
-    if (_toolStarted)
+    if (_toolStarted && _lastValidToolSequenceNumber < 0xFFFFFFFFFFFFull) // the record holds 48 bits: MAX stays a reservation
         _counterStorage->requestExact(_counterStorage->context, SecureCounterStorage::SequenceNumberToolAccess, _lastValidToolSequenceNumber + 1);
 }
 
