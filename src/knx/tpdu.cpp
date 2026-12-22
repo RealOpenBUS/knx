@@ -7,6 +7,12 @@ TPDU::TPDU(uint8_t* data, CemiFrame& frame): _data(data), _frame(frame)
 
 TpduType TPDU::type() const
 {
+    // 03_03_04 clause 2 Fig 2/3: a control PDU is the transport control field alone, a data PDU carries its APCI in the
+    // next octet. Control PDUs with appended octets are invalid and ignored (clause 5 p.17, 08_03_04 2.5.1-2.5.4); a data
+    // PDU with octet count 0 has no APCI octet that APDU::type() could read.
+    if ((_frame.npdu().octetCount() == 0) != control())
+        return InvalidTpdu;
+
     if (control())
     {
         // 03_03_04 clause 2 Fig 3 defines exactly four control encodings (T_Connect 80h, T_Disconnect 81h,
@@ -33,11 +39,6 @@ TpduType TPDU::type() const
     }
     else
     {
-        // A data PDU's APCI lives in the octet after the transport control field (03_03_04 clause 2 Fig 2);
-        // with an octet count of 0 that octet isn't in the frame, but APDU::type() would read + dispatch it.
-        if (_frame.npdu().octetCount() == 0)
-            return InvalidTpdu;
-
         if (_frame.addressType() == GroupAddress)
         {
             // 03_03_04 Figure 3: on a group address only 000000b in bits 7..2 is T_Data_Group/T_Data_Broadcast;
