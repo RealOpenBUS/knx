@@ -135,6 +135,8 @@ private:
     void A9();
     void A10(uint16_t source);
     void A11(uint16_t tsap, Priority priority, APDU& apdu);
+    /** @brief Hands the T_Data_Connected.req stored by A11 to the state machine again. */
+    void retrySaved();
     void A12(uint16_t destination, Priority priority);
     void A13(uint16_t destination);
     void A14(uint16_t destination, Priority priority);

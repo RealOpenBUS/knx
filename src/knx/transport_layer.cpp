@@ -350,6 +350,7 @@ void TransportLayer::dataIndividualIndication(uint16_t destination, HopCountType
     default:
         break;
     }
+    retrySaved();
 }
 
 void TransportLayer::dataIndividualConfirm(AckType ack, uint16_t destination, HopCountType hopType, Priority priority, TPDU& tpdu, bool status)
@@ -418,6 +419,7 @@ void TransportLayer::dataIndividualConfirm(AckType ack, uint16_t destination, Ho
         break;
         /* DataGroup and DataBroadcast should not appear here. If they do ignore them. */
     }
+    retrySaved();
 }
 
 void TransportLayer::dataGroupIndication(uint16_t destination, HopCountType hopType, Priority priority, uint16_t source, TPDU& tpdu)
@@ -607,6 +609,7 @@ void TransportLayer::disconnectRequest(uint16_t tsap, Priority priority)
         A14(tsap, priority);
         break;
     }
+    retrySaved();
 }
 
 void TransportLayer::dataConnectedRequest(uint16_t tsap, Priority priority, APDU& apdu)
@@ -708,9 +711,14 @@ void TransportLayer::loop()
         && (milliseconds - _ackTimeoutStartMillis) > _ackTimeoutMillis)
         ackTimeoutIndication();
 
+    retrySaved();
+}
+
+void TransportLayer::retrySaved()
+{
+    // 03_03_04 A11 p.20: the stored T_Data_Connected.req is handled after the next event, in the state that event left
     if (_savedConnectingValid)
     {
-        //retry saved event
         _savedConnectingValid = false;
         dataConnectedRequest(_savedTsapConnecting, _savedPriorityConnecting, _savedFrameConnecting.apdu());
     }
