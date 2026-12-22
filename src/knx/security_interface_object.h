@@ -29,6 +29,7 @@ public:
   void masterReset(EraseCode eraseCode, uint8_t channel) override;
   /** @brief After the knx memory of a Master Reset was written: the re-initialisation of 02h, stored at once. */
   void afterMasterReset();
+  void writeProperty(PropertyID id, uint16_t start, uint8_t* data, uint8_t& count) override;
 #ifdef KNX_ACCESS_POLICY
   AccessPolicy accessPolicy(PropertyID id) const override;
 #endif
@@ -76,8 +77,9 @@ public:
   uint64_t lastValidToolSequenceNumber() const { return _lastValidToolSequenceNumber; }
   /** @brief Raises the Sequence Number for Tool Access and asks to store it past stored + D - lead. */
   void lastValidToolSequenceNumber(uint64_t seqNum);
-  /** @brief Asks to store both counters as they are, for a controlled restart (03_03_07 5.3.1 p.156 power down). */
-  void beforeRestart();
+  /** @brief Asks to store both counters as they are, for a controlled restart (03_03_07 5.3.1 p.156 power down); the erase
+   *         code of a Master Reset that follows clears PID 57 first. */
+  void beforeRestart(EraseCode eraseCode = Void);
 
   // reservation as for mc_timer (03_08_09 2.2.4.2 p.36), in frames: a value above stored + D is used only once stored
   static constexpr uint64_t CounterInterval = 0x100000; // D
@@ -161,6 +163,7 @@ private:
   uint64_t _lastFailureSeq = 0;
   uint8_t _lastFailureType = 0; // 0: none logged
   bool _logReset = false;       // cleared in this start: a stored log is older and not taken back
+  bool _reportTouched = false;  // PID 57 changed in this start: a stored value is older and not taken back
   bool _reinitDue = false;      // 02h ran, afterMasterReset() re-initialises the counters
   SecureStateSource _stateSource;
 

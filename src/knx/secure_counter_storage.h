@@ -19,6 +19,10 @@ struct SecureStateSource
     uint16_t (*write)(void* context, uint8_t* out);
     /** @brief A stored state back: never lowers a Last Valid SeqNr or a failure counter, keeps a latest failure it has. */
     void (*read)(void* context, const uint8_t* in, uint16_t length);
+    /** @brief PID_SECURITY_REPORT to keep with the state (03_05_01 6.3.11.4 p.344-345). null: not kept. */
+    uint8_t (*writeReport)(void* context);
+    /** @brief A stored PID_SECURITY_REPORT back; not taken when it changed in this start. */
+    void (*readReport)(void* context, uint8_t value);
 };
 #endif
 
@@ -69,7 +73,7 @@ struct SecureCounterStorage
 #ifdef USE_DATASECURE
     /** @brief knx hands its state (nullptr: none); the store pulls it with every save. null: the state is not kept. */
     void (*stateSource)(void* context, const SecureStateSource* source);
-    /** @brief The state changed; when: a StateSave; reset: by Master Reset 02h/07h. null: not kept. */
+    /** @brief The state changed; when: a StateSave; reset: by Master Reset (02h, 06h, 07h). null: not kept. */
     void (*stateChanged)(void* context, uint8_t when, bool reset);
 #endif
     /** @brief As request(), for a value nothing may use before it is stored (above stored + interval). null: request(). */

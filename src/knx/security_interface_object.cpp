@@ -161,6 +161,16 @@ SecurityInterfaceObject::SecurityInterfaceObject(Memory& memory) : _memory(memor
     _stateSource.context = this;
     _stateSource.write = [](void* context, uint8_t* out) -> uint16_t { return static_cast<SecurityInterfaceObject*>(context)->writeState(out); };
     _stateSource.read = [](void* context, const uint8_t* in, uint16_t length) { static_cast<SecurityInterfaceObject*>(context)->readState(in, length); };
+    _stateSource.writeReport = [](void* context) -> uint8_t {
+        uint8_t value = 0;
+        static_cast<SecurityInterfaceObject*>(context)->property(PID_SECURITY_REPORT)->read(value);
+        return value;
+    };
+    _stateSource.readReport = [](void* context, uint8_t value) {
+        SecurityInterfaceObject* obj = static_cast<SecurityInterfaceObject*>(context);
+        if (!obj->_reportTouched)
+            obj->property(PID_SECURITY_REPORT)->write(value); // never older than the knx image: every change is stored at once
+    };
 }
 
 uint8_t* SecurityInterfaceObject::save(uint8_t* buffer)
@@ -264,12 +274,14 @@ void SecurityInterfaceObject::securityFailure(FailureType type, uint16_t senderI
     uint8_t value = 0;
     Property* report = property(PID_SECURITY_REPORT);
     report->read(value);
+    const uint8_t before = value;
     report->write((uint8_t)(value | 0x01));
     property(PID_SECURITY_REPORT_CONTROL)->read(value);
     if ((value & 0x01) && _reportsPending < 0xFF)
         _reportsPending++;
-    // the log soon, also without a SAVE signal (03_05_01 6.3.9.2 p.337)
-    stateChanged(SecureCounterStorage::StateSoon);
+    _reportTouched = true;
+    // the log soon, also without a SAVE signal (03_05_01 6.3.9.2 p.337); PID 57 set at once: the knx image may be written next
+    stateChanged((before & 0x01) ? SecureCounterStorage::StateSoon : SecureCounterStorage::StateNow);
 }
 
 bool SecurityInterfaceObject::takeSecurityReport(uint8_t& report)
@@ -508,7 +520,12 @@ void SecurityInterfaceObject::masterReset(EraseCode eraseCode, uint8_t channel)
         clearResource(PID_GRP_KEY_TABLE);
         clearResource(PID_ZONE_KEY_TABLE);
         clearResource(PID_GO_SECURITY_FLAGS);
+        uint8_t report = 0;
+        property(PID_SECURITY_REPORT)->read(report);
         property(PID_SECURITY_REPORT)->write((uint8_t)0); // 6.3.11.4 p.345: cleared by 02h, 06h, 07h
+        _reportTouched = true;
+        if (report != 0 && !factory)
+            stateChanged(true, true); // 06h reached without beforeRestart(06h) first, which clears PID 57: save the cleared value
     }
     // 03_05_01 6.1.4 p.324: 02h and 07h make the FDSK active again, 01h, 05h and 06h leave it
     if (factory)
@@ -536,6 +553,21 @@ void SecurityInterfaceObject::afterMasterReset()
     _reinitDue = false;
     if (reinitCounters())
         stateChanged(true, true);
+}
+
+void SecurityInterfaceObject::writeProperty(PropertyID id, uint16_t start, uint8_t* data, uint8_t& count)
+{
+    uint8_t before = 0;
+    if (id == PID_SECURITY_REPORT)
+        property(id)->read(before);
+    InterfaceObject::writeProperty(id, start, data, count);
+    if (id != PID_SECURITY_REPORT || count == 0)
+        return;
+    uint8_t after = 0;
+    property(id)->read(after);
+    _reportTouched = true;
+    if (after != before)
+        stateChanged(SecureCounterStorage::StateNow); // stored at once: the knx image may be written next
 }
 
 bool SecurityInterfaceObject::reinitCounters()
@@ -725,8 +757,14 @@ void SecurityInterfaceObject::lastValidToolSequenceNumber(uint64_t seqNum)
     _toolReservation.reached(seqNum); // above stored + D: stored at once
 }
 
-void SecurityInterfaceObject::beforeRestart()
+void SecurityInterfaceObject::beforeRestart(EraseCode eraseCode)
 {
+    // 6.3.11.4 p.345: 02h, 06h and 07h clear PID 57; cleared before the save before the restart, so that save holds it
+    if (eraseCode == FactoryReset || eraseCode == ResetLinks || eraseCode == FactoryResetWithoutIA)
+    {
+        property(PID_SECURITY_REPORT)->write((uint8_t)0);
+        _reportTouched = true;
+    }
     if (_counterStorage == nullptr || _counterStorage->requestExact == nullptr)
         return;
     // the next start takes these as they are: the SeqNr of the next frame, the first SeqNr not taken from the tool

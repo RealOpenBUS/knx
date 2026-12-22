@@ -42,7 +42,7 @@ class BauSystemBDevice : public BauSystemB
     void softRestart() override;
     ApplicationLayer& applicationLayer() override;
 #ifdef USE_DATASECURE
-    void beforeSecureRestart() override { _secIfObj.beforeRestart(); }
+    void beforeSecureRestart(EraseCode eraseCode) override { _secIfObj.beforeRestart(eraseCode); }
     void afterSecureReset() override { _secIfObj.afterMasterReset(); }
 #endif
 

@@ -40,7 +40,7 @@ class BauSystemBCoupler : public BauSystemB
 #ifdef USE_DATASECURE
     bool securityModeEnabled() override;
     void securityAccessFailure() override { _appLayer.accessFailure(); }
-    void beforeSecureRestart() override { _secIfObj.beforeRestart(); }
+    void beforeSecureRestart(EraseCode eraseCode) override { _secIfObj.beforeRestart(eraseCode); }
     void afterSecureReset() override { _secIfObj.afterMasterReset(); }
 #endif
 

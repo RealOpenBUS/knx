@@ -539,7 +539,7 @@ void BauSystemB::restartRequestIndication(Priority priority, HopCountType hopTyp
     {
         println("Basic restart requested");
 #ifdef USE_DATASECURE
-        beforeSecureRestart();
+        beforeSecureRestart(_selfResetPending ? _selfResetErase : Void);
 #endif
         if (_beforeRestart != 0)
             _beforeRestart();
@@ -597,7 +597,7 @@ void BauSystemB::remoteResetIndication(uint8_t command)
 void BauSystemB::resetAndWrite(uint8_t command)
 {
 #ifdef USE_DATASECURE
-    beforeSecureRestart();
+    beforeSecureRestart(command == 0x02 ? FactoryReset : Void);
 #endif
     if (_beforeRestart != 0)
         _beforeRestart();
@@ -1630,7 +1630,7 @@ void BauSystemB::nextRestartState()
         _selfResetPending = false;
         // as for a basic restart: the application saves before the restart, while its parameters are still loaded
 #ifdef USE_DATASECURE
-        beforeSecureRestart();
+        beforeSecureRestart(_selfResetErase);
 #endif
         if (_beforeRestart != 0)
             _beforeRestart();

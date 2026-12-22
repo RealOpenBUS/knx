@@ -263,7 +263,7 @@ class BauSystemB : protected BusAccessUnit
 #endif
 #ifdef USE_DATASECURE
     /** @brief Before the application saves for a restart: the KNX Secure counters are kept as they are (03_03_07 5.3.1 p.156). */
-    virtual void beforeSecureRestart() {}
+    virtual void beforeSecureRestart(EraseCode) {}
     /** @brief After the knx memory of a restart was written: the Master Reset may lower the counters now (03_03_07 5.3.1 p.157). */
     virtual void afterSecureReset() {}
 #endif
