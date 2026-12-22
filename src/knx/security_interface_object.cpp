@@ -281,6 +281,14 @@ bool SecurityInterfaceObject::takeSecurityReport(uint8_t& report)
 {
     if (_reportsPending == 0)
         return false;
+    // 6.3.12.4 p.346: while Disabled none is sent, also none queued before
+    uint8_t enabled = 0;
+    property(PID_SECURITY_REPORT_CONTROL)->read(enabled);
+    if (!(enabled & 0x01))
+    {
+        _reportsPending = 0;
+        return false;
+    }
     _reportsPending--;
     property(PID_SECURITY_REPORT)->read(report);
     return true;

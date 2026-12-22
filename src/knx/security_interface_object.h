@@ -98,7 +98,7 @@ public:
   };
   /** @brief Counts a security failure (saturating at 65535), keeps it as the latest failure, sets Security Failure in PID 57. */
   void securityFailure(FailureType type, uint16_t senderIa, uint64_t seqNum);
-  /** @brief True once per failure while PID 58 was Enabled; report then holds PID 57 (03_05_01 6.3.11.4 p.344). */
+  /** @brief True once per failure while PID 58 was and is Enabled; report then holds PID 57 (03_05_01 6.3.11.4 p.344). */
   bool takeSecurityReport(uint8_t& report);
 
   LoadState loadState();
