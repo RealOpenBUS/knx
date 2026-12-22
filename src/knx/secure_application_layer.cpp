@@ -521,8 +521,8 @@ void SecureApplicationLayer::dataConnectedRequest(uint16_t tsap, Priority priori
 
         uint16_t secureApduLength = apdu.length() + 3 + 6 + 4; // 3(TPCI,APCI,SCF) + sizeof(seqNum) + apdu.length() + 4
         CemiFrame secureFrame(secureApduLength);
-        // create secure APDU
-        if (createSecureApdu(apdu, secureFrame.apdu(), secCtrl))
+        // create secure APDU; T_Data_Connected: TPCI 40h | SeqNo in the frame and in B0
+        if (createSecureApdu(apdu, secureFrame.apdu(), secCtrl, false, true))
         {
             ApplicationLayer::dataConnectedRequest(tsap, priority, secureFrame.apdu(), secCtrl);
         }
@@ -784,7 +784,7 @@ void SecureApplicationLayer::sendSyncRequest(uint16_t dstAddr, bool dstAddrIsGro
     }
 }
 
-void SecureApplicationLayer::sendSyncResponse(uint16_t dstAddr, bool dstAddrIsGroupAddr, const SecurityControl &secCtrl, uint64_t remoteNextSeqNum, bool systemBcast)
+void SecureApplicationLayer::sendSyncResponse(uint16_t dstAddr, bool dstAddrIsGroupAddr, const SecurityControl &secCtrl, uint64_t remoteNextSeqNum, bool systemBcast, bool connected)
 {
     if (secCtrl.dataSecurity != DataSecurity::AuthConf)
     {
@@ -805,14 +805,8 @@ void SecureApplicationLayer::sendSyncResponse(uint16_t dstAddr, bool dstAddrIsGr
 
     // A sync.req over the local cEMI Transport Layer is answered there: SA, DA and TL sequence number 0 (03_03_07 5.1.3.2 p.146)
     const bool local = !dstAddrIsGroupAddr && localTransport();
-    uint8_t tpci = 0;
-    if (!_syncReqBroadcastIncoming && !local)
-    {
-        if (isConnected())
-        {
-            tpci |= 0x40 | _transportLayer->getTpciSeqNum(); // get next TPCI sequence number for MAC calculation from TL (T_DATA_CONNECTED)
-        }
-    }
+    // T_Data_Connected only when the sync.req came over the connection; else TPCI 0 (Figure 101 p.146)
+    uint8_t tpci = connected ? 0x40 | _transportLayer->getTpciSeqNum() : 0;
     print("sendSyncResponse: TPCI: ");
     println(tpci, HEX);
 
@@ -830,8 +824,8 @@ void SecureApplicationLayer::sendSyncResponse(uint16_t dstAddr, bool dstAddrIsGr
         }
         else
         {
-            // either send on T_DATA_INDIVIDUAL or T_DATA_CONNECTED; the local cEMI client never gets it over a remote connection
-            if (!local && isConnected())
+            // T_DATA_CONNECTED to the requester on its connection, else T_DATA_INDIVIDUAL to the requester
+            if (connected)
             {
                 _transportLayer->dataConnectedRequest(getConnectedTsasp(), SystemPriority, response.apdu());
             }
@@ -848,7 +842,7 @@ void SecureApplicationLayer::sendSyncResponse(uint16_t dstAddr, bool dstAddrIsGr
     }
 }
 
-void SecureApplicationLayer::receivedSyncRequest(uint16_t srcAddr, uint16_t dstAddr, bool dstAddrIsGroupAddr, const SecurityControl &secCtrl, uint8_t* seqNum, uint64_t challenge, bool systemBcast)
+void SecureApplicationLayer::receivedSyncRequest(uint16_t srcAddr, uint16_t dstAddr, bool dstAddrIsGroupAddr, const SecurityControl &secCtrl, uint8_t* seqNum, uint64_t challenge, bool systemBcast, bool connected)
 {
     println("Received SyncRequest:");
 
@@ -869,7 +863,7 @@ void SecureApplicationLayer::receivedSyncRequest(uint16_t srcAddr, uint16_t dstA
 
     uint16_t toAddr = _syncReqBroadcastIncoming ? dstAddr : srcAddr;
     bool toIsGroupAddress = _syncReqBroadcastIncoming;
-    sendSyncResponse(toAddr, toIsGroupAddress, secCtrl, nextSeqNum, systemBcast);
+    sendSyncResponse(toAddr, toIsGroupAddress, secCtrl, nextSeqNum, systemBcast, connected);
 }
 
 void SecureApplicationLayer::receivedSyncResponse(uint16_t remote, const SecurityControl &secCtrl, uint8_t* plainApdu)
@@ -1182,7 +1176,7 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
         {
             uint64_t challenge = sixBytesToUInt64(&plainApdu[0]);
             // The sync.res takes the comm_mode of the sync.req (5.3.2 p.161): SBC from the SCF or from the frame
-            receivedSyncRequest(srcAddr, dstAddr, dstAddrIsGroupAddr, secCtrl, seqNum, challenge, systemBcast || systemBroadcast);
+            receivedSyncRequest(srcAddr, dstAddr, dstAddrIsGroupAddr, secCtrl, seqNum, challenge, systemBcast || systemBroadcast, (tpci & 0x40) != 0);
             return false;
         }
         else if (syncRes)
@@ -1426,7 +1420,7 @@ bool SecureApplicationLayer::localTransport()
 #endif
 }
 
-bool SecureApplicationLayer::createSecureApdu(APDU& plainApdu, APDU& secureApdu, const SecurityControl& secCtrl, bool local)
+bool SecureApplicationLayer::createSecureApdu(APDU& plainApdu, APDU& secureApdu, const SecurityControl& secCtrl, bool local, bool connected)
 {
     // Create secure APDU; the plain APDU is not logged (it can carry keys, e.g. the answer to a key write)
     println("createSecureApdu");
@@ -1444,11 +1438,8 @@ bool SecureApplicationLayer::createSecureApdu(APDU& plainApdu, APDU& secureApdu,
         isDstAddrGroupAddr = false;
         isSystemBroadcast = false;
     }
-    uint8_t tpci = 0x00;
-    if (!local && isConnected())
-    {
-        tpci |= 0x40 | _transportLayer->getTpciSeqNum(); // get next TPCI sequence number for MAC calculation from TL (T_DATA_CONNECTED)
-    }
+    // TPCI 40h | SeqNo only in T_Data_Connected; group, broadcast and individual frames carry 0 (Figure 101 p.146)
+    uint8_t tpci = connected ? 0x40 | _transportLayer->getTpciSeqNum() : 0x00;
     print("createSecureApdu: TPCI: ");
     println(tpci, HEX);
     // Note:
