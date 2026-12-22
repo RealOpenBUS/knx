@@ -592,6 +592,7 @@ void TransportLayer::connectRequest(uint16_t destination, Priority priority)
         A6(destination);
         break;
     }
+    retrySaved();
 }
 
 void TransportLayer::disconnectRequest(uint16_t tsap, Priority priority)
