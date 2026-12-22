@@ -1460,6 +1460,10 @@ bool SecureApplicationLayer::createSecureApdu(APDU& plainApdu, APDU& secureApdu,
     // Summary: effectively only the "NUMBERED" flag (bit6) and the SeqNumber (bit5-2) are used from transport layer.
     //          In T_DATA_* services the bits1-0 of TPCI octet are used as bits9-8 for APCI type which is fixed to 0x03. SecureService APCI is 0x03F1.
 
+    // L + 13 above 254 octets does not fit the frame: negative confirm, no SeqNr consumed
+    if (secureApdu.frame().oversized())
+        return false;
+
     // Sequence Number Sending stored ahead of its use; else the frame is not sent (5.2.1.4 p.154)
     if (!_secIfObj.sendable())
     {
