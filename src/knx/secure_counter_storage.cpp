@@ -20,12 +20,12 @@ bool SecureCounterReservation::refresh()
     return true;
 }
 
-bool SecureCounterReservation::start(uint64_t factory, uint64_t& first)
+bool SecureCounterReservation::start(uint64_t factory, uint64_t& first, bool asIs)
 {
     if (!refresh() || _storage->request == nullptr)
         return false;
     // an exact value was not used before the restart; it is stored again as a reservation before its first use
-    first = _exact ? _stored : (_hasStored ? _stored : factory) + _interval + 1;
+    first = _exact ? _stored : !_hasStored && asIs ? factory : (_hasStored ? _stored : factory) + _interval + 1;
     _requested = first;
     _hasRequested = true;
     _storage->request(_storage->context, _counter, first);

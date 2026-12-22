@@ -650,10 +650,11 @@ bool SecurityInterfaceObject::countersReady()
 {
     if (_sendStarted && _toolStarted)
         return true;
-    // values up to stored + D may have been used before a power loss: the start lies above them; PID 59 holds 48 bits
+    // values up to stored + D may have been used before a power loss: the start lies above them; PID 59 holds 48 bits;
+    // nothing stored: the initial value (p.156), stored before its first use as every start value
     constexpr uint64_t max = 0xFFFFFFFFFFFFull;
     uint64_t first = 0;
-    if (!_sendStarted && _sendReservation.start(0, first))
+    if (!_sendStarted && _sendReservation.start(InitialSequenceNumber, first, true))
     {
         _sequenceNumberSending = first < max ? first : max;
         _sendStarted = true;

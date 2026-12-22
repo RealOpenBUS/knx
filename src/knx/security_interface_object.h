@@ -81,6 +81,7 @@ public:
   // reservation as for mc_timer (03_08_09 2.2.4.2 p.36), in frames: a value above stored + D is used only once stored
   static constexpr uint64_t CounterInterval = 0x100000; // D
   static constexpr uint64_t CounterLead = 0x40000;      // frames before stored + D the next value is asked to be stored
+  static constexpr uint64_t InitialSequenceNumber = 1;  // ex-factory Sequence Number Sending, 1 to 255 (03_03_07 5.3.1 p.156)
 
   uint64_t getLastValidSequenceNumber(uint16_t deviceAddr);
   /** @brief Sets the Last Valid SeqNr of an IA in PID 54 and reports the state as changed. */

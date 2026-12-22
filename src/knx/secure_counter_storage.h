@@ -72,10 +72,10 @@ class SecureCounterReservation
     SecureCounterReservation(const SecureCounterStorage* storage, uint8_t counter, uint64_t interval, uint64_t lead);
 
     /**
-     * @brief First value after a start: stored + interval + 1, or ex-factory + interval + 1 when nothing is stored, or
-     *        an exact stored value as it is; asks to store it. false: no storage or not ready yet, no value may be used.
+     * @brief First value after a start: stored + interval + 1, or ex-factory + interval + 1 when nothing is stored (asIs:
+     *        ex-factory itself), or an exact stored value as it is; asks to store it. false: no storage or not ready yet.
      */
-    bool start(uint64_t factory, uint64_t& first);
+    bool start(uint64_t factory, uint64_t& first, bool asIs = false);
     /** @brief value may be used: it is at most stored + interval, the stored value is no exact one, and it fits 48 bits. */
     bool covered(uint64_t value);
     /** @brief The counter reached value (to be sent, or received): asks to store it once it is within lead of the edge. */
