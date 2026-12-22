@@ -139,7 +139,8 @@ uint8_t IpTunnelServer::tunnelFeatureWrite(KnxIpTunnelConnection* t, uint8_t fea
         return Success;
     }
 
-    if (featureId == FeatureInterfaceIndividualAddress)
+    // 3.6.7 Table 6 p.15: with Security Mode on, 06h is read-only like the features below
+    if (featureId == FeatureInterfaceIndividualAddress && !securityModeOn())
     {
         tunnelFeatureRead(t, featureId, value, valueLen); // the current IA
         if (inLen != 2)

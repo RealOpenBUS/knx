@@ -315,6 +315,14 @@ class IpTunnelServer
 
     /** @brief Register the KNX-side bus state answered in CONNECTIONSTATE_RESPONSE (every product). */
     void setKnxBusState(IKnxBusState* state) { _knxBusState = state; }
+#ifdef USE_DATASECURE
+    /** @brief Device Security Mode: feature 06h read-only (03_08_04 3.6.7 p.15). */
+    void securityMode(bool (*on)(void* context), void* context)
+    {
+        _securityModeOn = on;
+        _securityModeContext = context;
+    }
+#endif
 
 #ifdef OPENKNX_HW_BUSMON
     /** @brief Register the TP DLL bridge used to enter/leave HW busmonitor mode (router BAU only). */
@@ -558,6 +566,18 @@ class IpTunnelServer
     Platform& _platform;
     CemiServer& _cemiServer;
     IKnxBusState* _knxBusState = nullptr; // E_KNX_CONNECTION source; null = bus state unknown, answered as usable
+    bool securityModeOn() const
+    {
+#ifdef USE_DATASECURE
+        return _securityModeOn != nullptr && _securityModeOn(_securityModeContext);
+#else
+        return false;
+#endif
+    }
+#ifdef USE_DATASECURE
+    bool (*_securityModeOn)(void* context) = nullptr;
+    void* _securityModeContext = nullptr;
+#endif
 
 #ifdef OPENKNX_HW_BUSMON
     void HandleBusMonitorConnect(KnxIpConnectRequest& connRequest, uint32_t src_addr, uint16_t src_port);
