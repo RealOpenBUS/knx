@@ -15,6 +15,32 @@ bool SecurityInterfaceObject::_fdskSet = true;
 uint8_t SecurityInterfaceObject::_secReport[] = { 0x00, 0x00, 0x00 };
 uint8_t SecurityInterfaceObject::_secReportCtrl[] = { 0x00, 0x00, 0x00 };
 
+/**
+ * @brief Checks [reserved 00h][ServiceID 00h][ServiceInfo] of length n, ServiceInfo up to maxInfo (03_05_01 6.3.5.1 p.328).
+ * Answers an error with its return code and the ServiceID; true leaves Success and the ServiceID.
+ */
+static bool serviceZero(const uint8_t* data, uint8_t length, uint8_t n, uint8_t maxInfo, uint8_t* resultData, uint8_t& resultLength)
+{
+    if (length < 2)
+    {
+        resultData[0] = ReturnCodes::GenericError;
+        resultLength = 1;
+        return false;
+    }
+    resultData[1] = data[1];
+    resultLength = 2;
+    if (data[1] != 0x00)
+        resultData[0] = ReturnCodes::InvalidCommand;
+    else if (length != n || data[0] != 0x00 || (n > 2 && data[2] > maxInfo))
+        resultData[0] = ReturnCodes::DataVoid;
+    else
+    {
+        resultData[0] = ReturnCodes::Success;
+        return true;
+    }
+    return false;
+}
+
 SecurityInterfaceObject::SecurityInterfaceObject()
 {
     Property* properties[] =
@@ -45,50 +71,16 @@ SecurityInterfaceObject::SecurityInterfaceObject()
         new FunctionProperty<SecurityInterfaceObject>(this, PID_SECURITY_MODE,
             // Command Callback of PID_SECURITY_MODE
             [](SecurityInterfaceObject* obj, uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength) -> void {
-                uint8_t serviceId = data[1] & 0xff;
-                if (serviceId != 0)
-                {
-                    resultData[0] = ReturnCodes::InvalidCommand;
-                    resultLength = 1;
-                    return;
-                }
-                if (length == 3)
-                {
-                    uint8_t mode = data[2];
-                    if (mode > 1)
-                    {
-                        resultData[0] = ReturnCodes::DataVoid;
-                        resultLength = 1;
-                        return;
-                    }
-                    obj->setSecurityMode(mode == 1);
-                    resultData[0] = ReturnCodes::Success;
-                    resultData[1] = serviceId;
-                    resultLength = 2;
-                    return;
-                }
-                resultData[0] = ReturnCodes::GenericError;
-                resultLength = 1;
+                if (serviceZero(data, length, 3, 1, resultData, resultLength))
+                    obj->setSecurityMode(data[2] == 1);
             },
             // State Callback of PID_SECURITY_MODE
             [](SecurityInterfaceObject* obj, uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength) -> void {
-                uint8_t serviceId = data[1] & 0xff;
-                if (serviceId != 0)
+                if (serviceZero(data, length, 2, 0, resultData, resultLength))
                 {
-                    resultData[0] = ReturnCodes::InvalidCommand;
-                    resultLength = 1;
-                    return;
-                }
-                if (length == 2)
-                {
-                    resultData[0] = ReturnCodes::Success;
-                    resultData[1] = serviceId;
                     resultData[2] = obj->isSecurityModeEnabled() ? 1 : 0;
                     resultLength = 3;
-                    return;
                 }
-                resultData[0] = ReturnCodes::GenericError;
-                resultLength = 1;
             }),
         // access level 2/2 (03_05_01 6.3.6 p.330, 6.3.7 p.333, 6.3.8 p.334); written by ETS
         new DataProperty( PID_P2P_KEY_TABLE, true, PDT_GENERIC_20, P2PKeyTableEntries, ReadLv2 | WriteLv2 ),
@@ -98,23 +90,8 @@ SecurityInterfaceObject::SecurityInterfaceObject()
         new FunctionProperty<SecurityInterfaceObject>(this, PID_SECURITY_FAILURES_LOG,
             // Command Callback of PID_SECURITY_FAILURES_LOG: WriteServiceID 00h Clear (ServiceInfo 00h)
             [](SecurityInterfaceObject* obj, uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength) -> void {
-                if (length < 2)
-                {
-                    resultData[0] = ReturnCodes::GenericError;
-                    resultLength = 1;
-                    return;
-                }
-                resultData[1] = data[1];
-                resultLength = 2;
-                if (data[1] != 0x00)
-                    resultData[0] = ReturnCodes::InvalidCommand;
-                else if (length != 3 || data[0] != 0x00 || data[2] != 0x00)
-                    resultData[0] = ReturnCodes::DataVoid;
-                else
-                {
+                if (serviceZero(data, length, 3, 0, resultData, resultLength))
                     obj->clearFailureLog();
-                    resultData[0] = ReturnCodes::Success;
-                }
             },
             // State Callback of PID_SECURITY_FAILURES_LOG: ReadServiceID 00h counters (Figure 77), 01h latest failure (Figure 78)
             [](SecurityInterfaceObject* obj, uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength) -> void {
