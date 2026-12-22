@@ -65,6 +65,19 @@ static inline bool propertyPayloadFits(const Property* prop, uint16_t startIndex
 }
 
 static constexpr uint8_t kFunctionPropertyResultMaxExt = 248;
+
+/**
+ * @brief Octets of a plain answer limit left when the S-AL secures the answer: L + 13 (03_03_07 Figure 104 p.149).
+ * Function property clamps after the callee stay plain: a secured result above the grant is refused by the S-AL, not cut.
+ */
+#ifdef USE_DATASECURE
+__attribute__((noinline)) static uint8_t secureFit(uint8_t plain, const SecurityControl& secCtrl)
+{
+    return secCtrl.dataSecurity != DataSecurity::None ? plain - 13 : plain;
+}
+#else
+static inline uint8_t secureFit(uint8_t plain, const SecurityControl&) { return plain; }
+#endif
 // 03_05_02 3.7.3 p.89: the client takes this as the TIME-OUT after which contact counts as failed, so
 // too small declares a booting device dead. Measured after a master reset: TP 3.5 s, IP 8.0 to 9.8 s.
 #ifdef USE_IP
@@ -495,7 +508,7 @@ void BauSystemB::memoryExtReadIndication(Priority priority, HopCountType hopType
 #endif
     // The response carries the data at APDU offset 5, so 5 + number has to fit MAX_APDU_OCTET_COUNT. The
     // builder clamps for memory safety, which answered a short read as Success; F4h says it does not fit.
-    if ((uint16_t)number + 5 > MAX_APDU_OCTET_COUNT)
+    if (number > secureFit(MAX_APDU_OCTET_COUNT - 5, secCtrl))
     {
         applicationLayer().memoryExtReadResponse(AckRequested, priority, hopType, asap, secCtrl,
                                                  ReturnCodes::ExceedsMaxApduLength, 0, memoryAddress, nullptr);
@@ -827,7 +840,7 @@ void BauSystemB::propertyValueReadIndication(Priority priority, HopCountType hop
         {
             // Clamp so elementSize*count fits the uint8 buffer: no truncation mismatch, no oversized stack VLA.
             uint16_t total = (uint16_t)elementSize * numberOfElements;
-            if (total > 249)
+            if (total > secureFit(249, secCtrl))
             {
                 // 03_03_07 3.4.4.1 p.63: if the data does not fit in a PDU, nr_of_elem shall be zero and the response
                 // shall carry no data. The clamp still bounds the stack array below.
@@ -875,12 +888,15 @@ void BauSystemB::propertyValueExtReadIndication(Priority priority, HopCountType 
         uint8_t elementSize = obj->propertySize((PropertyID)propertyId);
         if (startIndex > 0)
         {
-            // Clamp so elementSize*count fits the uint8 buffer: no truncation mismatch, no oversized stack VLA.
-            uint16_t total = (uint16_t)elementSize * numberOfElements;
-            if (total > 245)
+            // 9 + data has to fit MAX_APDU_OCTET_COUNT: else nr_of_elem 0, start_index echoed and
+            // E_LENGTH_EXCEEDS_MAX_APDU_LENGTH, no partial answer (03_03_07 3.4.5.1 p.68, 3.4.5.5 p.77)
+            const uint16_t total = (uint16_t)elementSize * numberOfElements;
+            if (total > secureFit(245, secCtrl))
             {
-                elementCount = elementSize ? (uint8_t)(245 / elementSize) : 0;
-                total = (uint16_t)elementSize * elementCount;
+                uint8_t error = ReturnCodes::ExceedsMaxApduLength;
+                applicationLayer().propertyValueExtReadResponse(AckRequested, priority, hopType, asap, secCtrl, objectType, objectInstance, propertyId, 0,
+                                                                startIndex, &error, 1);
+                return;
             }
             size = (uint8_t)total;
         }
@@ -936,7 +952,7 @@ void BauSystemB::functionPropertyCommandIndication(Priority priority, HopCountTy
                                                    uint8_t propertyId, uint8_t* data, uint8_t length)
 {
     uint8_t resultData[kFunctionPropertyResultBufferMaxSize] = {0};
-    uint8_t resultLength = kFunctionPropertyResultMax; // tell the callee what the response can carry
+    uint8_t resultLength = secureFit(kFunctionPropertyResultMax, secCtrl); // tell the callee what the response can carry
 
 #ifdef KNX_ACCESS_POLICY
     // Data level (03_04_01 6.2.2.1.4 p.37): a function property under its own policy, the application callback under
@@ -993,8 +1009,8 @@ void BauSystemB::functionPropertyCommandIndication(Priority priority, HopCountTy
     _functionPropertySecurity = nullptr;
 #endif
 
-    // The callee owns resultLength on the way back; bound it to what was granted, so a callee that
-    // reports more than the response frame carries cannot build an oversized answer.
+    // The callee owns resultLength on the way back; bound it to what the response frame carries, so a callee that
+    // reports more cannot build an oversized answer.
     if (resultLength > kFunctionPropertyResultMax)
         resultLength = kFunctionPropertyResultMax;
 
@@ -1007,7 +1023,7 @@ void BauSystemB::functionPropertyStateIndication(Priority priority, HopCountType
                                                  uint8_t propertyId, uint8_t* data, uint8_t length)
 {
     uint8_t resultData[kFunctionPropertyResultBufferMaxSize] = {0};
-    uint8_t resultLength = kFunctionPropertyResultMax; // tell the callee what the response can carry
+    uint8_t resultLength = secureFit(kFunctionPropertyResultMax, secCtrl); // tell the callee what the response can carry
 
 #ifdef KNX_ACCESS_POLICY
     // Data level (03_04_01 6.2.2.1.4 p.37): a function property under its own policy, the application callback under
@@ -1066,8 +1082,8 @@ void BauSystemB::functionPropertyStateIndication(Priority priority, HopCountType
     _functionPropertySecurity = nullptr;
 #endif
 
-    // The callee owns resultLength on the way back; bound it to what was granted, so a callee that
-    // reports more than the response frame carries cannot build an oversized answer.
+    // The callee owns resultLength on the way back; bound it to what the response frame carries, so a callee that
+    // reports more cannot build an oversized answer.
     if (resultLength > kFunctionPropertyResultMax)
         resultLength = kFunctionPropertyResultMax;
 
@@ -1119,7 +1135,7 @@ void BauSystemB::functionPropertyExtCommandIndication(Priority priority, HopCoun
             }
             else
             {
-                resultLength = kFunctionPropertyResultMaxExt; // tell the callee what the response can carry
+                resultLength = secureFit(kFunctionPropertyResultMaxExt, secCtrl); // tell the callee what the response can carry
                 obj->command((PropertyID)propertyId, data, length, resultData, resultLength);
                 // resultLength was modified by the callee
             }
@@ -1207,7 +1223,7 @@ void BauSystemB::functionPropertyExtStateIndication(Priority priority, HopCountT
             }
             else
             {
-                resultLength = kFunctionPropertyResultMaxExt; // tell the callee what the response can carry
+                resultLength = secureFit(kFunctionPropertyResultMaxExt, secCtrl); // tell the callee what the response can carry
                 obj->state((PropertyID)propertyId, data, length, resultData, resultLength);
                 // resultLength was modified by the callee
             }
@@ -1260,7 +1276,7 @@ bool BauSystemB::functionPropertyExtSelfFramed(bool isCommand, Priority priority
 #endif
 
     uint8_t resultData[kFunctionPropertyResultBufferMaxSize] = {0};
-    uint8_t resultLength = kFunctionPropertyResultMaxExt;
+    uint8_t resultLength = secureFit(kFunctionPropertyResultMaxExt, secCtrl);
 #ifdef USE_DATASECURE
     _functionPropertySecurity = &secCtrl;
 #endif
