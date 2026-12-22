@@ -468,16 +468,7 @@ void SecurityInterfaceObject::errorCode(ErrorCode errorCode)
 
 void SecurityInterfaceObject::clearResource(PropertyID id)
 {
-    // the key octets are overwritten before the memory is given back
-    const uint8_t* data = propertyData(id);
-    if (data != nullptr)
-    {
-        volatile uint8_t* wipe = const_cast<uint8_t*>(data);
-        const uint32_t n = (uint32_t)getNumberOfElements(id) * propertySize(id);
-        for (uint32_t i = 0; i < n; i++)
-            wipe[i] = 0;
-    }
-    static_cast<DataProperty*>(property(id))->clear();
+    static_cast<DataProperty*>(property(id))->clear(); // wipes the octets before the memory is given back
 }
 
 void SecurityInterfaceObject::masterReset(EraseCode eraseCode, uint8_t channel)

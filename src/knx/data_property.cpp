@@ -37,13 +37,7 @@ uint8_t DataProperty::write(uint16_t start, uint8_t count, const uint8_t* data)
         // expect it to exist (the hardware type went into the NVM header from a null pointer).
         if (count == 1 && _maxElements > 1 && data[0] == 0 && data[1] == 0)
         {
-            // reset _data
-            _currentElements = 0;
-            if (_data)
-            {
-                delete[] _data;
-                _data = nullptr;
-            }
+            clear();
             return 1;
         }
         else
@@ -65,6 +59,7 @@ uint8_t DataProperty::write(uint16_t start, uint8_t count, const uint8_t* data)
         if (oldData != nullptr)
         {
             memcpy(_data, oldData, oldDataSize);
+            wipeOctets(oldData, oldDataSize); // key tables: no copy left in freed memory
             delete[] oldData;
         }
 
@@ -173,6 +168,7 @@ void DataProperty::clear()
 {
     if (_data)
     {
+        wipeOctets(_data, _currentElements * ElementSize()); // key tables: no copy left in freed memory
         delete[] _data;
         _data = nullptr;
     }
