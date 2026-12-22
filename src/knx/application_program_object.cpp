@@ -43,8 +43,7 @@ ApplicationProgramObject::ApplicationProgramObject(Memory& memory, ObjectType ob
                     return 1;
                 }
 
-                // Table 95 p.299. Terminated first and independent of the load state: Table 97 p.301
-                // has Stop reach it from Halted, and 08_TSSI 2.2.4 p.7 requires 03 on an unloaded object.
+                // Table 95 p.299. Terminated implies Loaded: Stop sets it only then and leaving Loaded clears it.
                 if (io->applicationStopped()) { data[0] = 3; return 1; }
                 if (io->loadState() != LS_LOADED) { data[0] = 0; return 1; }
                 data[0] = 1;
@@ -63,9 +62,9 @@ ApplicationProgramObject::ApplicationProgramObject(Memory& memory, ObjectType ob
                         if (!io->runControlWritable()) return 0;
                         io->applicationStopped(false);
                         return 1;
-                    case 2: // Stop
+                    case 2: // Stop, Terminated only when Loaded (4.24.2.3.3 c) p.300; 08_TSSI 2.2.4 p.10)
                         if (!io->runControlWritable()) return 0;
-                        io->applicationStopped(true);
+                        if (io->loadState() == LS_LOADED) io->applicationStopped(true);
                         return 1;
                     case 0: return 1;                                  // NOP
                     default: return 1;                                 // ignored, state unchanged
