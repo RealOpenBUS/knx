@@ -225,8 +225,8 @@ void SecurityInterfaceObject::clearFailureLog()
     _lastFailureSeq = 0;
     _lastFailureType = 0;
     _logReset = true;
-    if (any)
-        stateChanged(true); // stored at once: a power cut must not bring the old counts back
+    // stored at once: a power cut must not bring the old counts back; either way the failures after it are saved soon
+    stateChanged(any ? SecureCounterStorage::StateCleared : SecureCounterStorage::StateQuota);
 }
 
 void SecurityInterfaceObject::getFailureCounters(uint8_t* data)
@@ -268,7 +268,8 @@ void SecurityInterfaceObject::securityFailure(FailureType type, uint16_t senderI
     property(PID_SECURITY_REPORT_CONTROL)->read(value);
     if ((value & 0x01) && _reportsPending < 0xFF)
         _reportsPending++;
-    stateChanged(false);
+    // the log soon, also without a SAVE signal (03_05_01 6.3.9.2 p.337)
+    stateChanged(SecureCounterStorage::StateSoon);
 }
 
 bool SecurityInterfaceObject::takeSecurityReport(uint8_t& report)
@@ -288,10 +289,10 @@ bool SecurityInterfaceObject::takeSecurityReport(uint8_t& report)
     return true;
 }
 
-void SecurityInterfaceObject::stateChanged(bool urgent, bool reset)
+void SecurityInterfaceObject::stateChanged(uint8_t when, bool reset)
 {
     if (_counterStorage != nullptr && _counterStorage->stateChanged != nullptr)
-        _counterStorage->stateChanged(_counterStorage->context, urgent, reset);
+        _counterStorage->stateChanged(_counterStorage->context, when, reset);
 }
 
 uint16_t SecurityInterfaceObject::writeState(uint8_t* out)

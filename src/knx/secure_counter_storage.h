@@ -40,6 +40,18 @@ struct SecureCounterStorage
         Count
     };
 
+#ifdef USE_DATASECURE
+    /** @brief When stateChanged() asks the store to save the state. */
+    enum StateSave : uint8_t
+    {
+        StateLater = 0,   // Last Valid SeqNr: at most every 15 min of the store
+        StateNow = 1,     // lowered or PID 57 changed: at once
+        StateSoon = 2,    // a security failure: soon, within the failure quota of the store
+        StateCleared = 3, // Clear of a log that held failures: at once; the store renews its failure quota
+        StateQuota = 4    // Clear of an empty log: nothing to save; the store renews its failure quota
+    };
+#endif
+
     void* context;
     /** @brief false until the store has read its non-volatile memory: no value may be started or used. null: always. */
     bool (*ready)(void* context);
@@ -57,8 +69,8 @@ struct SecureCounterStorage
 #ifdef USE_DATASECURE
     /** @brief knx hands its state (nullptr: none); the store pulls it with every save. null: the state is not kept. */
     void (*stateSource)(void* context, const SecureStateSource* source);
-    /** @brief The state changed; urgent: store it now (cleared or lowered); reset: by Master Reset 02h/07h. null: not kept. */
-    void (*stateChanged)(void* context, bool urgent, bool reset);
+    /** @brief The state changed; when: a StateSave; reset: by Master Reset 02h/07h. null: not kept. */
+    void (*stateChanged)(void* context, uint8_t when, bool reset);
 #endif
     /** @brief As request(), for a value nothing may use before it is stored (above stored + interval). null: request(). */
     void (*requestUrgent)(void* context, uint8_t counter, uint64_t value);

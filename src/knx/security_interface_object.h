@@ -122,7 +122,8 @@ private:
   void clearFailureLog();
   void getFailureCounters(uint8_t* data);
   uint8_t getFromFailureLogByIndex(uint8_t index, uint8_t* data, uint8_t maxDataLen);
-  void stateChanged(bool urgent, bool reset = false);
+  /** @brief Hands a state change to the store: SecureCounterStorage::StateLater, StateNow or StateSoon. */
+  void stateChanged(uint8_t when, bool reset = false);
   uint16_t writeState(uint8_t* out);
   void readState(const uint8_t* in, uint16_t length);
 
