@@ -4,6 +4,7 @@
 #include "group_object.h"
 #include "bits.h"
 #include "data_property.h"
+#include "table_property.h"
 #ifdef KNX_GO_DIAGNOSTICS
 #include "function_property.h"
 #endif
@@ -14,6 +15,12 @@ GroupObjectTableObject::GroupObjectTableObject(Memory& memory)
     Property* properties[]
     {
         new DataProperty(PID_OBJECT_TYPE, false, PDT_UNSIGNED_INT, 1, ReadLv3 | WriteLv0, (uint16_t)OT_GRP_OBJ_TABLE),
+        // 03_05_01 4.18.6.2.4 p.270: the group object descriptors
+        new TableProperty(this, PDT_GENERIC_02, [](InterfaceObject* io, uint16_t& count) -> const uint8_t* {
+            GroupObjectTableObject* t = static_cast<GroupObjectTableObject*>(io);
+            count = t->entryCount();
+            return (const uint8_t*)t->_tableData;
+        }),
 #ifdef KNX_GO_DIAGNOSTICS
         // 03_05_01 4.8.1 p.124: access level 3/3.
         new SelfFramedFunctionProperty<GroupObjectTableObject>(this, PID_GO_DIAGNOSTICS, ReadLv3 | WriteLv3,

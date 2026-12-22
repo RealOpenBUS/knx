@@ -3,6 +3,7 @@
 #include "address_table_object.h"
 #include "bits.h"
 #include "data_property.h"
+#include "table_property.h"
 
 using namespace std;
 
@@ -11,7 +12,13 @@ AddressTableObject::AddressTableObject(Memory& memory)
 {
     Property* properties[] =
     {
-        new DataProperty(PID_OBJECT_TYPE, false, PDT_UNSIGNED_INT, 1, ReadLv3 | WriteLv0, (uint16_t)OT_ADDR_TABLE)
+        new DataProperty(PID_OBJECT_TYPE, false, PDT_UNSIGNED_INT, 1, ReadLv3 | WriteLv0, (uint16_t)OT_ADDR_TABLE),
+        // 03_05_01 4.16.8.2.4 p.238: the group addresses
+        new TableProperty(this, PDT_UNSIGNED_INT, [](InterfaceObject* io, uint16_t& count) -> const uint8_t* {
+            AddressTableObject* t = static_cast<AddressTableObject*>(io);
+            count = t->entryCount();
+            return (const uint8_t*)t->_groupAddresses;
+        })
     };
 
     TableObject::initializeProperties(sizeof(properties), properties);

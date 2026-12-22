@@ -3,6 +3,7 @@
 #include "association_table_object.h"
 #include "bits.h"
 #include "data_property.h"
+#include "table_property.h"
 
 using namespace std;
 
@@ -12,7 +13,12 @@ AssociationTableObject::AssociationTableObject(Memory& memory)
     Property* properties[] =
     {
         new DataProperty(PID_OBJECT_TYPE, false, PDT_UNSIGNED_INT, 1, ReadLv3 | WriteLv0, (uint16_t)OT_ASSOC_TABLE),
-        new DataProperty(PID_TABLE, false, PDT_GENERIC_04, 65535, ReadLv3 | WriteLv0) //FIXME: implement correctly
+        // 03_05_01 4.17.5.2.5 p.249: format 1, TSAP and ASAP
+        new TableProperty(this, PDT_GENERIC_04, [](InterfaceObject* io, uint16_t& count) -> const uint8_t* {
+            AssociationTableObject* t = static_cast<AssociationTableObject*>(io);
+            count = t->entryCount();
+            return (const uint8_t*)t->_tableData;
+        })
     };
 
     TableObject::initializeProperties(sizeof(properties), properties);
