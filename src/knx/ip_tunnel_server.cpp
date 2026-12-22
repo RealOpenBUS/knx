@@ -1892,9 +1892,9 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
         println("Only LinkLayer ist supported!");
 #endif
         recordRejectedConnect(rIp, TUN_DATA, END_REJ_LAYER, connRequest.cri().layer());
-        // E_CONNECTION_OPTION for every unsupported layer: 03_08_04 Figure 6 p.27, 4.b with NOTE 21 p.28 and
-        // 08_TSSH 5.1.3-5.1.5 p.64-67; the text of 4.a p.28 and Table 11 p.26 name E_TUNNELLING_LAYER instead.
-        KnxIpConnectResponse connRes(0x00, E_CONNECTION_OPTION);
+        // 03_08_04 5.4.3.3.2 4.a p.28, Table 11 p.26, 08_TSSK 2.7.18 p.290: E_TUNNELLING_LAYER; Raw with Security Mode on
+        // E_CONNECTION_OPTION (4.b p.28). Deviates from 08_TSSH 5.1.3-5.1.5 p.64-67, which expect 23h for every layer.
+        KnxIpConnectResponse connRes(0x00, connRequest.cri().layer() == 0x04 && securityModeOn() ? E_CONNECTION_OPTION : E_TUNNELING_LAYER);
         reply(rIp, rPort, connRes.data(), connRes.totalLength());
         return;
     }
@@ -2821,11 +2821,11 @@ void IpTunnelServer::HandleBusMonitorConnect(KnxIpConnectRequest& connRequest, u
     uint32_t srcIP = connRequest.hpaiCtrl().ipAddress() ? connRequest.hpaiCtrl().ipAddress() : src_addr;
     uint16_t srcPort = connRequest.hpaiCtrl().ipPortNumber() ? connRequest.hpaiCtrl().ipPortNumber() : src_port;
 
-    // Busmonitor switched off: answered like an unsupported layer, the chip is not touched.
+    // Busmonitor switched off: answered like an unsupported layer (E_TUNNELLING_LAYER, 03_08_04 4.a p.28), the chip is not touched.
     if (!_busMonAllowed)
     {
         recordRejectedConnect(srcIP, TUN_BUSMON, END_REJ_LAYER, connRequest.cri().layer());
-        KnxIpConnectResponse connRes(0x00, E_CONNECTION_OPTION);
+        KnxIpConnectResponse connRes(0x00, E_TUNNELING_LAYER);
         sendCounted(srcIP, srcPort, connRes.data(), connRes.totalLength());
         return;
     }
@@ -2834,7 +2834,7 @@ void IpTunnelServer::HandleBusMonitorConnect(KnxIpConnectRequest& connRequest, u
     const int bmSlot = (_hwBusMon == nullptr) ? -1 : busMonFreeSlot();
     if (bmSlot < 0)
     {
-        KnxIpConnectResponse connRes(0x00, _hwBusMon == nullptr ? E_CONNECTION_OPTION : E_NO_MORE_CONNECTIONS); // as HandleConnectRequest
+        KnxIpConnectResponse connRes(0x00, _hwBusMon == nullptr ? E_TUNNELING_LAYER : E_NO_MORE_CONNECTIONS); // as HandleConnectRequest
         reply(srcIP, srcPort, connRes.data(), connRes.totalLength()); // route-back (srcIP/srcPort resolved at fn top)
         return;
     }

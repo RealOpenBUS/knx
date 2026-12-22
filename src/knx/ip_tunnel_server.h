@@ -316,7 +316,7 @@ class IpTunnelServer
     /** @brief Register the KNX-side bus state answered in CONNECTIONSTATE_RESPONSE (every product). */
     void setKnxBusState(IKnxBusState* state) { _knxBusState = state; }
 #ifdef USE_DATASECURE
-    /** @brief Device Security Mode: feature 06h read-only (03_08_04 3.6.7 p.15). */
+    /** @brief Device Security Mode: feature 06h read-only (03_08_04 3.6.7 p.15), Raw refused with 23h (5.4.3.3.2 4.b p.28). */
     void securityMode(bool (*on)(void* context), void* context)
     {
         _securityModeOn = on;
@@ -327,7 +327,7 @@ class IpTunnelServer
 #ifdef OPENKNX_HW_BUSMON
     /** @brief Register the TP DLL bridge used to enter/leave HW busmonitor mode (router BAU only). */
     void setHwBusMonitorDll(IHwBusMonitorDll* dll) { _hwBusMon = dll; }
-    /** @brief Accept (default) or refuse KNXnet/IP busmonitor connects; refused with E_CONNECTION_OPTION. */
+    /** @brief Accept (default) or refuse KNXnet/IP busmonitor connects; refused with E_TUNNELLING_LAYER. */
     void busMonitorAllowed(bool allowed) { _busMonAllowed = allowed; }
     /** @brief True while at least one KNX-Busmonitor tunnel is open (chip in HW monitor mode). */
     bool busMonitorActive()
