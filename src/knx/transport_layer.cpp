@@ -617,6 +617,8 @@ void TransportLayer::dataConnectedRequest(uint16_t tsap, Priority priority, APDU
 {
     //print.print("-> TL  ");
     //apdu.printPDU();
+    // 03_03_04 A11 p.20: a stored request goes first, also when this one comes from inside a confirmation (A8, A13)
+    retrySaved();
     //E15
     switch (_currentState)
     {
@@ -691,8 +693,8 @@ void TransportLayer::ackTimeoutIndication()
 // Note: we should probably also add the TSAP as argument if would support multiple concurrent connections
 uint8_t TransportLayer::getTpciSeqNum()
 {
-    // SeqNo the next T_Data_Connected goes out with: in OpenWait it waits in A11 and leaves after A8 counted up
-    return (((_currentState == OpenWait ? _seqNoSend + 1 : _seqNoSend) & 0xF) << 2);
+    // SeqNo the next T_Data_Connected goes out with: in OpenWait, or behind a stored one, it leaves after A8 counted up
+    return ((((_currentState == OpenWait || _savedConnectingValid) ? _seqNoSend + 1 : _seqNoSend) & 0xF) << 2);
 }
 
 // Note: we should probably also add the TSAP as argument if would support multiple concurrent connections
