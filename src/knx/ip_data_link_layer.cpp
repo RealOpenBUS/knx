@@ -554,6 +554,16 @@ bool IpDataLinkLayer::loopReceive()
     uint16_t code;
     popWord(code, buffer + 2);
 
+#ifdef KNX_IS_ROUTER
+    // 0530h-0532h only from the routing endpoint, a unicast has no effect (03_08_09 2.2.1.4.5 p.14; 08_TSSK 2.2.32 p.120); 0 = cannot tell
+    if ((uint16_t)(code - RoutingIndication) < 3)
+    {
+        const uint32_t dest = _platform.lastMulticastDestination();
+        if (dest != 0 && dest != _joinedGroup)
+            return true;
+    }
+#endif
+
     // A system setup group joined apart from the routing group (joinMultiCastExtra(), RP2040 and ESP32) delivers only
     // knxIpSetupGroupService(): the platform receive callback drops the rest before it is queued.
     switch ((KnxIpServiceType)code)
