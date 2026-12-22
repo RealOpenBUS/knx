@@ -81,4 +81,5 @@ class ApplicationProgramObject : public TableObject
     // Written from the main loop, read from the receive context; byte-atomic, so volatile is enough.
     volatile bool _applicationStopped = false;
     bool _runControlWritable = false;
+    uint8_t _peiType = 0; // PID_PEI_TYPE as written
 };
