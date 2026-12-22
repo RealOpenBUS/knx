@@ -930,7 +930,8 @@ void IpDataLinkLayer::loopHandleSearchRequestExtended(uint8_t* buffer, uint16_t 
     }
 #endif
 
-    searchResponse.setExtendedDeviceInfo(localApduLength); //DescriptionTypeCode::EXTENDED_DEVICE_INFO 8
+    // 08_TSSK 2.6.18 p.258-259: follows the TP1 line; the KNX fault bit of PID 69 is the source of the router's PID 51 too
+    searchResponse.setExtendedDeviceInfo(localApduLength, _ipParameters.deviceState() & IpParameterObject::DeviceStateKnxFault);
 
     if(searchRequest.srpRequestDIBs)
     {

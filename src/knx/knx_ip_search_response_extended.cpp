@@ -158,13 +158,13 @@ void KnxIpSearchResponseExtended::setTunnelingInfo(const uint16_t ia[], const ui
 }
 #endif
 
-void KnxIpSearchResponseExtended::setExtendedDeviceInfo(uint16_t localApduLength)
+void KnxIpSearchResponseExtended::setExtendedDeviceInfo(uint16_t localApduLength, uint8_t mediumStatus)
 {
     //println("setExtendedDeviceInfo");
     KnxIpExtendedDeviceInformationDIB _extended(_data + currentPos);
     _extended.length(LEN_EXTENDED_DEVICE_INFORMATION_DIB);
     _extended.code(EXTENDED_DEVICE_INFO);
-    _extended.status(0x00); // interim: 0x01 permanently advertised TP1 as COMMUNICATION_IMPOSSIBLE; emit healthy until wired to live PID_MEDIUM_STATUS (dormant, Core v1)
+    _extended.status(mediumStatus); // p.31: identical to PID_MEDIUM_STATUS, the TP1 connection state
     // 03_08_02 7.5.4.9 p.31: shall be identical to PID_MAX_LOCAL_APDU_LENGTH.
     _extended.localMaxApdu(localApduLength);
     _extended.deviceDescriptor(MASK_VERSION);

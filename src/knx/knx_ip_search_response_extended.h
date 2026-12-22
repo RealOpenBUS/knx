@@ -32,7 +32,8 @@ class KnxIpSearchResponseExtended : public KnxIpFrame
     /** @brief Tunnelling Information DIB (03_08_02 7.5.4.8 p.28-30) from IpTunnelServer::tunnellingSlots(). */
     void setTunnelingInfo(const uint16_t ia[], const uint16_t status[], uint8_t n, uint16_t busApduLength = MAX_APDU_OCTET_COUNT);
 #endif
-    void setExtendedDeviceInfo(uint16_t localApduLength = MAX_APDU_OCTET_COUNT);
+    /** @brief Extended Device Information DIB (03_08_02 7.5.4.9 p.30-31); mediumStatus as PID_MEDIUM_STATUS, bit 0 = TP1 not usable. */
+    void setExtendedDeviceInfo(uint16_t localApduLength, uint8_t mediumStatus);
 #ifdef KNX_IP_SECURE
     /** @brief Secured Service Families DIB 06h (03_08_09 2.6.2.2 Figure 33 p.54): (family, required version) pairs. */
     void setSecuredServices(const uint8_t families[][2], uint8_t count);
