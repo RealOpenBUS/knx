@@ -1548,6 +1548,22 @@ void SecureApplicationLayer::loop()
     if (_secIfObj.isLoaded())
         _secIfObj.countersReady();
 
+    // DMP_InterfaceObjectInfoReport_RCl (03_05_01 6.3.11.4 p.344; 03_05_02 3.29 p.130): A_NetworkParameter_InfoReport,
+    // broadcast, hop count 6, priority urgent, OT 17, PID 57, test_info 00h, test_result = PID 57 (03_03_07 3.2.8 p.30)
+    uint8_t report;
+    if (_secIfObj.takeSecurityReport(report))
+    {
+        CemiFrame frame(1 + 5);
+        APDU& apdu = frame.apdu();
+        apdu.type(NetworkParameterResponse);
+        uint8_t* data = apdu.data() + 1;
+        pushWord(OT_SECURITY, data);
+        data[2] = PID_SECURITY_REPORT;
+        data[3] = 0x00;
+        data[4] = report;
+        _transportLayer->dataBroadcastRequest(AckDontCare, NetworkLayerParameter, UrgentPriority, apdu);
+    }
+
     // TODO: handle timeout of outgoing sync requests
     //_pendingOutgoingSyncRequests
 }
