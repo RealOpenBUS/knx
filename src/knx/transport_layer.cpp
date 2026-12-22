@@ -687,9 +687,8 @@ void TransportLayer::ackTimeoutIndication()
 // Note: we should probably also add the TSAP as argument if would support multiple concurrent connections
 uint8_t TransportLayer::getTpciSeqNum()
 {
-    // Return seqNum that would be used for sending next frame
-    // together with the TPDU type.
-    return ((_seqNoSend & 0xF) << 2);
+    // SeqNo the next T_Data_Connected goes out with: in OpenWait it waits in A11 and leaves after A8 counted up
+    return (((_currentState == OpenWait ? _seqNoSend + 1 : _seqNoSend) & 0xF) << 2);
 }
 
 // Note: we should probably also add the TSAP as argument if would support multiple concurrent connections
