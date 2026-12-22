@@ -177,6 +177,7 @@ void KnxIpSecureRouting::restart(bool powerUp, bool zeroTimer)
     _step = Idle;
     _state = SchedPeriodic;
     _keeper = false;
+    _synced = false;
     uint16_t t = 0;
     tag(t, true);
     _wrapperTag = t;
@@ -589,12 +590,14 @@ void KnxIpSecureRouting::evaluate(bool notify, uint64_t rv)
                     _mc = rv; // A1, never below the running value
             }
             _keeper = false; // A9
+            _synced = true;
             _state = SchedPeriodic;
             schedulePeriodic(); // A3
         }
         else if (band == 4 && _state == SchedPeriodic)
         {
             _state = SchedUpdate;
+            _synced = false;
             scheduleUpdate(info + 6, info + 12); // A4
         }
     }
@@ -609,6 +612,8 @@ void KnxIpSecureRouting::evaluate(bool notify, uint64_t rv)
         if (band <= 3)
         {
             accept = true; // A2
+            if (band <= 2)
+                _synced = true;
             if (band <= 2 && _state == SchedPeriodic)
                 schedulePeriodic(); // A3
         }
@@ -618,6 +623,7 @@ void KnxIpSecureRouting::evaluate(bool notify, uint64_t rv)
             if (_state == SchedPeriodic)
             {
                 _state = SchedUpdate;
+                _synced = false;
                 scheduleUpdate(info + 6, info + 12); // A4
             }
         }

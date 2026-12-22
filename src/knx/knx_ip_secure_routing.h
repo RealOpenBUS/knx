@@ -115,6 +115,11 @@ class KnxIpSecureRouting
     uint64_t mcTimer();
     State state() const;
     bool timeKeeper() const;
+    /**
+     * @brief A TIMER_NOTIFY or SECURE_WRAPPER within syncLatencyTolerance (E01/E02/E05/E06, 03_08_09 2.2.2.3.2.5 p.19) came in
+     *        since the last start, key change or new domain, and no outdated frame has turned the state to SCHED_UPDATE since.
+     */
+    bool timerSynced() const { return _running && _synced && _state == SchedPeriodic; }
     /** @brief ms until notify_timer expires. */
     uint32_t notifyIn() const;
     const Counters& counters() const;
@@ -163,6 +168,7 @@ class KnxIpSecureRouting
     bool _running = false;
     State _state = SchedPeriodic;
     bool _keeper = false;
+    bool _synced = false; // see timerSynced()
     uint16_t _latency = DefaultLatencyTolerance;
     uint8_t _fraction = DefaultSyncLatencyFraction;
     uint16_t _budget = KNX_IP_SECURE_ROUTING_BLOCKS_PER_LOOP;
