@@ -270,25 +270,14 @@ void KnxIpSecureSessions::secureWrapper(uint8_t tcpConnection, uint8_t* frame, u
         return; // invalid wrappers are ignored (2.2.3.5.2.3 p.28)
     s->lastReceived = seq;
     s->received = true;
-    // a valid wrapper of an authenticated session restarts its timer (2.4.1 p.48: "after the last valid frame")
-    if (s->state == Authenticated)
-        s->deadline = millis() + TimeoutSession;
 
-    // the encapsulated frame: a KNXnet/IP frame of its own; malformed ones are ignored (2.4.1 p.47)
+    // the encapsulated frame: a KNXnet/IP frame of its own; malformed ones are ignored (2.4.1 p.47), no event
     if (n < LEN_KNXIP_HEADER || inner[0] != LEN_KNXIP_HEADER || inner[1] != KnxIp1_0 || getWord(inner + 4) != n)
         return;
     const uint16_t service = getWord(inner + 2);
-    if (service == SecureWrapper || service == SessionRequest)
-    {
-        // sessions are not nested (2.2.3.5.1 p.27); before authentication any wrapper but an authenticate is A6 (2.4.1 p.47)
-        if (s->state == Unauthenticated)
-            unauthenticated(*s);
-        return;
-    }
-
     if (service == SessionAuthenticate)
     {
-        authenticate(*s, inner, n);
+        authenticate(*s, inner, n); // E01/E02; a frame of wrong length is discarded, no event (2.2.3.8.5 p.34)
         return;
     }
     if (service == SessionStatus)
@@ -303,27 +292,27 @@ void KnxIpSecureSessions::secureWrapper(uint8_t tcpConnection, uint8_t* frame, u
                 _cb.closeConnections(_cb.context, s->id);
             sendStatus(*s, StatusClose);
             release(*s, false);
+            return;
         }
-        else if (status.status() == StatusKeepalive) // E04
+        if (status.status() != StatusKeepalive)
         {
             if (s->state == Unauthenticated)
-                unauthenticated(*s); // A6
-            // AUTHENTICATED: A4, the timer was restarted above
+                unauthenticated(*s); // another status before authentication (2.4.1 p.47)
+            return; // AUTHENTICATED: no event, the timer runs on (2.2.3.5.2.5 p.28-29)
         }
-        else if (s->state == Unauthenticated)
-            unauthenticated(*s); // another status before authentication (2.4.1 p.47)
-        return; // other status values in AUTHENTICATED: no event; the timer was restarted above
     }
 
-    // E05
+    // E04 or E05
     if (s->state == Unauthenticated)
     {
         unauthenticated(*s); // A6
         return;
     }
-    // A4: the timer was restarted above
-    if (_cb.deliver)
-        _cb.deliver(_cb.context, s->id, s->userId, s->tcpConnection, inner, n);
+    s->deadline = millis() + TimeoutSession; // A4
+    // E04 carries nothing to deliver; sessions are not nested (2.2.3.5.1 p.27)
+    if (service == SessionStatus || service == SecureWrapper || service == SessionRequest || !_cb.deliver)
+        return;
+    _cb.deliver(_cb.context, s->id, s->userId, s->tcpConnection, inner, n);
 }
 
 void KnxIpSecureSessions::authenticate(Session& s, uint8_t* inner, uint16_t length)
