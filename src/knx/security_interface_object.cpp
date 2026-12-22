@@ -133,8 +133,8 @@ SecurityInterfaceObject::SecurityInterfaceObject()
             }),
         // access level X/2: not readable (6.3.10 p.342), X as level 0; no element until ETS programs the tool key, until then the FDSK applies
         new DataProperty( PID_TOOL_KEY, true, PDT_GENERIC_16, 1, ReadLv0 | WriteLv2 ),
-        new DataProperty( PID_SECURITY_REPORT, true, PDT_BITSET8, 1, ReadLv3 | WriteLv2, _secReport ), // 6.3.11 p.344; not implemented
-        new DataProperty( PID_SECURITY_REPORT_CONTROL, true, PDT_BINARY_INFORMATION, 1, ReadLv2 | WriteLv2, _secReportCtrl ), // 6.3.12 p.345; not implemented
+        new DataProperty( PID_SECURITY_REPORT, true, PDT_BITSET8, 1, ReadLv3 | WriteLv2, _secReport ), // 6.3.11 p.344
+        new DataProperty( PID_SECURITY_REPORT_CONTROL, true, PDT_BINARY_INFORMATION, 1, ReadLv2 | WriteLv2, _secReportCtrl ), // 6.3.12 p.345
         // the SeqNr of the next frame; a write is used at once (03_05_01 6.3.13.3 p.347), 0 is refused (TSSJ 3.8.15.8 p.177)
         new CallbackProperty<SecurityInterfaceObject>(this, PID_SEQUENCE_NUMBER_SENDING, true, PDT_GENERIC_06, 1, ReadLv2 | WriteLv2, // 6.3.13 p.346
             [](SecurityInterfaceObject* obj, uint16_t start, uint8_t, uint8_t* data) -> uint8_t {
@@ -266,7 +266,23 @@ void SecurityInterfaceObject::securityFailure(FailureType type, uint16_t senderI
     _lastFailureIa = senderIa;
     _lastFailureSeq = seqNum & 0xFFFFFFFFFFFFull;
     _lastFailureType = type;
+    // 6.3.11.4 p.344: every failure sets Security Failure (DPT 21.1002 b0) and is reported while PID 58 is Enabled
+    uint8_t value = 0;
+    property(PID_SECURITY_REPORT)->read(value);
+    property(PID_SECURITY_REPORT)->write((uint8_t)(value | 0x01));
+    property(PID_SECURITY_REPORT_CONTROL)->read(value);
+    if ((value & 0x01) && _reportsPending < 0xFF)
+        _reportsPending++;
     stateChanged(false);
+}
+
+bool SecurityInterfaceObject::takeSecurityReport(uint8_t& report)
+{
+    if (_reportsPending == 0)
+        return false;
+    _reportsPending--;
+    property(PID_SECURITY_REPORT)->read(report);
+    return true;
 }
 
 void SecurityInterfaceObject::stateChanged(bool urgent, bool reset)

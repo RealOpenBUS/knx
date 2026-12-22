@@ -96,8 +96,10 @@ public:
     CryptoFailure = 0x03,
     AccessFailure = 0x04
   };
-  /** @brief Counts a security failure (saturating at 65535) and keeps it as the latest failure. */
+  /** @brief Counts a security failure (saturating at 65535), keeps it as the latest failure, sets Security Failure in PID 57. */
   void securityFailure(FailureType type, uint16_t senderIa, uint64_t seqNum);
+  /** @brief True once per failure while PID 58 was Enabled; report then holds PID 57 (03_05_01 6.3.11.4 p.344). */
+  bool takeSecurityReport(uint8_t& report);
 
   LoadState loadState();
   uint8_t* save(uint8_t* buffer) override;
@@ -159,5 +161,6 @@ private:
   static bool _fdskSet;
   static uint8_t _secReport[];
   static uint8_t _secReportCtrl[];
+  uint8_t _reportsPending = 0; // failures with PID 58 Enabled, not yet reported
 };
 #endif
