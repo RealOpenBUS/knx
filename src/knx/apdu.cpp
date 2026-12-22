@@ -12,7 +12,9 @@ ApduType APDU::type()
     apci = getWord(_data);
     popWord(apci, _data);
     apci &= 0x3ff;
-    if ((apci >> 6) < 11 && (apci >> 6) != 7) //short apci
+    // short apci: 4 bits plus 6 data bits, A_DeviceDescriptor_Read/_Response (12, 13) included (03_03_07 3.4.2.1 p.48)
+    const uint8_t family = apci >> 6;
+    if (family < 14 && family != 7 && family != 11)
         apci &= 0x3c0;
     return (ApduType)apci;
 }
