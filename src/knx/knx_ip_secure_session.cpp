@@ -260,6 +260,9 @@ void KnxIpSecureSessions::secureWrapper(uint8_t tcpConnection, uint8_t* frame, u
     const uint64_t seq = KnxIpSecureWrapper::sequence(frame);
     if (s->received && seq <= s->lastReceived)
         return;
+    // Message Tag 0000h on unicast: TSSK 2.2.6 p.91 drops any other; 03_08_09 2.2.1.3.1 p.10 says only "ignored" (sender sets 0000h)
+    if (getWord(frame + 20) != 0)
+        return;
     const uint16_t n = length - KnxIpSecureWrapper::Overhead;
     uint8_t inner[KNX_IP_SECURE_MAX_FRAME];
     if (n > sizeof(inner))
