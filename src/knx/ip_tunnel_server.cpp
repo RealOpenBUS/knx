@@ -228,6 +228,9 @@ void IpTunnelServer::copyCounters(TunnelEvent& e, const KnxIpTunnelConnection& c
 #endif
     e.queueDepth = TUNNEL_QUEUE_DEPTH;
     e.hbMillis = c.lastHeartbeat;
+#ifdef KNX_IP_SECURE
+    e.secUser = c.SessionId != 0 ? c.UserId : 0;
+#endif
 }
 
 // Slot a is reserved (PID 201 bit 7) for clientIp (PID 202); clientIp 0 is a requester whose HPAI points elsewhere and is

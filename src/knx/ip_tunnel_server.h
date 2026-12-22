@@ -225,6 +225,9 @@ class IpTunnelServer
 #ifdef KNX_TCP
         uint8_t tcpSlot = KnxIpTunnelConnection::NoTcp; // TCP connection (platform slot) it ran over; NoTcp: UDP
 #endif
+#ifdef KNX_IP_SECURE
+        uint8_t secUser = 0; // User ID of the secure session it was opened in (01h-7Fh, 03_08_09 2.4.1 p.47); 0: plain
+#endif
     };
     /**
      * @brief Reserved-tunnel configuration as ETS wrote it, for diagnostics only.
