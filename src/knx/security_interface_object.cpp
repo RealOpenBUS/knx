@@ -268,8 +268,9 @@ void SecurityInterfaceObject::securityFailure(FailureType type, uint16_t senderI
     _lastFailureType = type;
     // 6.3.11.4 p.344: every failure sets Security Failure (DPT 21.1002 b0) and is reported while PID 58 is Enabled
     uint8_t value = 0;
-    property(PID_SECURITY_REPORT)->read(value);
-    property(PID_SECURITY_REPORT)->write((uint8_t)(value | 0x01));
+    Property* report = property(PID_SECURITY_REPORT);
+    report->read(value);
+    report->write((uint8_t)(value | 0x01));
     property(PID_SECURITY_REPORT_CONTROL)->read(value);
     if ((value & 0x01) && _reportsPending < 0xFF)
         _reportsPending++;
