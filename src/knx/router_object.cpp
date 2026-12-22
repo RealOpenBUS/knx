@@ -26,9 +26,30 @@ enum RouteTableServices
     SetGroupAddress = 0x04,   // 4 bytes: start address and end address
 };
 
+// The fixed filter table of mask 091A (coupler model 1.x) starts Loaded and cleared (03_05_01 4.5.3 p.91)
 RouterObject::RouterObject(Memory& memory, uint32_t staticTableAdr, uint32_t staticTableSize)
-    : TableObject(memory, staticTableAdr, staticTableSize)
+    : TableObject(memory, staticTableAdr, staticTableSize, staticTableAdr ? LS_LOADED : LS_UNLOADED)
 {
+}
+
+void RouterObject::masterReset(EraseCode eraseCode, uint8_t channel)
+{
+    TableObject::masterReset(eraseCode, channel);
+    // 02h/07h: ex-factory state (03_05_02 Table 4 p.82) = Loaded, table cleared (03_05_01 4.5.3 p.91); octets 00h, placed or not (03_05_02 p.84)
+    if (staticTable() && (eraseCode == EraseCode::FactoryReset || eraseCode == EraseCode::FactoryResetWithoutIA))
+    {
+        clearStaticTable();
+        loadedEmpty();
+    }
+}
+
+void RouterObject::loadEvent(const uint8_t* data)
+{
+    // Start Loading from Unloaded or from Loaded without a table: the table starts cleared, old or FFh octets are not taken (03_05_01 4.5.3 p.91)
+    const bool fresh = loadState() == LS_UNLOADED || !filterTableReadable();
+    TableObject::loadEvent(data);
+    if (fresh && loadState() == LS_LOADING && staticTable())
+        clearStaticTable();
 }
 
 void RouterObject::initialize1x(DptMedium mediumType, uint16_t maxApduSize)
@@ -280,6 +301,7 @@ bool RouterObject::commandClearSetRoutingTable(bool bitIsSet)
 // refused a legitimate download on a coupler whose ETS allocates a shorter table.
 uint32_t RouterObject::filterTableOctets()
 {
+    // Loaded without a table (ex-works) has none: no group address is passed by the table
     if (data() == nullptr)
         return 0;
 
@@ -295,7 +317,7 @@ bool RouterObject::filterTableReadable()
 bool RouterObject::statusClearSetRoutingTable(bool bitIsSet)
 {
     if (!filterTableReadable())
-        return false;
+        return !bitIsSet && loadState() == LS_LOADED; // Loaded without a table: cleared
 
 #ifdef KNX_LOG_COUPLER
     print("RouterObject::statusClearSetRoutingTable ");
@@ -392,7 +414,7 @@ bool RouterObject::commandClearSetGroupAddress(uint16_t startAddress, uint16_t e
 bool RouterObject::statusClearSetGroupAddress(uint16_t startAddress, uint16_t endAddress, bool bitIsSet)
 {
     if (!filterTableReadable())
-        return false;
+        return !bitIsSet && startAddress <= endAddress && loadState() == LS_LOADED; // Loaded without a table: cleared
 
 #ifdef KNX_LOG_COUPLER
     print("RouterObject::statusClearSetGroupAddress ");

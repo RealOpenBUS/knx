@@ -17,8 +17,9 @@ class TableObject: public InterfaceObject
     /**
      * The constuctor.
      * @param memory The instance of the memory management class to use.
+     * @param initialState Load state before an image is restored; set without a save.
      */
-    TableObject(Memory& memory, uint32_t staticTableAdr = 0, uint32_t staticTableSize = 0);
+    TableObject(Memory& memory, uint32_t staticTableAdr = 0, uint32_t staticTableSize = 0, LoadState initialState = LS_UNLOADED);
 
     /**
      * The destructor.
@@ -62,6 +63,11 @@ class TableObject: public InterfaceObject
      */
     uint8_t* data();
     bool staticTableFitsNvm(); // a static table's build constants against the NVM window
+    bool staticTable() const { return _staticTableAdr != 0; }
+    /** @brief Loaded without a table; a static block stays used and is taken again by allocTableStatic(). */
+    void loadedEmpty();
+    /** @brief Writes 00h over the static block, placed or not; clears bits only, so the OGM-Common flash driver erases nothing. */
+    void clearStaticTable();
     /**
      * Set the reason for a state change failure.
      */

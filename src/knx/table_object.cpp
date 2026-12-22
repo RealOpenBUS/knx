@@ -20,9 +20,10 @@ BeforeTablesUnloadCallback TableObject::beforeTablesUnloadCallback()
     return _beforeTablesUnload;
 }
 
-TableObject::TableObject(Memory& memory, uint32_t staticTableAdr , uint32_t staticTableSize)
+TableObject::TableObject(Memory& memory, uint32_t staticTableAdr , uint32_t staticTableSize, LoadState initialState)
     : _memory(memory)
 {
+    _state = initialState;
     _staticTableAdr = staticTableAdr;
     _staticTableSize = staticTableSize;
 }
@@ -99,6 +100,21 @@ void TableObject::masterReset(EraseCode eraseCode, uint8_t channel)
         resetTable();
 }
 
+void TableObject::loadedEmpty()
+{
+    // A static block stays in the used list: freed below a free list that starts behind the records, it failed the next addNewUsedBlock()
+    _data = 0;
+    _size = 0;
+    loadState(LS_LOADED);
+}
+
+void TableObject::clearStaticTable()
+{
+    uint8_t zero = 0;
+    for (uint32_t i = 0; i < _staticTableSize; i++)
+        _memory.writeMemory(_staticTableAdr + i, 1, &zero);
+}
+
 void TableObject::resetTable()
 {
     // Byte-identical to the LE_UNLOAD handler in loadEventLoaded(): mark unloaded and free the NV memory.
@@ -134,6 +150,7 @@ const uint8_t* TableObject::restore(const uint8_t* buffer)
 {
     //println("TableObject::restore");
 
+    const LoadState initial = _state; // the constructor's: restore() runs once, when the image is read at the start
     uint8_t state = 0;
     buffer = popByte(state, buffer);
     // Clamp to the states loadEvent() dispatches on: LS_UNLOADING and LS_LOADCOMPLETING fall into its
@@ -150,6 +167,9 @@ const uint8_t* TableObject::restore(const uint8_t* buffer)
     if (_staticTableAdr)
     {
 #if MASK_VERSION == 0x091A
+        // {Loaded, 0, 0} is loadedEmpty() of a table whose default is Loaded without one (the Router Object only): kept
+        if (initial == LS_LOADED && _state == LS_LOADED && _size == 0 && relativeAddress == 0)
+            return InterfaceObject::restore(buffer);
         // An image written while this table lay elsewhere (the parameter block of mask 091A moved from 0100h to
         // KNX_091A_APPLICATION_PROGRAM_ADDR) does not hold its data at the address read now: unloaded, ETS loads it again.
         if (_state == LS_LOADED && (relativeAddress != _staticTableAdr || _size != _staticTableSize))
@@ -243,6 +263,11 @@ bool TableObject::staticTableFitsNvm()
 
 void TableObject::allocTableStatic()
 {
+#if MASK_VERSION == 0x091A
+    // Loaded without a block is loadedEmpty(): a save must not place the table over unloaded octets
+    if (_state == LS_LOADED)
+        return;
+#endif
     if(_staticTableAdr && !_data)
     {
         if (!staticTableFitsNvm())
@@ -250,7 +275,11 @@ void TableObject::allocTableStatic()
 
         _data = _memory.toAbsolute(_staticTableAdr);
         _size = _staticTableSize;
-        _memory.addNewUsedBlock(_data, _size);
+#if MASK_VERSION == 0x091A
+        // still in the used list after loadedEmpty(): taken as is, a second entry would not fit the free list
+        if (_memory.findBlockInList(_memory._usedList, _data) == nullptr)
+#endif
+            _memory.addNewUsedBlock(_data, _size);
     }
 }
 
@@ -289,6 +318,9 @@ void TableObject::loadEventUnloaded(const uint8_t* data)
             break;
         case LE_START_LOADING:
             loadState(LS_LOADING);
+#if MASK_VERSION == 0x091A
+            allocTableStatic(); // the octets are written while Loading (e.g. PID 56 of the Router Object)
+#endif
             break;
         default:
             break; // 03_05_01 4.23.2.3.2 p.294: unknown events shall be ignored, without a change of state
@@ -338,6 +370,9 @@ void TableObject::loadEventLoaded(const uint8_t* data)
             break;
         case LE_START_LOADING:
             loadState(LS_LOADING);
+#if MASK_VERSION == 0x091A
+            allocTableStatic();
+#endif
             break;
         case LE_UNLOAD:
             loadState(LS_UNLOADED);

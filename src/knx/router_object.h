@@ -68,13 +68,14 @@ public:
   AccessPolicy accessPolicy(PropertyID id) const override;
 #endif
 
-  // masterReset is inherited from TableObject: a factory reset clears the filter table via the tested
-  // unload path; RouterObject adds no code-specific behaviour of its own.
+  /** @brief As TableObject; 02h/07h clear the octets of the fixed filter table of mask 091A and leave it Loaded without a table. */
+  void masterReset(EraseCode eraseCode, uint8_t channel) override;
 
   const uint8_t* restore(const uint8_t* buffer) override;
 
 protected:
   void beforeStateChange(LoadState& newState) override;
+  void loadEvent(const uint8_t* data) override;
 
 private:
 #ifdef KNX_IS_ROUTER

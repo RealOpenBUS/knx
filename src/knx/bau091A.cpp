@@ -745,7 +745,8 @@ bool Bau091A::configured()
     if (!_configured)
         return false;
     
-    _configured = _routerObj.loadState() == LS_LOADED;
+    // Loaded with a table: the ex-works default (Loaded, no table) is not configured
+    _configured = _routerObj.filterTableData() != nullptr;
 #ifdef USE_DATASECURE
     _configured &= _secIfObj.loadState() == LS_LOADED;
 #endif
