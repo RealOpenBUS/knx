@@ -680,6 +680,11 @@ void Bau091A::domainAddressSerialNumberWriteIpIndication(Priority priority, HopC
     if (!accessPermitted(Policy::ToolOnSec, secCtrl, AccessType::Write))
         return;
 #endif
+#ifdef USE_DATASECURE
+    // Tool Key A only: dropped (TSSK 2.4.9 p.174); AN193 2.2.4.1 p.6 allows it, the MaC sends it encrypted (03_05_02 2.13 step 3 p.26)
+    if (secCtrl.toolAccess && secCtrl.dataSecurity == DataSecurity::Auth)
+        return;
+#endif
     if (!usableMulticast(ipDoA))
         return;
     routingMulticastAddress(ipDoA);
