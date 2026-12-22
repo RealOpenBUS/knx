@@ -148,7 +148,7 @@ class BauSystemB : protected BusAccessUnit
 #ifdef USE_DATASECURE
     /** @brief The access policy refused the received frame: access failure 04h in the Security Failures Log (03_05_01 6.3.9.3.2 p.341). */
     virtual void securityAccessFailure();
-    /** @brief Write a changed Security Mode to the knx memory, deferred and rate limited (kept over a power cut: 08_TSSJ 3.8.12.1 p.134). */
+    /** @brief Write a changed Security Mode to the knx memory once the response left (kept over a power cut: 08_TSSJ 3.8.12.1 p.134). */
     void loopSecurityModeSave();
     /** @brief An interface object is in LS_LOADING. */
     bool downloadPending();

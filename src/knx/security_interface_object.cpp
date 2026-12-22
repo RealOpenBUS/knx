@@ -204,19 +204,12 @@ void SecurityInterfaceObject::setSecurityMode(bool enabled)
 
 bool SecurityInterfaceObject::securityModeSaveDue(uint32_t now)
 {
-    if (!_modeSavePending || now - _modeChangedAt < SecurityModeSaveDelayMs)
-        return false;
-    return _modeHourSaves < SecurityModeSavesPerHour || now - _modeHourStart >= 3600000UL;
+    return _modeSavePending && now - _modeChangedAt >= SecurityModeSaveDelayMs;
 }
 
-void SecurityInterfaceObject::securityModeSaving(uint32_t now)
+void SecurityInterfaceObject::securityModeSaving(uint32_t)
 {
-    if (_modeHourSaves == 0 || now - _modeHourStart >= 3600000UL)
-    {
-        _modeHourStart = now;
-        _modeHourSaves = 0;
-    }
-    _modeHourSaves++;
+    _modeSavePending = false;
 }
 
 bool SecurityInterfaceObject::isSecurityModeEnabled()
