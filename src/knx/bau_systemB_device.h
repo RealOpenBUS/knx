@@ -29,6 +29,8 @@ class BauSystemBDevice : public BauSystemB
 #ifdef USE_DATASECURE
     /** @brief Storage of the Data Secure counters (03_03_07 5.3.1 p.156); without it no secure frame is sent or taken. */
     void dataSecureCounterStorage(const SecureCounterStorage* storage) { _secIfObj.counterStorage(storage); }
+    /** @brief A Tool Key is programmed: the FDSK is no longer in effect (03_05_01 6.1.4 p.324). Same test as toolKey(). */
+    bool toolKeyProgrammed() { return _secIfObj.propertyData(PID_TOOL_KEY) != nullptr; }
 #endif
 #ifdef KNX_GO_DIAGNOSTICS
     void goDiagnosticsCommand(uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength) override;
