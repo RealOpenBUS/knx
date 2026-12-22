@@ -183,6 +183,7 @@ class KnxIpSecureRouting
     bool _lowering = false;      // after a key change: 0 asked for, the old key's value still stored
     uint64_t _loweredFrom = 0;   // that old value
     uint64_t _lowerRequested = 0; // last value asked for since the key change
+    bool _lowerUrgent = false;    // that value was asked for urgent
     uint16_t _wrapperTag = 0;
 
     uint32_t _notifyAt = 0;  // millis() when notify_timer expires

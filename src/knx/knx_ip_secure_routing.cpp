@@ -194,6 +194,7 @@ void KnxIpSecureRouting::lowerStored()
         _lowering = true;
         _loweredFrom = stored;
         _lowerRequested = 0;
+        _lowerUrgent = false;
         _storage->request(_storage->context, SecureCounterStorage::McTimer, 0);
     }
 }
@@ -256,10 +257,13 @@ void KnxIpSecureRouting::reach(uint64_t value)
         // only a stored value up to the last one asked for ends it: that request has replaced 0, a late old-key value is above it
         if (!_storage->stored(_storage->context, SecureCounterStorage::McTimer, stored) || stored == _loweredFrom || stored > _lowerRequested)
         {
-            if (value > _lowerRequested + PersistInterval - PersistLead)
+            // above D nothing leaves before it is stored (covers()): urgent, also for a value asked for below D before
+            if (value > _lowerRequested + PersistInterval - PersistLead || (value > PersistInterval && !_lowerUrgent))
             {
                 _lowerRequested = value == _loweredFrom ? value + 1 : value; // a write must differ from the old value
-                _storage->request(_storage->context, SecureCounterStorage::McTimer, _lowerRequested);
+                _lowerUrgent = _lowerRequested > PersistInterval;
+                (_lowerUrgent && _storage->requestUrgent != nullptr ? _storage->requestUrgent : _storage->request)(
+                    _storage->context, SecureCounterStorage::McTimer, _lowerRequested);
             }
             return;
         }

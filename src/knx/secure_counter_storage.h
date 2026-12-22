@@ -60,6 +60,8 @@ struct SecureCounterStorage
     /** @brief The state changed; urgent: store it now (cleared or lowered); reset: by Master Reset 02h/07h. null: not kept. */
     void (*stateChanged)(void* context, bool urgent, bool reset);
 #endif
+    /** @brief As request(), for a value nothing may use before it is stored (above stored + interval). null: request(). */
+    void (*requestUrgent)(void* context, uint8_t counter, uint64_t value);
 };
 
 /**
@@ -86,6 +88,8 @@ class SecureCounterReservation
 
   private:
     bool refresh();
+    /** @brief Asks to store value; urgent when it cannot be used before (03_08_09 2.2.4.2 p.36: "immediately"). */
+    void ask(uint64_t value, bool urgent);
 
     const SecureCounterStorage* _storage;
     uint8_t _counter;
