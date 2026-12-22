@@ -389,7 +389,8 @@ void BauSystemB::memoryRoutingTableReadIndication(Priority priority, HopCountTyp
         return;
     }
 #endif
-    uint8_t* p = _memory.toAbsoluteChecked(memoryAddress, number);
+    // number above Maximum APDU Length - 4: number 0, no data (03_03_07 3.6.2 p.134)
+    uint8_t* p = number > secureFit(MAX_APDU_OCTET_COUNT - 4, secCtrl) ? nullptr : _memory.toAbsoluteChecked(memoryAddress, number);
     if (p == nullptr) number = 0; // OOB read guard: keep the response within NVM
     memoryRoutingTableReadIndication(priority, hopType, asap, secCtrl, number, memoryAddress, p);
 }
