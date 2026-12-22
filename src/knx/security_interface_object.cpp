@@ -530,8 +530,37 @@ void SecurityInterfaceObject::masterReset(EraseCode eraseCode, uint8_t channel)
         _lastFailureSeq = 0;
         _lastFailureType = 0;
         _logReset = true;
+        _reinitDue = eraseCode == FactoryReset; // lowered only once the knx memory without the keys is written
         stateChanged(true, true);
     }
+}
+
+void SecurityInterfaceObject::afterMasterReset()
+{
+    if (!_reinitDue)
+        return;
+    _reinitDue = false;
+    if (reinitCounters())
+        stateChanged(true, true);
+}
+
+bool SecurityInterfaceObject::reinitCounters()
+{
+    // 03_03_07 5.3.1 p.157: 02h and the local reset (02h here) re-initialise a Sequence Number Sending of FF0000000000h
+    // or more; 03_05_01 6.2 p.325 the Tool Access SeqNr, left unchanged below that (NOTE 95)
+    constexpr uint64_t high = 0xFF0000000000ull;
+    if (!countersReady() || (_sequenceNumberSending < high && _lastValidToolSequenceNumber < high))
+        return false;
+    // the stored value of the last re-initialisation + 20, without one the ex-factory initial value + 20 (p.156-157, NOTE 33)
+    uint64_t base = 0;
+    base = (_counterStorage->stored(_counterStorage->context, SecureCounterStorage::ReinitBase, base) ? base : InitialSequenceNumber) + 20;
+    if (_sequenceNumberSending >= high)
+        _sequenceNumberSending = base;
+    if (_lastValidToolSequenceNumber >= high)
+        _lastValidToolSequenceNumber = base;
+    _counterStorage->request(_counterStorage->context, SecureCounterStorage::ReinitBase, base);
+    beforeRestart(); // the next start takes them as they are
+    return true;
 }
 
 void SecurityInterfaceObject::setFdsk(const uint8_t* key)

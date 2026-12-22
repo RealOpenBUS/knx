@@ -43,6 +43,7 @@ class BauSystemBDevice : public BauSystemB
     ApplicationLayer& applicationLayer() override;
 #ifdef USE_DATASECURE
     void beforeSecureRestart() override { _secIfObj.beforeRestart(); }
+    void afterSecureReset() override { _secIfObj.afterMasterReset(); }
 #endif
 
     void groupValueWriteLocalConfirm(AckType ack, uint16_t asap, Priority priority, HopCountType hopType, const SecurityControl &secCtrl,

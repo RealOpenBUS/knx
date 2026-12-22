@@ -27,6 +27,8 @@ public:
   explicit SecurityInterfaceObject(Memory& memory);
 
   void masterReset(EraseCode eraseCode, uint8_t channel) override;
+  /** @brief After the knx memory of a Master Reset was written: the re-initialisation of 02h, stored at once. */
+  void afterMasterReset();
 #ifdef KNX_ACCESS_POLICY
   AccessPolicy accessPolicy(PropertyID id) const override;
 #endif
@@ -115,6 +117,8 @@ private:
   void setSecurityMode(bool enabled);
   /** @brief Empties a key or link table (Master Reset), its octets overwritten first. */
   void clearResource(PropertyID id);
+  /** @brief Master Reset 02h: a counter at FF0000000000h or more to the stored re-initialisation value + 20; true: lowered. */
+  bool reinitCounters();
 
   void clearFailureLog();
   void getFailureCounters(uint8_t* data);
@@ -159,6 +163,7 @@ private:
   uint64_t _lastFailureSeq = 0;
   uint8_t _lastFailureType = 0; // 0: none logged
   bool _logReset = false;       // cleared in this start: a stored log is older and not taken back
+  bool _reinitDue = false;      // 02h ran, afterMasterReset() re-initialises the counters
   SecureStateSource _stateSource;
 
   // Our FDSK; never part of a property (03_05_01 6.1.3)

@@ -41,6 +41,7 @@ class BauSystemBCoupler : public BauSystemB
     bool securityModeEnabled() override;
     void securityAccessFailure() override { _appLayer.accessFailure(); }
     void beforeSecureRestart() override { _secIfObj.beforeRestart(); }
+    void afterSecureReset() override { _secIfObj.afterMasterReset(); }
 #endif
 
     Platform& _platform;

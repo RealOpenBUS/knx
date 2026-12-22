@@ -264,6 +264,8 @@ class BauSystemB : protected BusAccessUnit
 #ifdef USE_DATASECURE
     /** @brief Before the application saves for a restart: the KNX Secure counters are kept as they are (03_03_07 5.3.1 p.156). */
     virtual void beforeSecureRestart() {}
+    /** @brief After the knx memory of a restart was written: the Master Reset may lower the counters now (03_03_07 5.3.1 p.157). */
+    virtual void afterSecureReset() {}
 #endif
     bool _softRestartPending = false;
     uint32_t _softRestartAt = 0;
@@ -313,6 +315,12 @@ class BauSystemB : protected BusAccessUnit
 #endif
     /** @brief The steps of remoteResetIndication() before the platform restart: hooks, Master Reset 02h if asked, knx image. */
     void resetAndWrite(uint8_t command);
+    /** @brief Write the knx image, then let a Master Reset lower the Secure counters (afterSecureReset()). */
+#ifdef USE_DATASECURE
+    void writeMemoryAfterReset();
+#else
+    void writeMemoryAfterReset() { _memory.writeMemory(); }
+#endif
 #ifdef OPENKNX_FTC_CLIENT
     void (*_ftcResponseCb)(uint16_t pa, uint8_t objectIndex, uint8_t propertyId, uint8_t* data, uint8_t length) = nullptr;
     void (*_ftcDdCb)(uint16_t pa, uint8_t descriptorType, const uint8_t* data) = nullptr;

@@ -34,6 +34,9 @@ struct SecureCounterStorage
         McTimer = 0,              // 03_08_09 2.2.4.2 p.36
         SequenceNumberSending,    // 03_03_07 5.3.1 p.154-156
         SequenceNumberToolAccess, // 03_03_07 5.3.1 p.156
+#ifdef USE_DATASECURE
+        ReinitBase,               // value of the last re-initialisation (03_03_07 5.3.1 p.157 NOTE 33; 03_05_01 6.2 p.325)
+#endif
         Count
     };
 
@@ -54,7 +57,7 @@ struct SecureCounterStorage
 #ifdef USE_DATASECURE
     /** @brief knx hands its state (nullptr: none); the store pulls it with every save. null: the state is not kept. */
     void (*stateSource)(void* context, const SecureStateSource* source);
-    /** @brief The state changed; urgent: store it now (the log was cleared); reset: by Master Reset 02h/07h. null: not kept. */
+    /** @brief The state changed; urgent: store it now (cleared or lowered); reset: by Master Reset 02h/07h. null: not kept. */
     void (*stateChanged)(void* context, bool urgent, bool reset);
 #endif
 };
