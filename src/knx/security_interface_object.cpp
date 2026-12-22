@@ -512,12 +512,14 @@ void SecurityInterfaceObject::masterReset(EraseCode eraseCode, uint8_t channel)
     {
         clearResource(PID_P2P_KEY_TABLE);
         clearResource(PID_SECURITY_INDIVIDUAL_ADDRESS_TABLE);
+        property(PID_SECURITY_REPORT_CONTROL)->write((uint8_t)0); // 6.3.12.4 p.346: Disable on 02h and 07h
     }
     if (factory || eraseCode == ResetLinks)
     {
         clearResource(PID_GRP_KEY_TABLE);
         clearResource(PID_ZONE_KEY_TABLE);
         clearResource(PID_GO_SECURITY_FLAGS);
+        property(PID_SECURITY_REPORT)->write((uint8_t)0); // 6.3.11.4 p.345: cleared by 02h, 06h, 07h
     }
     // 03_05_01 6.1.4 p.324: 02h and 07h make the FDSK active again, 01h, 05h and 06h leave it
     if (factory)
