@@ -1145,13 +1145,12 @@ void ApplicationLayer::authorizeRequest(AckType ack, Priority priority, HopCount
     individualSend(ack, hopType, priority, asap, apdu, secCtrl);
 }
 
-void ApplicationLayer::authorizeResponse(AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl& secCtrl, uint8_t level)
+void ApplicationLayer::levelSend(ApduType type, AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl& secCtrl, uint8_t level)
 {
     CemiFrame frame(2);
     APDU& apdu = frame.apdu();
-    apdu.type(AuthorizeResponse);
-    uint8_t* data = apdu.data();
-    data[1] = level;
+    apdu.type(type);
+    apdu.data()[1] = level;
     individualSend(ack, hopType, priority, asap, apdu, secCtrl);
 }
 
@@ -1163,17 +1162,6 @@ void ApplicationLayer::keyWriteRequest(AckType ack, Priority priority, HopCountT
     uint8_t* data = apdu.data();
     data[1] = level;
     pushInt(key, data + 2);
-    individualSend(ack, hopType, priority, asap, apdu, secCtrl);
-}
-
-void ApplicationLayer::keyWriteResponse(AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl& secCtrl, uint8_t level)
-{
-    // APCI + the access level; built for 6 it would send four surplus zero octets (no caller in this stack)
-    CemiFrame frame(2);
-    APDU& apdu = frame.apdu();
-    apdu.type(KeyResponse);
-    uint8_t* data = apdu.data();
-    data[1] = level;
     individualSend(ack, hopType, priority, asap, apdu, secCtrl);
 }
 
