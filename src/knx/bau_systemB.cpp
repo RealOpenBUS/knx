@@ -627,6 +627,19 @@ void BauSystemB::keyWriteIndication(Priority priority, HopCountType hopType, uin
     applicationLayer().keyWriteResponse(AckRequested, priority, hopType, asap, secCtrl, 0);
 }
 
+// 03_03_07 3.5.6.5 p.125: manufacturer id (low octet of PID_MANUFACTURER_ID), then octets 2-3 of PID_PROG_VERSION.
+void BauSystemB::userManufacturerInfoIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl)
+{
+#ifdef KNX_ACCESS_POLICY
+    if (!accessPermitted(Policy::Default, secCtrl, AccessType::Read))
+        return;
+#endif
+    uint8_t version[5] = {};
+    _appProgram.property(PID_PROG_VERSION)->read(version); // 00 00 until a program is loaded
+    version[1] = (uint8_t)_deviceObj.manufacturerId();
+    applicationLayer().userManufacturerInfoReadResponse(AckRequested, priority, hopType, asap, secCtrl, version + 1);
+}
+
 void BauSystemB::userMemoryReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number, uint32_t memoryAddress)
 {
 #ifdef KNX_ACCESS_POLICY
