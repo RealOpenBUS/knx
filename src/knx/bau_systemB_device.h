@@ -98,5 +98,9 @@ class BauSystemBDevice : public BauSystemB
 #ifdef KNX_GO_DIAGNOSTICS
     void goStatusValue(uint8_t serviceId, uint16_t asap, uint8_t* resultData, uint8_t& resultLength);
     void goSendOnAddress(uint8_t serviceId, uint8_t* info, uint8_t infoLength, uint8_t* resultData, uint8_t& resultLength);
+#ifdef USE_DATASECURE
+    /** @brief The PID 66 request is less secured than flags (A bit 0, C bit 1) ask, or flags is C only; counted as an access failure. */
+    bool goSecurityRefused(uint8_t flags);
+#endif
 #endif
 };

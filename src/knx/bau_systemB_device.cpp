@@ -407,7 +407,7 @@ void BauSystemBDevice::softRestart()
 #ifdef KNX_GO_DIAGNOSTICS
 // PID_GO_DIAGNOSTICS, 03_05_01 4.8.1 p.124-144. Return codes 4.8.1.1.6/4.8.1.1.7 p.126-131: E_ERROR FFh alone, every
 // other code with the ServiceID of the request. Checked in this order: reserved octet, ServiceID, length of the fixed
-// field, flags and group address (01h, 03h), Operation Mode, GO number, config flags, value size.
+// field, flags and group address (01h, 03h), Operation Mode, GO number, config flags, security of the request, value size.
 static void goResult(uint8_t* resultData, uint8_t& resultLength, uint8_t returnCode, uint8_t serviceId)
 {
     resultData[0] = returnCode;
@@ -427,6 +427,21 @@ static uint8_t goValueOctets(GroupObject& go)
     const size_t size = go.sizeInTelegram();
     return size == 0 ? 1 : (uint8_t)size;
 }
+
+#ifdef USE_DATASECURE
+// 4.8.1 p.124 and 6.3.15.1 p.348: never less secured than the group services; the check stands in for Roles (p.124), so a
+// refusal is an access failure, Error Type 04h (03_05_01 6.3.9.3.2 p.341).
+bool BauSystemBDevice::goSecurityRefused(uint8_t flags)
+{
+    const DataSecurity request = _functionPropertySecurity != nullptr ? _functionPropertySecurity->dataSecurity : DataSecurity::None;
+    const DataSecurity needed = (flags & 0x02) ? DataSecurity::AuthConf : (flags & 0x01) ? DataSecurity::Auth : DataSecurity::None;
+    // C only (10b) is never accessible (03_03_07 5.2.1.4 Example 3 p.154)
+    if (flags != 0x02 && request >= needed)
+        return false;
+    securityAccessFailure();
+    return true;
+}
+#endif
 
 // E_GD_GO_STATUS_VALUE 21h (Figure 24 p.127): ServiceID, GO number, GO status, value.
 void BauSystemBDevice::goStatusValue(uint8_t serviceId, uint16_t asap, uint8_t* resultData, uint8_t& resultLength)
@@ -554,9 +569,7 @@ void BauSystemBDevice::goDiagnosticsCommand(uint8_t* data, uint8_t length, uint8
         // Roles, but never weaker than the group services (4.8.1 p.124).
         bool allowed = go.communicationEnable() && go.writeEnable();
 #ifdef USE_DATASECURE
-        const DataSecurity request = _functionPropertySecurity != nullptr ? _functionPropertySecurity->dataSecurity : DataSecurity::None;
-        // C only (10b) takes no value (03_03_07 5.2.1.4 Example 3 p.154)
-        if (_secIfObj.groupObjectSecurityFlags(word) == 0x02 || request < _secIfObj.getGroupObjectSecurity(word))
+        if (allowed && goSecurityRefused(_secIfObj.groupObjectSecurityFlags(word)))
             allowed = false;
 #endif
         if (!allowed)
@@ -577,9 +590,13 @@ void BauSystemBDevice::goDiagnosticsCommand(uint8_t* data, uint8_t length, uint8
         return goStatusValue(serviceId, word, resultData, resultLength);
     }
 
-    // 02h (4.8.1.3.4 p.136): the normal transmission, subject to the C and T flags.
+    // 02h (4.8.1.3.4 p.136): the normal transmission, subject to the C and T flags and the GO Security flags.
     if (!go.communicationEnable() || !go.transmitEnable())
         return goResult(resultData, resultLength, 0xA2, serviceId);
+#ifdef USE_DATASECURE
+    if (goSecurityRefused(_secIfObj.groupObjectSecurityFlags(word)))
+        return goResult(resultData, resultLength, 0xA2, serviceId); // the 21h response carries the value
+#endif
     // Without a linked address the transmission fails at once (p.137 EXAMPLE 19).
     stackFlag(go, _assocTable.translateAsap(word) < 0 ? Error : WriteRequest);
     goStatusValue(serviceId, word, resultData, resultLength);
@@ -601,9 +618,16 @@ void BauSystemBDevice::goDiagnosticsState(uint8_t* data, uint8_t length, uint8_t
     if (asap == 0 || asap > _groupObjTable.entryCount())
         return goResult(resultData, resultLength, 0xA1, serviceId);
 
-    // R01h Get local GO value (4.8.1.4.3 p.143): no flag changes, no config or security check.
+    // R01h Get local GO value (4.8.1.4.3 p.143): no flag changes, no config check.
     if (serviceId == 0x01)
+    {
+#ifdef USE_DATASECURE
+        // Conflict: p.143 exempts R01h from the GO Security flags, p.124 and 6.3.15.1 p.348 do not; E_ERROR, Table 43 has no other code
+        if (goSecurityRefused(_secIfObj.groupObjectSecurityFlags(asap)))
+            return goError(resultData, resultLength);
+#endif
         return goStatusValue(serviceId, asap, resultData, resultLength);
+    }
 
     // R00h Get GO Config (Figure 22-23 p.126): high octet of the descriptor in bits 0-7, auth bit 8, conf bit 9, linked
     // bit 10, value field type, DPT 00000000h = unknown.
