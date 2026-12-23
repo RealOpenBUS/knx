@@ -2794,11 +2794,28 @@ void IpTunnelServer::HandleTunnelingRequest(uint8_t* buffer, uint16_t length, ui
     // valid() rejects a cEMI of up to eight octets, zero included, without reading past it; the length test only
     // skips the call. Validate BEFORE the source-address rewrite below so no cEMI field is read/written on an
     // unvalidated frame.
-    if (tunnReq.frame().totalLenght() == 0 || !tunnReq.frame().valid())
+    CemiFrame& req = tunnReq.frame();
+    if (req.totalLenght() == 0 || !req.valid())
     {
 #ifdef KNX_LOG_TUNNELING
         println("Tunnelling: dropping invalid cEMI frame (not forwarded to TP)");
 #endif
+        // An L_Data.req not sent is confirmed negatively (03_03_02 2.2.1 p.8), without its additional information as the
+        // con of a sent frame (08_06_03 10.2.3 p.83); only with every field up to the length octet inside the frame.
+        const uint16_t len = req.totalLenght();
+        if (len > NPDU_LPDU_DIFF && req.messageCode() == L_data_req && len > (uint16_t)(req.data()[1] + NPDU_LPDU_DIFF))
+        {
+            uint8_t* d = req.data();
+            const uint8_t ail = d[1];
+            memmove(d + 2, d + 2 + ail, len - 2 - ail);
+            d[1] = 0;
+            CemiFrame con(d, len - ail);
+            if (con.sourceAddress() == 0)
+                con.sourceAddress(tun->IndividualAddress);
+            con.messageCode(L_data_con);
+            con.confirm(ConfirmError);
+            sendFrameToTunnel(tun, con);
+        }
         return;
     }
 
