@@ -453,6 +453,13 @@ void Memory::saveMemory()
     _platform.commitNonVolatileMemory();
 }
 
+void Memory::flushBeforeRead()
+{
+    // a write sits in the sector buffer until commit; an unchanged sector is not rewritten, Eeprom platforms read their RAM copy
+    if (_platform.NonVolatileMemoryType() != Eeprom)
+        _platform.commitNonVolatileMemory();
+}
+
 void Memory::addSaveRestore(SaveRestore* obj, bool inOlderImages)
 {
     if (_saveCount >= MAXSAVE)

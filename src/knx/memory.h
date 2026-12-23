@@ -108,6 +108,8 @@ class Memory
     void readMemory();
     void writeMemory();
     void saveMemory();
+    /** @brief Writes back a pending flash sector, so a read through the flash mapping sees what was written; nothing on Eeprom platforms. */
+    void flushBeforeRead();
     /**
      * @param inOlderImages false for a record new in the router (LTE object, Segment Coupler, extended routing, PID 81): an apiVersion 2
      * image and an apiVersion 3 image of the layout before have no record for it; Memory takes such an image over once

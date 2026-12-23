@@ -565,6 +565,7 @@ void RouterObject::functionRouteTableControl(bool isCommand, uint8_t* data, uint
     }
     else
     {
+        _memory.flushBeforeRead(); // the states read the table through the flash mapping; a clear or set may still be in the sector buffer
         switch(srvId)
         {
             case ClearRoutingTable:

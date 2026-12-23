@@ -263,7 +263,6 @@ class BauSystemB : protected BusAccessUnit
 #endif
     bool _softRestartPending = false;
     uint32_t _softRestartAt = 0;
-    void flushBeforeRead(); // write back a pending NVM sector so a management read sees what was written
     virtual void doMasterReset(EraseCode eraseCode, uint8_t channel);
 
     enum RestartState

@@ -190,19 +190,6 @@ void BauSystemB::loopSecurityModeSave()
 #endif
 
 
-/**
- * @brief Write back a pending NVM sector before a management read.
- *
- * On flash-backed platforms a read goes through the flash mapping while a write sits in the driver's sector
- * buffer until commit, so a read right after a write returned the old content. An unchanged sector is not
- * rewritten; Eeprom-backed platforms read their RAM copy and need nothing.
- */
-void BauSystemB::flushBeforeRead()
-{
-    if (_platform.NonVolatileMemoryType() != Eeprom)
-        _platform.commitNonVolatileMemory();
-}
-
 Platform& BauSystemB::platform()
 {
     return _platform;
@@ -389,6 +376,7 @@ void BauSystemB::memoryRoutingTableReadIndication(Priority priority, HopCountTyp
         return;
     }
 #endif
+    _memory.flushBeforeRead();
     // number above Maximum APDU Length - 4: number 0, no data (03_03_07 3.6.2 p.134)
     uint8_t* p = number > secureFit(MAX_APDU_OCTET_COUNT - 4, secCtrl) ? nullptr : _memory.toAbsoluteChecked(memoryAddress, number);
     if (p == nullptr) number = 0; // OOB read guard: keep the response within NVM
@@ -458,7 +446,7 @@ void BauSystemB::memoryReadIndication(Priority priority, HopCountType hopType, u
         return;
     }
 #endif
-    flushBeforeRead();
+    _memory.flushBeforeRead();
     uint8_t* p = _memory.toAbsoluteChecked(memoryAddress, number);
     if (p == nullptr) number = 0; // OOB read guard: keep the response within NVM
     applicationLayer().memoryReadResponse(AckRequested, priority, hopType, asap, secCtrl, number, memoryAddress, p);
@@ -516,7 +504,7 @@ void BauSystemB::memoryExtReadIndication(Priority priority, HopCountType hopType
         return;
     }
 
-    flushBeforeRead();
+    _memory.flushBeforeRead();
     uint8_t* p = _memory.toAbsoluteChecked(memoryAddress, number);
     ReturnCodes code = (p != nullptr) ? ReturnCodes::Success : ReturnCodes::AddressVoid; // OOB read -> AddressVoid, no data
 #ifdef KNX_NVM_RECORDS_LOCKED
@@ -637,7 +625,7 @@ void BauSystemB::userMemoryReadIndication(Priority priority, HopCountType hopTyp
         return;
     }
 #endif
-    flushBeforeRead();
+    _memory.flushBeforeRead();
     uint8_t* p = _memory.toAbsoluteChecked(memoryAddress, number);
     if (p == nullptr) number = 0; // OOB read guard: keep the response within NVM
     applicationLayer().userMemoryReadResponse(AckRequested, priority, hopType, asap, secCtrl, number, memoryAddress, p);
