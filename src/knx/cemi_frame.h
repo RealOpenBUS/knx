@@ -71,6 +71,8 @@ class CemiFrame
     static bool lteHee(bool group, uint8_t eff) { return group && (eff & 0x0C) == 0x04; }
     /** @brief An LTE-HEE frame: extended frame type, group address type, EFF 01xxb. */
     bool isLteHee() const { return frameType() == ExtendedFrame && lteHee(addressType() == GroupAddress, extendedFrameFormat()); }
+    /** @brief Sets the Extended Frame Format, Ctrl2 bits 3..0. */
+    void extendedFrameFormat(uint8_t eff) { _ctrl1[1] = (uint8_t)((_ctrl1[1] & 0xF0) | (eff & 0x0F)); }
 #endif
 
 #ifdef USE_RF

@@ -70,10 +70,13 @@ class SecureApplicationLayer :  public ApplicationLayer
      */
     bool proxyOpenGroup(APDU& secured, const uint8_t* key, uint8_t* plain);
     /**
-     * @brief Secures a plain group TPDU for the Security Proxy with the own IA and Sequence Number Sending (AN192 2.2.2.3 p.13).
+     * @brief Secures a plain group or tag group TPDU for the Security Proxy with the own IA and Sequence Number Sending (AN192 2.2.2.3
+     *        p.13, 2.2.2.4 p.15); the TPCI of plain[0] goes into the frame and B0, the field behind the SeqNr is 000000b.
      * @param secured receives the secure TPDU, TPCI octet first: plainLength + 13 octets
+     * @param eff the EFF of the frame for B0 (03_03_07 Figure 100 p.146)
      */
-    bool proxySealGroup(uint16_t groupAddress, uint8_t* plain, uint8_t plainLength, const uint8_t* key, DataSecurity security, uint8_t* secured);
+    bool proxySealGroup(uint16_t groupAddress, uint8_t* plain, uint8_t plainLength, const uint8_t* key, DataSecurity security, uint8_t* secured,
+                        uint8_t eff);
     /**
      * @brief Length check of a routed secured group frame as for a received one: false, and a cryptographic error counted, when the
      *        frame is too short to be secure (03_05_01 6.3.9.3.2 p.340 item 2).
@@ -195,5 +198,6 @@ class SecureApplicationLayer :  public ApplicationLayer
 #ifdef KNX_SECURITY_PROXY
     friend class ProxyKeyScope;
     const uint8_t* _proxyKey = nullptr; // key of the proxy call in work: securityKey() answers it for every group address
+    uint8_t _proxyEff = 0;              // EFF of the frame of the proxy call in work, for B0
 #endif
 };

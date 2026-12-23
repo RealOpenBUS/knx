@@ -39,7 +39,8 @@ class SecurityProxy : public SaveRestore
     {
         DropSync,    // S-A_Sync on a group or tag group address (AN192 2.2.2.3 p.12, 2.2.2.4 p.15)
         DropAuth,    // reception validation failed: length, sender, SeqNr or MAC (AN192 p.12, 03_03_07 5.3.1 p.156)
-        DropSetting, // the frame does not fit the Security Settings of its entry (AN192 p.12, Rule p.44, Table 8 cases 3.2 and 4.1 p.45)
+        DropSetting, // the frame does not fit the Security Settings of its entry (AN192 p.12, Rule p.44, Table 8 cases 3.2 and 4.1 p.45),
+                     // or is no T_Data_Tag_Group to a TSAP of PID 53
         DropSeal,    // not secured: too long, or no Sequence Number Sending (AN192 p.13)
         DropReasons
     };
@@ -120,8 +121,7 @@ static_assert(KNX_SECURITY_PROXY_ZONE_KEYS >= 1 && KNX_SECURITY_PROXY_ZONE_KEYS 
 /**
  * @brief PID_SECURITY_PROXY_ZONE_KEY_TABLE (53) of the LTE Address Routing Table Object (AN192 2.3.2.2 p.47-48), kept as one NVM
  *        record of its own (2 + 20 * KNX_SECURITY_PROXY_ZONE_KEYS octets).
- * @details The table decides whether the coupler is Security Proxy for T_Data_Tag_Group (2.2.2.4 p.14-15); a tag group frame is
- *          not translated with it.
+ * @details SecurityProxy::group() translates T_Data_Tag_Group frames to its elements (2.2.2.4 p.14-15), standard or LTE-HEE.
  */
 class ProxyZoneKeyTable : public SaveRestore
 {
@@ -136,6 +136,11 @@ class ProxyZoneKeyTable : public SaveRestore
     bool active() const;
     /** @brief Element count of PID 53 (its element 0). */
     uint16_t entries() const { return _count; }
+    /**
+     * @brief First element of the TSAP (EFF and zone address, 2.3.2.2.4 p.47) from its zone address on, the layout of a PID 81
+     *        element; nullptr without one or when not active(). A gap (EFF 0, zone 0000h) matches no frame the proxy sees.
+     */
+    const uint8_t* entry(uint8_t eff, uint16_t zoneAddress) const;
 
     void masterReset(EraseCode eraseCode);
 

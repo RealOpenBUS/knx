@@ -665,7 +665,7 @@ const uint8_t* SecureApplicationLayer::securityKey(uint16_t addr, bool isGroupAd
 {
 #ifdef KNX_SECURITY_PROXY
     if (_proxyKey != nullptr)
-        return isGroupAddress && addr != 0 ? _proxyKey : nullptr;
+        return isGroupAddress ? _proxyKey : nullptr; // zone 0000h included (AN192 2.3.2.2.4 p.48)
 #endif
     if (isGroupAddress)
     {
@@ -954,13 +954,19 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
     if (sai > 1 || (service != kSecureDataPdu && !syncReq && !syncRes) || ((syncReq || syncRes) && authOnly))
         return false;
 
+#ifdef KNX_SECURITY_PROXY
+    // a Security Proxy call has a group or zone TSAP, zone address 0000h included (5.5.4.2 p.169, AN192 2.3.2.2.4 p.48)
+    const bool groupTsap = dstAddrIsGroupAddr && (dstAddr != 0 || _proxyKey != nullptr);
+#else
+    const bool groupTsap = dstAddrIsGroupAddr && dstAddr != 0;
+#endif
     // S-A_Sync on T_Data_Group is ignored (5.5.2 item 4 p.166); broadcast (GA 0) stays allowed.
-    if ((syncReq || syncRes) && dstAddrIsGroupAddr && dstAddr != 0)
+    if ((syncReq || syncRes) && groupTsap)
         return false;
 
     // Tool Access flag on a group address: thrown away; with the address in the Group Key Table an attack, Error Type 04h
-    // (5.5.3.2 items 1.1.1 and 1.2 p.167)
-    if (toolAccess && dstAddrIsGroupAddr && dstAddr != 0)
+    // (5.5.3.2 items 1.1.1 and 1.2 p.167, on a zone TSAP 5.5.4.2 item 1.1.1 p.169)
+    if (toolAccess && groupTsap)
     {
         if (fromBus && securityKey(dstAddr, true) != nullptr)
             _secIfObj.securityFailure(SecurityInterfaceObject::AccessFailure, srcAddr, sixBytesToUInt64((uint8_t*)pBuf));
@@ -977,7 +983,7 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
 
     //const uint8_t* key = dstAddrIsGroupAddr ? securityKey(dstAddr, dstAddrIsGroupAddr) : toolAccess ? toolKey() : securityKey(srcAddr, false);
     // P2P key of the partner: the sender of a received frame, the destination of the confirmation of an own frame
-    const uint8_t* key = dstAddrIsGroupAddr && (dstAddr != 0) ? securityKey(dstAddr, dstAddrIsGroupAddr) : toolAccess ? _secIfObj.toolKey() : securityKey(fromBus ? srcAddr : dstAddr, false);
+    const uint8_t* key = groupTsap ? securityKey(dstAddr, dstAddrIsGroupAddr) : toolAccess ? _secIfObj.toolKey() : securityKey(fromBus ? srcAddr : dstAddr, false);
     if (key == nullptr)
     {
         print("Error: No key found. toolAccess: ");
@@ -987,7 +993,7 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
 
     // Roles of the P2P link, point-to-point and broadcast (03_03_07 5.5.5.2 1.2.1.1 p.172, 5.5.7.2 1.1.1.1 p.176);
     // the AIL reads them only when decrypt() returns true (03_05_01 6.3.6.2 p.332)
-    if (fromBus && !toolAccess && !(dstAddrIsGroupAddr && dstAddr != 0))
+    if (fromBus && !toolAccess && !groupTsap)
         secCtrl.roles = _secIfObj.p2pRoles(_secIfObj.indAddressIndex(srcAddr));
 
     // Without the stored counters a frame taken before a power loss could be taken again (03_03_07 5.3.1 p.156)
@@ -1074,9 +1080,13 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
 
     pBuf = popByteArray(plainApdu, remainingPlainApduLength, pBuf);
 
+#ifdef KNX_SECURITY_PROXY
+    const uint8_t extendedFrameFormat = _proxyEff; // EFF of a frame the Security Proxy translates, else 0 (03_03_07 Figure 100 p.146)
+#else
     // No LTE-HEE for now
     // Data Secure always uses extended frame format with APDU length > 15 octets (long messages), no standard frames
     uint8_t extendedFrameFormat = 0;
+#endif
     // Clear IV buffer
     uint8_t iv[16] = {0x00};
     // Create first block B0 for AES CBC MAC calculation, used as IV later
@@ -1359,9 +1369,13 @@ bool SecureApplicationLayer::secure(uint8_t* buffer, uint16_t service, uint16_t 
         pBuf = pushByteArray(rndXorChallenge, 6, pBuf);
     }
 
+#ifdef KNX_SECURITY_PROXY
+    const uint8_t extendedFrameFormat = _proxyEff; // EFF of a frame the Security Proxy translates, else 0 (03_03_07 Figure 100 p.146)
+#else
     // No LTE-HEE for now
     // Data Secure always uses extended frame format with APDU length > 15 octets (long messages), no standard frames
     uint8_t extendedFrameFormat = 0;
+#endif
     // Clear IV buffer
     uint8_t iv[16] = {0x00};
     // Create first block B0 for AES CBC MAC calculation, used as IV later
@@ -1486,11 +1500,16 @@ bool SecureApplicationLayer::createSecureApdu(APDU& plainApdu, APDU& secureApdu,
 class ProxyKeyScope
 {
   public:
-    ProxyKeyScope(SecureApplicationLayer& sal, const uint8_t* key) : _sal(sal) { _sal._proxyKey = key; }
+    ProxyKeyScope(SecureApplicationLayer& sal, const uint8_t* key, uint8_t eff) : _sal(sal)
+    {
+        _sal._proxyKey = key;
+        _sal._proxyEff = eff;
+    }
     ~ProxyKeyScope()
     {
         const uint8_t* volatile* p = &_sal._proxyKey; // a volatile store: the compiler keeps it
         *p = nullptr;
+        _sal._proxyEff = 0;
     }
 
   private:
@@ -1505,14 +1524,14 @@ bool SecureApplicationLayer::proxyOpenGroup(APDU& secured, const uint8_t* key, u
     KnxRandom::frameEvent(millis());
     CemiFrame& f = secured.frame();
     SecurityControl secCtrl;
-    ProxyKeyScope scope(*this, key);
+    ProxyKeyScope scope(*this, key, f.extendedFrameFormat());
     // plain from the TPCI octet: secured octet count - 12 (03_03_07 Figure 104 p.149); the TPCI octet ahead of the APCI octet
     return decrypt(plain, secured.length() - 12, f.sourceAddress(), f.destinationAddress(), true, *(secured.data() - 1),
                    secured.data() + 1, secCtrl, false, true);
 }
 
 bool SecureApplicationLayer::proxySealGroup(uint16_t groupAddress, uint8_t* plain, uint8_t plainLength, const uint8_t* key, DataSecurity security,
-                                            uint8_t* secured)
+                                            uint8_t* secured, uint8_t eff)
 {
     // Sequence Number Sending runs without the Security Object Loaded (08_TSSS 3.1.5.5.1 p.67, 03_05_01 NOTE 97)
     if (!_secIfObj.sendable())
@@ -1520,8 +1539,11 @@ bool SecureApplicationLayer::proxySealGroup(uint16_t groupAddress, uint8_t* plai
     SecurityControl secCtrl;
     secCtrl.toolAccess = false;
     secCtrl.dataSecurity = security;
-    ProxyKeyScope scope(*this, key);
-    if (!secure(secured, kSecureDataPdu, _deviceObj.individualAddress(), groupAddress, true, 0x00, plain, plainLength, secCtrl, false))
+    // TPCI of the frame (T_Data_Group 00h, T_Data_Tag_Group 04h) in the frame and B0 (03_03_07 Figure 101 p.146); 000000b behind the SeqNr (5.2.1.4 p.154)
+    const uint8_t tpci = plain[0] & 0xFC;
+    plain[0] &= 0x03;
+    ProxyKeyScope scope(*this, key, eff);
+    if (!secure(secured, kSecureDataPdu, _deviceObj.individualAddress(), groupAddress, true, tpci, plain, plainLength, secCtrl, false))
         return false;
     _secIfObj.sequenceNumberSent();
     return true;

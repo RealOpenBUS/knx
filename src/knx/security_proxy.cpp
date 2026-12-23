@@ -126,23 +126,34 @@ SecurityProxy::Verdict SecurityProxy::group(bool fromPrimary, NPDU& npdu, uint16
     const bool secured = octets >= 1 && apdu.type() == SecureService;
     // S-A_Sync_Req or S-A_Sync_Res (SCF service 2 or 3) is not forwarded on a GA (AN192 2.2.2.3 p.12) nor on a TSAP (2.2.2.4 p.15)
     const bool sync = secured && octets >= 2 && ((apdu.data()[1] & 0x07) == 0x02 || (apdu.data()[1] & 0x07) == 0x03);
+    const uint8_t eff = npdu.frame().extendedFrameFormat();
+    const uint8_t* e;
     // T_Data_Tag_Group and LTE-HEE: the Proxy Zone Key Table decides whether the coupler is Security Proxy (AN192 2.3.2.2.6 p.48)
     if (lte || (tpdu[0] & 0xFC) != 0)
     {
 #ifdef KNX_LTE_ROUTING
         if (sync && _zoneKeys != nullptr && _zoneKeys->active())
             return block(DropSync, fromPrimary);
+        // TSAP = EFF + zone address (2.2.2.4 p.14-15)
+        e = _zoneKeys != nullptr ? _zoneKeys->entry(eff, destination) : nullptr;
+        // only T_Data_Tag_Group (TPCI 000001b) is translated: another TPCI to a TSAP of the table is blocked, not passed plain
+        if (e != nullptr && (tpdu[0] & 0xFC) != 0x04)
+            return block(DropSetting, fromPrimary);
+        if (e == nullptr)
 #endif
-        return Verdict::Unchanged;
+            return Verdict::Unchanged;
     }
-    // An empty table or a primary Router Object not Loaded: the coupler does not act as Security Proxy (AN192 p.46)
-    if (!active())
-        return Verdict::Unchanged;
-    if (sync)
-        return block(DropSync, fromPrimary);
-    const uint8_t* e = entry(destination);
-    if (e == nullptr)
-        return Verdict::Unchanged; // Table 8 cases 2 and 5 p.45
+    else
+    {
+        // An empty table or a primary Router Object not Loaded: the coupler does not act as Security Proxy (AN192 p.46)
+        if (!active())
+            return Verdict::Unchanged;
+        if (sync)
+            return block(DropSync, fromPrimary);
+        e = entry(destination);
+        if (e == nullptr)
+            return Verdict::Unchanged; // Table 8 cases 2 and 5 p.45
+    }
     const uint8_t settings = e[kEntrySize - 1];
     const bool rxSecure = (settings & (fromPrimary ? kSecPrim : kSecSec)) != 0;
     const bool txSecure = (settings & (fromPrimary ? kSecSec : kSecPrim)) != 0;
@@ -160,7 +171,7 @@ SecurityProxy::Verdict SecurityProxy::group(bool fromPrimary, NPDU& npdu, uint16
             return block(DropSeal, fromPrimary);
         _frame = new (_frameStore) CemiFrame(octets + kSecureOverhead);
         if (!_sal.proxySealGroup(destination, tpdu, (uint8_t)(octets + 1), e + 2, flags == kConfAuth ? DataSecurity::AuthConf : DataSecurity::Auth,
-                                 _frame->apdu().data() - 1))
+                                 _frame->apdu().data() - 1, eff))
         {
             wipeFrame();
             return block(DropSeal, fromPrimary);
@@ -183,10 +194,13 @@ SecurityProxy::Verdict SecurityProxy::group(bool fromPrimary, NPDU& npdu, uint16
             wipeFrame(); // A+C: the plaintext is written before the MAC is checked
             return block(DropAuth, fromPrimary);
         }
-        out[0] &= 0x03; // T_Data_Group; the plain TPCI octet keeps the APCI bits only
+        out[0] = (uint8_t)((out[0] & 0x03) | (tpdu[0] & 0xFC)); // the TPCI of the frame back: T_Data_Group, T_Data_Tag_Group
         _source = source;
     }
     _frame->npdu().hopCount(npdu.hopCount());
+#ifdef KNX_LTE_ROUTING
+    _frame->extendedFrameFormat(eff); // an LTE-HEE frame keeps its EFF (03_02_02 2.2.5.1 p.28)
+#endif
     count(_translated[fromPrimary ? 1 : 0]);
     return Verdict::Translated;
 }
@@ -283,6 +297,16 @@ uint8_t ProxyZoneKeyTable::writeTable(uint16_t start, uint8_t count, const uint8
         _count = start + count - 1;
     _memory.scheduleSave();
     return count;
+}
+
+const uint8_t* ProxyZoneKeyTable::entry(uint8_t eff, uint16_t zoneAddress) const
+{
+    if (!active())
+        return nullptr;
+    for (uint16_t i = 0; i < _count; i++)
+        if ((_table[i][0] & 0x0F) == eff && ((uint16_t)(_table[i][1] << 8) | _table[i][2]) == zoneAddress)
+            return _table[i] + 1;
+    return nullptr;
 }
 
 void ProxyZoneKeyTable::clear()
