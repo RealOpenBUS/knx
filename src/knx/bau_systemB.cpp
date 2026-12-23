@@ -737,13 +737,11 @@ void BauSystemB::propertyValueWriteIndication(Priority priority, HopCountType ho
         // Memory-safety guard (see propertyValueExtWriteIndication): numberOfElements is attacker-controlled and
         // DataProperty::write() memcpy()s numberOfElements*ElementSize() from `data`; never read past the payload.
         Property* prop = obj->property((PropertyID)propertyId);
-        // PID_LOAD_STATE_CONTROL (PDT_CONTROL, ElementSize reports 1) reaches additionalLoadControls, which reads
-        // 8 octets for LE_ADDITIONAL_LOAD_CONTROLS; ElementSize does not bound that -> drop a short/corrupt one.
-        bool loadCtrlShort = (propertyId == PID_LOAD_STATE_CONTROL && length >= 1
-                              && data[0] == LE_ADDITIONAL_LOAD_CONTROLS && length < 8);
         // Enforce the write-enable flag reported in A_PropertyDescription_Response. Not inside
         // InterfaceObject::writeProperty: two BAUs initialise read-only PID_COMM_MODES_SUPPORTED through it.
-        if (!loadCtrlShort && (prop == nullptr || (prop->WriteEnable() && propertyPayloadFits(prop, startIndex, numberOfElements, length))))
+        // 08_03_07 2.14.14 p.88-89: another length than writeLength() leaves the value unchanged and is answered
+        // with nr_of_elem 0; PDT_CONTROL takes 10 octets, so LE_ADDITIONAL_LOAD_CONTROLS has its 8 octets.
+        if (prop == nullptr || (prop->WriteEnable() && prop->writeLength(startIndex, numberOfElements) == length))
         {
             // `numberOfElements` is an in/out parameter: writeProperty() sets it to what the property
             // actually accepted (0 on refusal), so this reports a refusal the property itself made -- not
