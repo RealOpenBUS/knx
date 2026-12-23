@@ -32,7 +32,10 @@ class ApplicationProgramObject : public TableObject
     void loadEvent(const uint8_t* data) override;
     bool loadsWithoutMemory() const override { return _loadsWithoutMemory; }
 #if defined(KNX_ACCESS_POLICY) && defined(USE_DATASECURE)
-    /** @brief PID_OPERATION_MODE 15F/00C (03_05_01 4.4.1 p.86); without Data Security there is no tool access, so the default stays. */
+    /**
+     * @brief PID_OPERATION_MODE 3FF/00C (AN193 v04 p.11, TSSJ template v28 6.1.6); without Data Security the default stays.
+     *        03_05_01 4.4.1 p.86 says 15F, but the template writes PID 52 plain with Security Mode off.
+     */
     AccessPolicy accessPolicy(PropertyID id) const override
     {
         return id == PID_OPERATION_MODE ? Policy::OperationMode : TableObject::accessPolicy(id);

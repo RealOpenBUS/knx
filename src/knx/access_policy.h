@@ -26,7 +26,7 @@ namespace Policy
     constexpr AccessPolicy ToolOnly{0x00C, 0x00C};  // always Tool Key A+C only
     constexpr AccessPolicy ToolWrite{0x008, 0x008}; // written with Tool Key A+C only, never read
     constexpr AccessPolicy SecCtrl{0x15F, 0x04C};   // read by all with Security Mode off, written by the Tool only
-    constexpr AccessPolicy OperationMode{0x15F, 0x00C}; // as SecCtrl, with Security Mode on Tool Key A+C only (03_05_01 4.4.1 p.86)
+    constexpr AccessPolicy OperationMode{0x3FF, 0x00C}; // AN193 v04 p.11 and the EITT template; 03_05_01 4.4.1 p.86 says 15F
     constexpr AccessPolicy Info{0x3FF, 0x1FF};      // read by all also with Security Mode on
     constexpr AccessPolicy Log{0x1FF, 0x0CC};
     constexpr AccessPolicy Never{0x3FF, 0x000};     // with Security Mode on: nobody
