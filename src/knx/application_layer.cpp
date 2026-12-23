@@ -346,9 +346,10 @@ void ApplicationLayer::dataIndividualIndication(HopCountType hopType, Priority p
 
 void ApplicationLayer::dataIndividualIndication(HopCountType hopType, Priority priority, uint16_t tsap, APDU& apdu, const SecurityControl& secCtrl)
 {
-    // 03_03_07 Table 1 p.9: A_ADC_Read and A_ADC_Response are connection-oriented services only.
+    // 03_03_07 Table 1 p.9-10: A_ADC_Read/_Response, A_UserManufacturerInfo_Read, A_Authorize_Request and A_Key_Write
+    // are connection-oriented services only.
     const ApduType type = apdu.type();
-    if (type == ADCRead || (type & 0x3F8) == ADCResponse)
+    if (type == ADCRead || (type & 0x3F8) == ADCResponse || type == UserManufacturerInfoRead || type == AuthorizeRequest || type == KeyWrite)
         return;
     const int32_t outer = _rxIndividualTsap;
     _rxIndividualTsap = tsap;
