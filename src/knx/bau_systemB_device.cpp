@@ -114,7 +114,8 @@ void BauSystemBDevice::sendNextGroupTelegram()
                 handler(go);
 #endif
         }
-        if (!go.communicationEnable())
+        // T=0 on a write request: no A_GroupValue_Write is generated (03_05_01 4.18.3.1.2.1 p.264), ends as with C=0
+        if (!go.communicationEnable() || (flag == WriteRequest && !go.transmitEnable()))
         {
             stackFlag(go, Ok);
             continue;
@@ -141,7 +142,7 @@ void BauSystemBDevice::sendNextGroupTelegram()
 #ifdef KNX_GO_DIAGNOSTICS
         _ownTransmission = asap;
 #endif
-        if (flag == WriteRequest && go.transmitEnable())
+        if (flag == WriteRequest)
         {
             uint8_t* data = go.valueRef();
             _appLayer.groupValueWriteRequest(AckRequested, asap, go.priority(), NetworkLayerParameter, goSecurity, data,
