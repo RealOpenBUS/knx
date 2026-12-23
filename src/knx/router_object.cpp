@@ -28,8 +28,10 @@ enum RouteTableServices
 
 // The fixed filter table of mask 091A (coupler model 1.x) starts Loaded and cleared (03_05_01 4.5.3 p.91)
 RouterObject::RouterObject(Memory& memory, uint32_t staticTableAdr, uint32_t staticTableSize)
-    : TableObject(memory, staticTableAdr, staticTableSize, staticTableAdr ? LS_LOADED : LS_UNLOADED)
+    : TableObject(memory, staticTableAdr, staticTableSize)
 {
+    if (staticTableAdr)
+        startLoaded();
 }
 
 void RouterObject::masterReset(EraseCode eraseCode, uint8_t channel)

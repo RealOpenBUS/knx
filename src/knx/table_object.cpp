@@ -20,10 +20,9 @@ BeforeTablesUnloadCallback TableObject::beforeTablesUnloadCallback()
     return _beforeTablesUnload;
 }
 
-TableObject::TableObject(Memory& memory, uint32_t staticTableAdr , uint32_t staticTableSize, LoadState initialState)
+TableObject::TableObject(Memory& memory, uint32_t staticTableAdr , uint32_t staticTableSize)
     : _memory(memory)
 {
-    _state = initialState;
     _staticTableAdr = staticTableAdr;
     _staticTableSize = staticTableSize;
 }
