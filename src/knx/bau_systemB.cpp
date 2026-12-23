@@ -616,6 +616,17 @@ void BauSystemB::authorizeIndication(Priority priority, HopCountType hopType, ui
     applicationLayer().authorizeResponse(AckRequested, priority, hopType, asap, secCtrl, 0);
 }
 
+// No key table: every level is answered 00, nothing is stored (08_03_07 2.12.1-2.12.4 p.71-74, alternative for
+// devices always at level 0). With Security Mode a refusal at service level is ignored (AN193 2.2.3; 03_04_01 p.38).
+void BauSystemB::keyWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t level, uint32_t key)
+{
+#ifdef KNX_ACCESS_POLICY
+    if (!accessPermitted(Policy::Default, secCtrl, AccessType::Write))
+        return;
+#endif
+    applicationLayer().keyWriteResponse(AckRequested, priority, hopType, asap, secCtrl, 0);
+}
+
 void BauSystemB::userMemoryReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number, uint32_t memoryAddress)
 {
 #ifdef KNX_ACCESS_POLICY
