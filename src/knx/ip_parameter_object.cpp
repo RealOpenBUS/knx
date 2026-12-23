@@ -534,7 +534,8 @@ uint8_t IpParameterObject::tunnellingAddresses(uint16_t pa[KNX_TUNNELING], uint8
 
     for (uint8_t i = 0; i < KNX_TUNNELING; i++)
     {
-        if (table[i] == 0 || table[i] == ownIa)
+        // device part 00h is no tunnelling address, even when PID 53 holds it (08_TSSH 5.3.1 p.83); 0000h included
+        if ((table[i] & 0x00FF) == 0 || table[i] == ownIa)
             continue;
 
         if (ids != nullptr)

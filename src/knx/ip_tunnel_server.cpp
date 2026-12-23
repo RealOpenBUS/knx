@@ -2175,10 +2175,11 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
 
             // A zero slot is a hole, not a configured address: PID_ADDITIONAL_INDIVIDUAL_ADDRESSES grows with zero
             // fill when anything writes a high element index (03_05_01 4.15.12.2 p.211).
-            if (tunPa == 0)
+            // x.y.0 is refused alike (08_TSSH 5.3.2 p.84); the own IA, also x.y.0 on a router, gives 0x25 below.
+            if ((tunPa & 0x00FF) == 0 && tunPa != _deviceObject.individualAddress())
             {
 #ifdef KNX_LOG_TUNNELING
-                println("reserved tunnel slot is empty (0.0.0) -> refusing");
+                println(tunPa == 0 ? "reserved tunnel slot is empty (0.0.0) -> refusing" : "reserved tunnel slot holds x.y.0 -> refusing");
 #endif
                 // 0x24: no address, not a duplicate; 0x25 would send the client into 03_08_04 4.3 without end.
                 tunIdx = 0xFF;
@@ -2221,10 +2222,11 @@ void IpTunnelServer::HandleConnectRequest(uint8_t* buffer, uint16_t length, uint
             {
                 uint16_t cand = 0;
                 cand = slotPa[a];
-                // Skips an empty slot and the own IA (03_08_04 4.2.2 prerequisite 2); FFFFh stays unless equal to the own IA (NOTE 9 p.19).
+                // Skips an empty slot, the own IA (03_08_04 4.2.2 prerequisite 2) and x.y.0 (08_TSSH 5.3.1 p.83); FFFFh stays unless equal to the own IA (NOTE 9 p.19).
                 if (cand == 0) continue;                                             // empty entry
                 if (!tunnelAddressAuthorised(cand, rxSession(), rxUser())) continue; // step 9 p.29: not for this client
                 if (cand == ownIa) { notUnique = true; continue; }                   // own IA: not unique
+                if ((cand & 0x00FF) == 0) continue;                                  // x.y.0: no tunnelling address (08_TSSH 5.3.1 p.83)
                 if (resTunActive && tunCtrlBytes && (*(tunCtrlBytes + a) & 0x80)) continue; // don't steal a reserved slot's IA
                 bool inUse = false;
                 for (int x = 0; x < KNX_TUNNELING; x++)
