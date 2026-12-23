@@ -57,7 +57,7 @@ IpParameterObject::IpParameterObject(DeviceObject& deviceObject, Platform& platf
         new DataProperty(PID_CUSTOM_RESERVED_TUNNELS_IP, true, PDT_UNSIGNED_LONG, KNX_TUNNELING, ReadLv3 | WriteLv3), // custom propertiy to control the stacks behaviour for reserverd tunnels, not in Spec (PID >= 200)
 #endif
         new DataProperty(PID_CURRENT_IP_ASSIGNMENT_METHOD, false, PDT_UNSIGNED_CHAR, 1, ReadLv3 | WriteLv3), // maxElements 1: must hold 1 octet so the resolved method (03_08_03 2.5.5) can be stored; 0 rejected every write
-        new DataProperty(PID_IP_ASSIGNMENT_METHOD, true, PDT_UNSIGNED_CHAR, 1, ReadLv3 | WriteLv3),
+        new DataProperty(PID_IP_ASSIGNMENT_METHOD, true, PDT_UNSIGNED_CHAR, 1, ReadLv3 | WriteLv3, (uint8_t)0x04), // DHCP: one method enabled (03_08_03 2.5.6 p.10)
         new DataProperty(PID_IP_CAPABILITIES, true, PDT_BITSET8, 1, ReadLv3 | WriteLv1),    // maxElements 1: must hold 1 octet so the application can store the IP capabilities (0 rejected every write)
         new CallbackProperty<IpParameterObject>(this, PID_CURRENT_IP_ADDRESS, false, PDT_UNSIGNED_LONG, 1, ReadLv3 | WriteLv0,
             [](IpParameterObject* io, uint16_t start, uint8_t count, uint8_t* data) -> uint8_t 
@@ -1020,13 +1020,14 @@ void IpParameterObject::masterReset(EraseCode eraseCode, uint8_t channel)
 
     // Clear the tunnelling identities and the downloaded IP address config back to unassigned, and put the
     // properties that have a declared default BACK to that default -- zeroing them would not be a reset.
-    // Capabilities and the assignment method have no default and are re-resolved by the IP stack; ETS
+    // Capabilities have no default and are re-resolved by the IP stack; ETS
     // re-writes everything on the next download. Zeroing unused NV memory (03_05_02 3.7.1.2.3.2.2) belongs
     // to the Data Security track -- no keys are stored while it is off.
     clearProperty(property(PID_PROJECT_INSTALLATION_ID));
     clearProperty(property(PID_IP_ADDRESS));
     clearProperty(property(PID_SUBNET_MASK));
     clearProperty(property(PID_DEFAULT_GATEWAY));
+    property(PID_IP_ASSIGNMENT_METHOD)->write((uint8_t)0x04); // back to the DHCP default; a cleared single element reads 00h
     clearProperty(property(PID_FRIENDLY_NAME));
 
     Property* ttl = property(PID_TTL);
