@@ -610,9 +610,7 @@ void Memory::fillOlderTables()
         TableObject* table = _tableObjects[i];
         if (!_tableInOlderImages[i] || table->_data == nullptr || table->_size == 0 || table->_state != LS_UNLOADED)
             continue;
-        const uint32_t start = toRelative(table->_data);
-        for (uint32_t addr = start; addr < start + table->_size; addr++)
-            writeMemory(addr, 1, &fillByte);
+        fillMemory(toRelative(table->_data), fillByte, table->_size);
     }
     _platform.commitNonVolatileMemory();
 }
@@ -622,11 +620,7 @@ void Memory::unloadAndFill(TableObject* table)
 {
     println("unload and fill with 0xff");
     table->loadState(LS_UNLOADED);
-    uint32_t start = toRelative(table->_data);
-    uint8_t fillByte = 0xff;
-    uint32_t end = start + table->_size;
-    for (uint32_t addr = start; addr < end; addr++)
-        writeMemory(addr, 1, &fillByte);
+    fillMemory(toRelative(table->_data), 0xff, table->_size);
 }
 #endif
 
@@ -967,6 +961,12 @@ void Memory::writeMemory(uint32_t relativeAddress, size_t size, uint8_t* data)
             _saveTimeout = 1; // prevent 0=disabled; no impact by minimal increased timeout
     }
     _platform.writeNonVolatileMemory(relativeAddress, data, size);
+}
+
+void Memory::fillMemory(uint32_t relativeAddress, uint8_t value, size_t size)
+{
+    for (size_t i = 0; i < size; i++)
+        writeMemory(relativeAddress + i, 1, &value);
 }
 
 void Memory::readMemory(uint32_t relativeAddress, size_t size, uint8_t* data)

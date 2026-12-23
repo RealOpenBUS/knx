@@ -126,6 +126,8 @@ class Memory
     uint8_t* allocMemory(size_t size);
     void freeMemory(uint8_t* ptr);
     void writeMemory(uint32_t relativeAddress, size_t size, uint8_t* data);
+    /** @brief Writes @p value over @p size octets from @p relativeAddress, octet by octet through writeMemory(). */
+    void fillMemory(uint32_t relativeAddress, uint8_t value, size_t size);
     void readMemory(uint32_t relativeAddress, size_t size, uint8_t* data);
     uint8_t* toAbsolute(uint32_t relativeAddress);
     uint8_t* toAbsoluteChecked(uint32_t relativeAddress, size_t size);

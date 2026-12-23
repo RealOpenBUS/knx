@@ -109,9 +109,7 @@ void TableObject::loadedEmpty()
 
 void TableObject::clearStaticTable()
 {
-    uint8_t zero = 0;
-    for (uint32_t i = 0; i < _staticTableSize; i++)
-        _memory.writeMemory(_staticTableAdr + i, 1, &zero);
+    _memory.fillMemory(_staticTableAdr, 0x00, _staticTableSize);
 }
 
 void TableObject::resetTable()

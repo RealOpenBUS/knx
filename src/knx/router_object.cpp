@@ -280,20 +280,11 @@ bool RouterObject::commandClearSetRoutingTable(bool bitIsSet)
     if (!filterTableReadable())
         return false;
 
-    const uint32_t octets = filterTableOctets();
-    uint8_t fillbyte = bitIsSet ? 0xFF : 0x00;
-    uint32_t relptr = _memory.toRelative(data());
 #ifdef KNX_LOG_COUPLER
     print("RouterObject::commandClearSetRoutingTable ");
     println(bitIsSet);
-    println(relptr);
-    println((uint32_t)data());
 #endif
-
-    for (uint32_t i = 0; i < octets; i++)
-    {
-        _memory.writeMemory(relptr+i, 1, &fillbyte);
-    }
+    _memory.fillMemory(_memory.toRelative(data()), bitIsSet ? 0xFF : 0x00, filterTableOctets());
 
     return true;
 }
