@@ -8,6 +8,7 @@
 #include "data_property.h"
 #include "callback_property.h"
 #include "function_property.h"
+#include "memory.h"
 
 // Our FDSK. It is never changed from ETS. It is the tool key while PID_TOOL_KEY holds none, again after master reset 02h.
 uint8_t SecurityInterfaceObject::_fdsk[16] = { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F };
@@ -41,7 +42,7 @@ static bool serviceZero(const uint8_t* data, uint8_t length, uint8_t n, uint8_t 
     return false;
 }
 
-SecurityInterfaceObject::SecurityInterfaceObject()
+SecurityInterfaceObject::SecurityInterfaceObject(Memory& memory) : _memory(memory)
 {
     Property* properties[] =
     {
@@ -482,6 +483,7 @@ void SecurityInterfaceObject::loadState(LoadState newState)
         return;
     //beforeStateChange(newState);
     _state = newState;
+    _memory.scheduleSave(); // 03_05_01 4.23.2.1 p.293: the Load State is kept in non-volatile memory
 }
 
 void SecurityInterfaceObject::errorCode(ErrorCode errorCode)

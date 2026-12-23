@@ -8,6 +8,7 @@ BauSystemBCoupler::BauSystemBCoupler(Platform& platform) :
     _platform(platform),
 #ifdef USE_DATASECURE
     _appLayer(_deviceObj, _secIfObj, *this),
+    _secIfObj(_memory),
 #else
     _appLayer(*this),
 #endif

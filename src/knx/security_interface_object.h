@@ -12,6 +12,8 @@
     #define KNX_GO_SECURITY_FLAGS_MAX 256
 #endif
 
+class Memory;
+
 class SecurityInterfaceObject: public InterfaceObject
 {
 public:
@@ -21,7 +23,8 @@ public:
   static constexpr uint16_t GroupKeyTableEntries = 50;
   static constexpr uint16_t IndividualAddressTableEntries = 32;
 
-  SecurityInterfaceObject();
+  /** @brief @p memory stores the Load State after each change, as for the tables. */
+  explicit SecurityInterfaceObject(Memory& memory);
 
   void masterReset(EraseCode eraseCode, uint8_t channel) override;
 #ifdef KNX_ACCESS_POLICY
@@ -128,6 +131,7 @@ private:
   void loadEventError(const uint8_t* data);
 
   void loadState(LoadState newState);
+  Memory& _memory;
   LoadState _state = LS_UNLOADED;
 
   bool _securityModeEnabled {false};

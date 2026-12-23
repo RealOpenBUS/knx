@@ -16,6 +16,7 @@ BauSystemBDevice::BauSystemBDevice(Platform& platform) :
     _assocTable(_memory), _groupObjTable(_memory), _appProgram2(_memory, OT_INTERFACE_PROG),
 #ifdef USE_DATASECURE
     _appLayer(_deviceObj, _secIfObj, *this),
+    _secIfObj(_memory),
 #else
     _appLayer(*this),
 #endif
