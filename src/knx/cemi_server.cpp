@@ -524,14 +524,15 @@ void CemiServer::handleMPropRead(CemiFrame& frame, uint8_t channelId)
 
     const uint8_t requestedElements = numberOfElements;
     // propertyValueRead() allocates memory for the data! Needs to be deleted again!
-    // NoE 0 accesses no element (NoE >= 1, 03_06_03 4.1.7.3.2 p.106): not read, answered negatively below.
+    // NoE 0 accesses no element, the count at SIx 0 is read with NoE 1 only (03_06_03 4.1.7.3.2 p.106): not read, 00h below.
+    const bool readable = requestedElements != 0 && (startIndex != 0 || requestedElements == 1);
 #ifdef KNX_ACCESS_POLICY
     // Without read permission 00h, before the index check of 4.1.7.3.7.3 p.109: a 09h would tell the anonymous client
     // the number of elements. That clause has no step for it, so the minimum rule of 4.1.7.3.7.1 p.108 applies.
     const bool permitted = _bau.propertyAccessPermitted((ObjectType)objectType, objectInstance, propertyId, AccessType::Read, kAnonymous);
-    if (requestedElements != 0 && permitted)
+    if (readable && permitted)
 #else
-    if (requestedElements != 0)
+    if (readable)
 #endif
         _bau.propertyValueRead((ObjectType)objectType, objectInstance, propertyId, numberOfElements, startIndex, &data, dataSize);
 
@@ -583,8 +584,6 @@ void CemiServer::handleMPropRead(CemiFrame& frame, uint8_t channelId)
         uint8_t responseData[7 + dataSize];
         memcpy(responseData, frame.data(), 7);
         memcpy(&responseData[7], data, dataSize); 
-        if (startIndex == 0)
-            responseData[5] = 0x10; // the element count is one element: NoE 1, SIx 0 (p.106; 03_03_07 3.4.4.1 p.64)
 
         CemiFrame responseFrame(responseData, sizeof(responseData));
         responseFrame.messageCode(M_PropRead_con);
