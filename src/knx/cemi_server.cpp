@@ -701,8 +701,8 @@ void CemiServer::handleMPropWrite(CemiFrame& frame, uint8_t channelId)
     else if (!_bau.propertyAccessPermitted((ObjectType)objectType, objectInstance, propertyId, AccessType::Write, kAnonymous))
         errorCode = Read_Only; // write protected for the anonymous client
 #endif
-    // Element 0 takes the count as two octets; a data field shorter than the elements is a wrong datapoint length.
-    else if (requestDataSize < (startIndex == 0 ? 2u : (uint32_t)numberOfElements * prop->ElementSize()))
+    // Step 5: another data length than the elements take is a wrong datapoint length.
+    else if (requestDataSize != prop->writeLength(startIndex, numberOfElements))
         errorCode = Type_Conflict;
     else
     {

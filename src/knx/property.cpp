@@ -28,6 +28,11 @@ uint8_t Property::Access() const
     return _access;
 }
 
+uint32_t Property::writeLength(uint16_t start, uint8_t count) const
+{
+    return start == 0 ? 2u : _type == PDT_CONTROL ? 10u : (uint32_t)count * ElementSize();
+}
+
 uint8_t Property::ElementSize() const
 {
     switch (_type)

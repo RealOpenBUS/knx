@@ -322,6 +322,9 @@ class Property : public SaveRestore
     uint16_t MaxElements() const;
     uint8_t Access() const;
     uint8_t ElementSize() const;
+    /** @brief Octets a write of count elements from start carries: 2 at start 0 (the count), 10 for PDT_CONTROL
+     *         (03_07_03 Table 6 p.18), else count x ElementSize(). */
+    uint32_t writeLength(uint16_t start, uint8_t count) const;
     virtual uint8_t read(uint16_t start, uint8_t count, uint8_t* data) const = 0;
     virtual uint8_t write(uint16_t start, uint8_t count, const uint8_t* data) = 0;
     virtual void command(uint8_t* data, uint8_t length, uint8_t* resultData, uint8_t& resultLength);
