@@ -114,8 +114,8 @@ void BauSystemBDevice::sendNextGroupTelegram()
                 handler(go);
 #endif
         }
-        // T=0 on a write request: no A_GroupValue_Write is generated (03_05_01 4.18.3.1.2.1 p.264), ends as with C=0
-        if (!go.communicationEnable() || (flag == WriteRequest && !go.transmitEnable()))
+        // T=0: neither A_GroupValue_Write nor _Read is generated (03_05_01 4.18.3.1.2.1 p.264; 08_03_07 1.4.1.1 p.15)
+        if (!go.communicationEnable() || !go.transmitEnable())
         {
             stackFlag(go, Ok);
             continue;
