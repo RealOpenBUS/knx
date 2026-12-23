@@ -271,7 +271,7 @@ void CemiServer::refuse(CemiFrame& frame, uint8_t channelId)
         case M_PropWrite_req:
         {
             // the negative M_PropWrite.con (4.1.7.3.5 p.107): NoE 0, start index as in the .req; the first failing step of
-            // 4.1.7.3.7.3 p.109 as handleMPropWrite checks it: 1 Void DP, 2 Property Index/Range Error, else 3 Read Only
+            // 4.1.7.3.7.3 p.109 as handleMPropWrite checks it: 1 Void DP, 2 index or count (00h), else 3 Read Only
             if (frame.dataLength() < 7)
                 return;
             uint16_t objectType;
@@ -283,7 +283,7 @@ void CemiServer::refuse(CemiFrame& frame, uint8_t channelId)
             memcpy(responseData, frame.data(), 7);
             responseData[5] &= 0x0F;
             responseData[7] = prop == nullptr ? Void_DP
-                              : (count == 0 || (start == 0 && count != 1) || start + count > prop->MaxElements() + 1) ? Prop_Index_Range_Error
+                              : (count == 0 || (start == 0 && count != 1) || start + count > prop->MaxElements() + 1) ? Unspecified_Error
                                                                                                                       : Read_Only;
             CemiFrame responseFrame(responseData, sizeof(responseData));
             responseFrame.messageCode(M_PropWrite_con);
@@ -484,26 +484,11 @@ void CemiServer::handleMFuncProp(CemiFrame& frame, uint8_t channelId, bool isCom
 #endif
 }
 
-uint8_t CemiServer::readErrorCode(uint16_t objectType, uint8_t objectInstance, uint8_t propertyId, uint8_t numberOfElements,
-                                  uint16_t startIndex)
+uint8_t CemiServer::readErrorCode(uint16_t objectType, uint8_t objectInstance, uint8_t propertyId)
 {
-    // 03_06_03 4.1.7.3.7.3 p.109: 07h for a missing property (step 1), 09h for elements past the current count (step 2).
-    // A property that refuses a read inside its elements, e.g. a function property, gets 00h (4.1.7.3.7.1 p.108).
-    if (_bau.property((ObjectType)objectType, objectInstance, propertyId) == nullptr)
-        return Void_DP;
-    if (numberOfElements == 0)
-        return Prop_Index_Range_Error;
-
-    uint8_t one = 1;
-    uint8_t* count = nullptr;
-    uint32_t countSize = 0;
-    _bau.propertyValueRead((ObjectType)objectType, objectInstance, propertyId, one, 0, &count, countSize);
-    uint8_t error = Unspecified_Error;
-    if (one == 1 && count != nullptr && countSize >= 2 && startIndex + numberOfElements - 1 > getWord(count))
-        error = Prop_Index_Range_Error;
-    if (count)
-        delete[] count;
-    return error;
+    // Step 1 07h (03_06_03 4.1.7.3.7.3 p.109); index, count and a refused read 00h, as 08_06_03 10.6.1 allows (p.83) and
+    // the EITT template 8/6/3 V3 10.6.1 Steps 6/7 expect.
+    return _bau.property((ObjectType)objectType, objectInstance, propertyId) == nullptr ? Void_DP : Unspecified_Error;
 }
 
 void CemiServer::handleMPropRead(CemiFrame& frame, uint8_t channelId)
@@ -615,9 +600,9 @@ void CemiServer::handleMPropRead(CemiFrame& frame, uint8_t channelId)
         uint8_t responseData[7 + 1];
         memcpy(responseData, frame.data(), 7); // the .req ends after SIx
 #ifdef KNX_ACCESS_POLICY
-        responseData[7] = permitted ? readErrorCode(objectType, objectInstance, propertyId, requestedElements, startIndex) : Unspecified_Error;
+        responseData[7] = permitted ? readErrorCode(objectType, objectInstance, propertyId) : Unspecified_Error;
 #else
-        responseData[7] = readErrorCode(objectType, objectInstance, propertyId, requestedElements, startIndex);
+        responseData[7] = readErrorCode(objectType, objectInstance, propertyId);
 #endif
         responseData[5] &= 0x0F; // NoE 0, start index as in the .req (03_06_03 4.1.7.3.3 p.106)
 
@@ -682,7 +667,7 @@ void CemiServer::handleMPropWrite(CemiFrame& frame, uint8_t channelId)
     // and CallbackProperty::write().
     else if (numberOfElements == 0 || (startIndex == 0 && numberOfElements != 1) ||
              startIndex + numberOfElements > prop->MaxElements() + 1)
-        errorCode = Prop_Index_Range_Error;
+        errorCode = Unspecified_Error; // 00h (08_06_03 10.6.2 p.87; EITT template 8/6/3 V3 10.6.2 Steps 7/8)
     // Patch request for device address in device object (one element, so NoE is 1 here)
     else if (deviceObject && propertyId == PID_DEVICE_ADDR && startIndex != 0)
     {
