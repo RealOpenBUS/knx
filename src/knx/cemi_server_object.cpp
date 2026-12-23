@@ -29,10 +29,11 @@ CemiServerObject::CemiServerObject()
         // EXTENDED relative timestamp (AddInfo type 0x06) in our L_Busmon.ind. We latch micros(), so
         // 1 tick = 1 us = 1000 ns. Lets the cEMI client (ETS) render true inter-frame times. Busmon-only.
         new DataProperty( PID_TIME_BASE, false, PDT_UNSIGNED_INT, 1, ReadLv3 | WriteLv0, (uint16_t)1000)
-#else
-        // cEMI additional info types supported by this cEMI server: only 0x02 (RF Control Octet and Serial Number or DoA)
+#elif defined(USE_RF)
+        // 0x02 RF medium information (03_06_03 4.1.4.3.1 p.61): the USB server adds it to an RF L_Data.ind
         new DataProperty( PID_ADD_INFO_TYPES, false, PDT_ENUM8, 1, ReadLv3 | WriteLv0, (uint8_t)0x02)
 #endif
+        // Otherwise no additional info type is sent: PID_ADD_INFO_TYPES is absent (03_05_01 4.7.4 p.113)
     };
     initializeProperties(sizeof(properties), properties);
 
