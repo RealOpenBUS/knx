@@ -48,9 +48,9 @@ Bau07B0::Bau07B0(Platform& platform)
 
 InterfaceObject* Bau07B0::getInterfaceObject(ObjectType objectType, uint16_t objectInstance)
 {
-    // We do not use it right now. 
-    // Required for coupler mode as there are multiple router objects for example
-    (void) objectInstance;
+    // One instance of each object: 1 names it, 0 is reserved and taken as 1 (03_06_03 4.1.7.3.1 p.105)
+    if (objectInstance > 1)
+        return nullptr;
 
     switch (objectType)
     {

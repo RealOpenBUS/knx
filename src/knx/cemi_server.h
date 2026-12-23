@@ -80,6 +80,8 @@ class CemiServer
     uint8_t readErrorCode(uint16_t objectType, uint8_t objectInstance, uint8_t propertyId);
     void handleMPropRead(CemiFrame& frame, uint8_t channelId);
     void handleMPropWrite(CemiFrame& frame, uint8_t channelId);
+    /** @brief cEMI error code of a write to a missing property: 00h for an instance its object type lacks, else 07h. */
+    uint8_t writeVoidCode(uint16_t objectType, uint8_t objectInstance);
     void handleMReset(CemiFrame& frame, uint8_t channelId);
 #ifdef KNX_TUNNEL_ACCESS
     /** @brief Answers a request the rights of its connection refuse; nothing of it is served. */

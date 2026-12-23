@@ -274,23 +274,21 @@ Bau091A::Bau091A(Platform& platform)
 
 InterfaceObject* Bau091A::getInterfaceObject(ObjectType objectType, uint16_t objectInstance)
 {
-    // Only the Router Object can have a second instance (KNX_ROUTER_OBJECT_SECONDARY); otherwise the instance is not evaluated.
-    (void) objectInstance;
+#ifdef KNX_ROUTER_OBJECT_SECONDARY
+    // Router Object instance 2 = secondary side (AN192 2.3.1 p.21 for 091Ah with Security Proxy; AN195 2.8.4.1.3 p.38)
+    if (objectType == OT_ROUTER && objectInstance == 2)
+        return &_routerObjSecondary;
+#endif
+    // Every other object has one instance: 1 names it, 0 is reserved and taken as 1 (03_06_03 4.1.7.3.1 p.105)
+    if (objectInstance > 1)
+        return nullptr;
 
     switch (objectType)
     {
         case OT_DEVICE:
             return &_deviceObj;
         case OT_ROUTER:
-#ifdef KNX_ROUTER_OBJECT_SECONDARY
-            // Instance 1 = primary, 2 = secondary (AN192 2.3.1 p.21 for 091Ah with Security Proxy; AN195 2.8.4.1.3 p.38,
-            // Segment Coupler column). 0 is reserved (03_06_03 4.1.7.3.1 p.105) and taken as 1, as the product code passes it.
-            if (objectInstance <= 1)
-                return &_routerObj;
-            return objectInstance == 2 ? &_routerObjSecondary : nullptr;
-#else
             return &_routerObj;
-#endif
         case OT_APPLICATION_PROG:
             return &_appProgram;
         case OT_IP_PARAMETER:

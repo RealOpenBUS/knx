@@ -282,7 +282,7 @@ void CemiServer::refuse(CemiFrame& frame, uint8_t channelId)
             uint8_t responseData[7 + 1];
             memcpy(responseData, frame.data(), 7);
             responseData[5] &= 0x0F;
-            responseData[7] = prop == nullptr ? Void_DP
+            responseData[7] = prop == nullptr ? writeVoidCode(objectType, frame.data()[3])
                               : (count == 0 || (start == 0 && count != 1) || start + count > prop->MaxElements() + 1) ? Unspecified_Error
                                                                                                                       : Read_Only;
             CemiFrame responseFrame(responseData, sizeof(responseData));
@@ -626,6 +626,16 @@ void CemiServer::handleMPropRead(CemiFrame& frame, uint8_t channelId)
         delete[] data;
 }
 
+uint8_t CemiServer::writeVoidCode(uint16_t objectType, uint8_t objectInstance)
+{
+    // A missing instance of an existing object type 00h, as EITT template 8/6/3 V3 10.6.2 Step 5 expects and 08_06_03 p.87
+    // allows; else step 1 07h. Every interface object has PID_OBJECT_TYPE.
+    return objectInstance > 1 && !_bau.property((ObjectType)objectType, objectInstance, PID_OBJECT_TYPE) &&
+                   _bau.property((ObjectType)objectType, 1, PID_OBJECT_TYPE)
+               ? Unspecified_Error
+               : Void_DP;
+}
+
 void CemiServer::handleMPropWrite(CemiFrame& frame, uint8_t channelId)
 {
     print("M_PropWrite_req: "); 
@@ -661,7 +671,7 @@ void CemiServer::handleMPropWrite(CemiFrame& frame, uint8_t channelId)
     Property* prop = _bau.property((ObjectType)objectType, objectInstance, propertyId);
     const bool deviceObject = (ObjectType)objectType == OT_DEVICE;
     if (!prop)
-        errorCode = Void_DP;
+        errorCode = writeVoidCode(objectType, objectInstance);
     // Element 0 is the element count, one element (03_04_01 4.3.2.3 p.17); above it the bound of DataProperty::write()
     // and CallbackProperty::write().
     else if (numberOfElements == 0 || (startIndex == 0 && numberOfElements != 1) ||
