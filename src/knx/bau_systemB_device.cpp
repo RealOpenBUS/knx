@@ -490,21 +490,31 @@ void BauSystemBDevice::goSendOnAddress(uint8_t serviceId, uint8_t* info, uint8_t
     if (_appProgram.applicationStopped())
         return goError(resultData, resultLength);
 
-#ifdef USE_DATASECURE
-    const bool logging = _appLayer.holdIndication(); // the frame reaches the own objects on tsap within the call
-#endif
+    uint8_t* value = nullptr;
+    uint8_t n = 0;
     if (serviceId == 0x01)
     {
-        uint8_t* value = info + 3;
-        const uint8_t n = infoLength - 3;
+        value = info + 3;
+        n = infoLength - 3;
         // Selector 0 and one octet below 64: in the six bits behind the APCI (p.135).
-        const bool inApci = (flags & 0x80) == 0 && n == 1 && value[0] < 64;
-        _appLayer.groupValueTsapRequest(tsap, LowPriority, security, value, inApci ? 0 : n);
+        if ((flags & 0x80) == 0 && n == 1 && value[0] < 64)
+            n = 0;
     }
-    else
-        _appLayer.groupValueTsapRequest(tsap, LowPriority, security, nullptr, 0);
+#ifdef USE_DATASECURE
+    const bool logging = _appLayer.holdIndication(); // the frame reaches the own objects on tsap within the call
+    (void)_appLayer.takeGroupSendFailure();
+#endif
+    _appLayer.groupValueTsapRequest(tsap, LowPriority, security, value, n, false);
+#ifdef USE_DATASECURE
+    // Not secured (no stored SeqNr, 03_03_07 5.2.1.4 p.154): an error of this command (p.135), no own indication either.
+    const bool failed = _appLayer.takeGroupSendFailure();
+    if (!failed)
+#endif
+        _appLayer.groupValueTsapRequest(tsap, LowPriority, security, value, n, true);
 #ifdef USE_DATASECURE
     _appLayer.resumeIndication(logging);
+    if (failed)
+        return goError(resultData, resultLength);
 #endif
 
     // The return code does not depend on the transmission (p.135, p.139).

@@ -518,7 +518,8 @@ void ApplicationLayer::groupValueWriteRequest(AckType ack, uint16_t asap, Priori
 }
 
 #ifdef KNX_GO_DIAGNOSTICS
-void ApplicationLayer::groupValueTsapRequest(uint16_t tsap, Priority priority, const SecurityControl& secCtrl, const uint8_t* data, uint8_t dataLength)
+void ApplicationLayer::groupValueTsapRequest(uint16_t tsap, Priority priority, const SecurityControl& secCtrl, const uint8_t* data, uint8_t dataLength,
+                                             bool indication)
 {
     CemiFrame frame(data == nullptr ? 1 : dataLength + 1);
     APDU& apdu = frame.apdu();
@@ -533,9 +534,13 @@ void ApplicationLayer::groupValueTsapRequest(uint16_t tsap, Priority priority, c
         else
             memcpy(apdudata + 1, data, dataLength);
     }
+    if (indication)
+    {
+        dataGroupIndication(NetworkLayerParameter, priority, tsap, apdu, secCtrl);
+        return;
+    }
     // No ASAP is saved. Its confirmation can still be taken for an own GO waiting on the same service (see dataGroupConfirm).
     dataGroupRequest(AckRequested, NetworkLayerParameter, priority, tsap, apdu, secCtrl);
-    dataGroupIndication(NetworkLayerParameter, priority, tsap, apdu, secCtrl);
 }
 #endif
 

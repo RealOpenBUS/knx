@@ -94,10 +94,11 @@ class ApplicationLayer
     void groupValueWriteRequest(AckType ack, uint16_t asap, Priority priority, HopCountType hopType, const SecurityControl &secCtrl, uint8_t* data, uint8_t dataLength);
 #ifdef KNX_GO_DIAGNOSTICS
     /**
-     * @brief A_GroupValue_Write (data != nullptr) or A_GroupValue_Read to a TSAP: to the bus, then to the own group objects
-     *        (03_05_01 4.8.1.3.3 p.135, 4.8.1.3.5 p.139). dataLength 0: the value is the six bits behind the APCI.
+     * @brief A_GroupValue_Write (data != nullptr) or A_GroupValue_Read to a TSAP: to the bus, or with indication to the own group
+     *        objects (03_05_01 4.8.1.3.3 p.135, 4.8.1.3.5 p.139). dataLength 0: the value is the six bits behind the APCI.
      */
-    void groupValueTsapRequest(uint16_t tsap, Priority priority, const SecurityControl& secCtrl, const uint8_t* data, uint8_t dataLength);
+    void groupValueTsapRequest(uint16_t tsap, Priority priority, const SecurityControl& secCtrl, const uint8_t* data, uint8_t dataLength,
+                               bool indication);
 #endif
     void individualAddressWriteRequest(AckType ack, HopCountType hopType, const SecurityControl &secCtrl, uint16_t newaddress);
     void individualAddressReadRequest(AckType ack, HopCountType hopType, const SecurityControl& secCtrl);
