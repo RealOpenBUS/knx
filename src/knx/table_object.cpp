@@ -147,7 +147,9 @@ const uint8_t* TableObject::restore(const uint8_t* buffer)
 {
     //println("TableObject::restore");
 
+#if MASK_VERSION == 0x091A
     const LoadState initial = _state; // the constructor's: restore() runs once, when the image is read at the start
+#endif
     uint8_t state = 0;
     buffer = popByte(state, buffer);
     // Clamp to the states loadEvent() dispatches on: LS_UNLOADING and LS_LOADCOMPLETING fall into its
