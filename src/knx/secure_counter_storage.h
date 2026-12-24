@@ -97,10 +97,16 @@ class SecureCounterReservation
      *        ex-factory itself), or an exact stored value as it is; asks to store it. false: no storage or not ready yet.
      */
     bool start(uint64_t factory, uint64_t& first, bool asIs = false);
-    /** @brief value may be used: it is at most stored + interval, the stored value is no exact one, and it fits 48 bits. */
+    /** @brief value may be used: it is at most stored + interval, or below an exact stored value, and it fits 48 bits. */
     bool covered(uint64_t value);
     /** @brief The counter reached value (to be sent, or received): asks to store it once it is within lead of the edge. */
     void reached(uint64_t value);
+    /** @brief Asks to store value as the exact first value of the next start; the values below it count as used. */
+    void storeExact(uint64_t value);
+    /** @brief After storeExact(value + 1) and its save: if the record does not hold it, asks a reservation of value instead. */
+    void exactSaved(uint64_t value);
+    /** @brief The stored value is exact (as of the last covered() or reached()). */
+    bool exactStored() const { return _hasStored && _exact; }
 
   private:
     bool refresh();

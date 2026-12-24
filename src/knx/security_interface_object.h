@@ -65,7 +65,10 @@ public:
   void counterStorage(const SecureCounterStorage* storage);
   /** @brief Starts both counters from the storage (once per start); true while they run. */
   bool countersReady();
-  /** @brief Sequence Number Sending may go out now: counters run, below FFFFFFFFFFFFh, stored ahead; else asks to store it. */
+  /**
+   * @brief Sequence Number Sending may go out now: counters run, below FFFFFFFFFFFFh, stored ahead; else asks to store it,
+   *        at once (StateNow, within SyncSavesPerHour) when the stored value is exact, as after a PID 59 write or a start.
+   */
   bool sendable();
   /** @brief Sequence Number Sending: the SeqNr of the next secure frame (PID_SEQUENCE_NUMBER_SENDING). */
   uint64_t sequenceNumberSending() const { return _sequenceNumberSending; }
@@ -73,6 +76,11 @@ public:
   void sequenceNumberSent();
   /** @brief Sets Sequence Number Sending (S-A_Sync, PID 59); false for 0 or before the counters run. */
   bool sequenceNumberSending(uint64_t seqNum);
+  /**
+   * @brief A tool write of PID 59: sets it and stores the value after its answer exactly, at once (TSSJ 3.8.15.7 p.173);
+   *        past SyncSavesPerHour, or when that save writes nothing, as S-A_Sync does (a reservation of the store loop).
+   */
+  bool writeSequenceNumberSending(uint64_t seqNum);
   /** @brief Sequence Number for Tool Access: the last SeqNr taken with the Tool Access flag (03_05_01 6.2 p.325). */
   uint64_t lastValidToolSequenceNumber() const { return _lastValidToolSequenceNumber; }
   /** @brief Raises the Sequence Number for Tool Access and asks to store it past stored + D - lead. */
@@ -85,6 +93,7 @@ public:
   static constexpr uint64_t CounterInterval = 0x100000; // D
   static constexpr uint64_t CounterLead = 0x40000;      // frames before stored + D the next value is asked to be stored
   static constexpr uint64_t InitialSequenceNumber = 1;  // ex-factory Sequence Number Sending, 1 to 255 (03_03_07 5.3.1 p.156)
+  static constexpr uint8_t SyncSavesPerHour = 12;       // at-once saves of a PID 59 write and of sendable(); EITT TSSJ needs 6
 
   uint64_t getLastValidSequenceNumber(uint16_t deviceAddr);
   /** @brief Sets the Last Valid SeqNr of an IA in PID 54 and reports the state as changed. */
@@ -154,6 +163,10 @@ private:
   SecureCounterReservation _toolReservation{nullptr, SecureCounterStorage::SequenceNumberToolAccess, CounterInterval, CounterLead};
   bool _sendStarted = false;
   bool _toolStarted = false;
+  uint8_t _syncSaves = 0;   // at-once saves of Sequence Number Sending in the hour from _syncHourAt
+  uint32_t _syncHourAt = 0;
+  /** @brief Takes one of SyncSavesPerHour; false past it. */
+  bool takeSyncSave();
   uint64_t _sequenceNumberSending = 0;
   uint64_t _lastValidToolSequenceNumber = 0;
 

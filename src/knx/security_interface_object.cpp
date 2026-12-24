@@ -148,7 +148,7 @@ SecurityInterfaceObject::SecurityInterfaceObject(Memory& memory) : _memory(memor
                 return 1;
             },
             [](SecurityInterfaceObject* obj, uint16_t start, uint8_t, const uint8_t* data) -> uint8_t {
-                return start == 1 && obj->sequenceNumberSending(sixBytesToUInt64((uint8_t*)data)) ? 1 : 0;
+                return start == 1 && obj->writeSequenceNumberSending(sixBytesToUInt64((uint8_t*)data)) ? 1 : 0;
             }),
         new DataProperty( PID_ZONE_KEY_TABLE, true, PDT_GENERIC_19, 1, ReadLv2 | WriteLv2 ), // 6.3.14 p.347; written by ETS
         new DataProperty( PID_GO_SECURITY_FLAGS, true, PDT_GENERIC_01, KNX_GO_SECURITY_FLAGS_MAX, ReadLv2 | WriteLv2 ), // 6.3.15 p.348; written by ETS, one per group object
@@ -730,7 +730,25 @@ bool SecurityInterfaceObject::sendable()
     if (_sendReservation.covered(_sequenceNumberSending))
         return true;
     _sendReservation.reached(_sequenceNumberSending); // stored before it is used; this frame is not sent
-    return false;
+    if (!_sendReservation.exactStored() || !takeSyncSave())
+        return false;
+    // the first frame at an exact stored value (a PID 59 write, a start): its reservation is saved at once, the frame goes
+    stateChanged(SecureCounterStorage::StateNow);
+    return _sendReservation.covered(_sequenceNumberSending);
+}
+
+bool SecurityInterfaceObject::takeSyncSave()
+{
+    const uint32_t now = millis();
+    if (now - _syncHourAt >= 3600000u)
+    {
+        _syncHourAt = now;
+        _syncSaves = 0;
+    }
+    if (_syncSaves >= SyncSavesPerHour)
+        return false;
+    _syncSaves++;
+    return true;
 }
 
 void SecurityInterfaceObject::sequenceNumberSent()
@@ -746,6 +764,19 @@ bool SecurityInterfaceObject::sequenceNumberSending(uint64_t seqNum)
         return false;
     _sequenceNumberSending = seqNum;
     _sendReservation.reached(seqNum); // above stored + D - lead: asked to be stored, sent once it is
+    return true;
+}
+
+bool SecurityInterfaceObject::writeSequenceNumberSending(uint64_t seqNum)
+{
+    if (!sequenceNumberSending(seqNum))
+        return false;
+    if (!takeSyncSave())
+        return true; // past the budget: a reservation of the store loop, as S-A_Sync
+    // a power cut leaves it unchanged (TSSJ 3.8.15.7 p.173): the answer leaves with seqNum, the next start takes the one after
+    _sendReservation.storeExact(seqNum + 1);
+    stateChanged(SecureCounterStorage::StateNow);
+    _sendReservation.exactSaved(seqNum);
     return true;
 }
 

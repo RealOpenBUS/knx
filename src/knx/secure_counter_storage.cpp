@@ -41,7 +41,8 @@ bool SecureCounterReservation::covered(uint64_t value)
 {
     if (value > 0xFFFFFFFFFFFFull || !refresh())
         return false; // a frame carries 48 bits
-    return _hasStored && !_exact && value <= _stored + _interval;
+    // an exact stored value is the first of the next start: a value below it is never used again
+    return _hasStored && (_exact ? value < _stored : value <= _stored + _interval);
 }
 
 void SecureCounterReservation::reached(uint64_t value)
@@ -52,8 +53,25 @@ void SecureCounterReservation::reached(uint64_t value)
         return;
     if (!refresh() || _storage->request == nullptr)
         return;
+    if (_exact && _hasStored && value < _stored)
+        return; // the next start takes the exact value, above this one
     if (!_exact && _hasStored && value <= _stored + _interval - _lead)
         return;
     ask(value, _exact || !_hasStored || value > _stored + _interval);
+}
+
+void SecureCounterReservation::storeExact(uint64_t value)
+{
+    if (_storage == nullptr || _storage->requestExact == nullptr)
+        return;
+    _storage->requestExact(_storage->context, _counter, value);
+}
+
+void SecureCounterReservation::exactSaved(uint64_t value)
+{
+    if (!refresh() || _storage->request == nullptr || (_hasStored && _exact && _stored == value + 1))
+        return;
+    // the save wrote nothing: stored later, the exact value would lie below the frames sent from value on
+    ask(value, true);
 }
 #endif
