@@ -736,6 +736,17 @@ void Bau091A::networkParameterReadIndication(Priority priority, HopCountType hop
     deferNetworkParameterResponse(false, priority, hopType, secCtrl, objectType, propertyId, testInfo, testInfoLength, 200);
 }
 
+void Bau091A::networkParameterReadIndividualIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl,
+                                                       uint16_t objectType, uint8_t propertyId)
+{
+    // 03_03_07 3.2.6 Table 2 p.26: no network parameter is read point to point, so each request gets the negative response:
+    // a known object_type with PID FFh, an unknown one FFFFh/FFh
+    (void)hopType;
+    (void)propertyId;
+    const bool known = getInterfaceObject((ObjectType)objectType, 1) != nullptr;
+    applicationLayer().networkParameterReadIndividualResponse(priority, asap, secCtrl, known ? objectType : 0xFFFF, 0xFF);
+}
+
 // The filter table window of 03_05_01 5.2.1.2 p.311 (Management template 2.22-2.23: 0200h-21FFh accessible, from 2200h protected); a range
 // that leaves it fails as a whole, read and write (03_03_07 3.6.2 p.134, 3.6.3 p.136)
 static bool inFilterTable(uint16_t memoryAddress, uint8_t number)
