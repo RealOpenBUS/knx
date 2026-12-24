@@ -499,7 +499,7 @@ void RouterObject::functionRouteTableControl(bool isCommand, uint8_t* data, uint
 #endif
 
     if (length < 2) { resultData[0] = ReturnCodes::GenericError; resultData[1] = 0; resultLength = 2; return; } // need data[1] (service id)
-    RouteTableServices srvId = (RouteTableServices) data[1];
+    const uint8_t srvId = data[1]; // any octet: a cast of a value outside 1..4 to RouteTableServices is undefined
     // ClearGroupAddress/SetGroupAddress carry start+end at data[2..5]
     if ((srvId == ClearGroupAddress || srvId == SetGroupAddress) && length < 6)
         { resultData[0] = ReturnCodes::GenericError; resultData[1] = srvId; resultLength = 2; return; }
