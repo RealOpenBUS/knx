@@ -342,6 +342,22 @@ DeviceObject::DeviceObject()
             }),
         new DataProperty(PID_IO_LIST, false, PDT_UNSIGNED_INT, KNX_MAX_INTERFACE_OBJECTS, ReadLv3 | WriteLv0),
         new DataProperty(PID_HARDWARE_TYPE, true, PDT_GENERIC_06, 1, ReadLv3 | WriteLv3, hardwareType),
+#if MASK_VERSION == 0x091A && defined(KNX_SEGMENT_COUPLER)
+        // AN195 2.8.4.1.2 p.37: PID 13 in the Device Object of a Segment Coupler. 03_05_01 4.2.13 p.34: Manufacturer ID (serial number
+        // octets 0-1), device type and version (PID_HARDWARE_TYPE octets 2-4, the application of the product); read only, nothing stored
+        new CallbackProperty<DeviceObject>(this, PID_PROG_VERSION, false, PDT_GENERIC_05, 1, ReadLv3 | WriteLv0,
+            [](DeviceObject* io, uint16_t start, uint8_t count, uint8_t* data) -> uint8_t
+            {
+                if (start == 0)
+                {
+                    pushWord(1, data);
+                    return 1;
+                }
+                pushByteArray(io->propertyData(PID_SERIAL_NUMBER), 2, data);
+                pushByteArray(io->hardwareType() + 2, 3, data + 2);
+                return 1;
+            }),
+#endif
         new DataProperty(PID_DEVICE_DESCRIPTOR, false, PDT_GENERIC_02, 1, ReadLv3 | WriteLv0),
         // 03_05_01 4.3.1: Properties above 201 are manufacturer specific, and other manufacturers use them too.
         // The first one names the owner, so a reader checks "OpenKNX" here before it interprets the others.
