@@ -284,10 +284,13 @@ uint8_t BauSystemB::checkmasterResetValidity(EraseCode eraseCode, uint8_t channe
     // code is known. The other order would answer 03h for a reserved code carrying a non-zero channel.
     switch (eraseCode)
     {
-        // All standard erase codes are supported; the reset itself runs per object in doMasterReset().
+        // The standard erase codes are supported; the reset itself runs per object in doMasterReset().
         case EraseCode::ConfirmedRestart:
+#if !defined(USE_DATASECURE) && !defined(KNX_IP_SECURE)
+        // 06 Profiles 9.1.2.5.1 p.114: 03h ResetIA and 04h ResetAP are not allowed (X) with KNX Data or KNXnet/IP Security
         case EraseCode::ResetAP:
         case EraseCode::ResetIA:
+#endif
         case EraseCode::ResetLinks:
         case EraseCode::ResetParam:
         case EraseCode::FactoryReset:
