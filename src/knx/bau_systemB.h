@@ -172,6 +172,10 @@ class BauSystemB : protected BusAccessUnit
                               uint16_t memoryAddress, uint8_t *data);
     void memoryRoutingTableReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number, uint16_t memoryAddress, uint8_t *data);
     void memoryRoutingTableReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number, uint16_t memoryAddress);
+    void memoryRouterReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number,
+                                    uint16_t memoryAddress) override;
+    /** @brief Octets of A_FilterTable_Read / A_RouterMemory_Read, null with number 0 when refused, too long or not readable. */
+    uint8_t* routerMemoryData(const SecurityControl &secCtrl, uint8_t& number, uint16_t memoryAddress);
 #endif
     //
     void memoryExtWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number,

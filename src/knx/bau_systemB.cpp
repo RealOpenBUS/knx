@@ -371,20 +371,33 @@ void BauSystemB::memoryRoutingTableReadIndication(Priority priority, HopCountTyp
 {
     applicationLayer().memoryRoutingTableReadResponse(AckRequested, priority, hopType, asap, secCtrl, number, memoryAddress, data);
 }
+uint8_t* BauSystemB::routerMemoryData(const SecurityControl &secCtrl, uint8_t& number, uint16_t memoryAddress)
+{
+    uint8_t* p = nullptr;
+#ifdef KNX_ACCESS_POLICY
+    if (accessPermitted(Policy::Default, secCtrl, AccessType::Read))
+#endif
+    {
+        _memory.flushBeforeRead();
+        // number above Maximum APDU Length - 4, memory not readable: number 0, no data (03_03_07 3.6.2 p.134, 3.6.4 p.137)
+        if (number <= secureFit(MAX_APDU_OCTET_COUNT - 4, secCtrl))
+            p = _memory.toAbsoluteChecked(memoryAddress, number);
+    }
+    if (p == nullptr)
+        number = 0;
+    return p;
+}
+
 void BauSystemB::memoryRoutingTableReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number, uint16_t memoryAddress)
 {
-#ifdef KNX_ACCESS_POLICY
-    if (!accessPermitted(Policy::Default, secCtrl, AccessType::Read))
-    {
-        memoryRoutingTableReadIndication(priority, hopType, asap, secCtrl, 0, memoryAddress, nullptr);
-        return;
-    }
-#endif
-    _memory.flushBeforeRead();
-    // number above Maximum APDU Length - 4: number 0, no data (03_03_07 3.6.2 p.134)
-    uint8_t* p = number > secureFit(MAX_APDU_OCTET_COUNT - 4, secCtrl) ? nullptr : _memory.toAbsoluteChecked(memoryAddress, number);
-    if (p == nullptr) number = 0; // OOB read guard: keep the response within NVM
+    uint8_t* p = routerMemoryData(secCtrl, number, memoryAddress);
     memoryRoutingTableReadIndication(priority, hopType, asap, secCtrl, number, memoryAddress, p);
+}
+
+void BauSystemB::memoryRouterReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number, uint16_t memoryAddress)
+{
+    uint8_t* p = routerMemoryData(secCtrl, number, memoryAddress);
+    memoryRouterReadIndication(priority, hopType, asap, secCtrl, number, memoryAddress, p);
 }
 
 void BauSystemB::memoryRoutingTableWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number, uint16_t memoryAddress, uint8_t *data)

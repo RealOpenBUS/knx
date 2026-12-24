@@ -1501,6 +1501,10 @@ void ApplicationLayer::individualIndication(HopCountType hopType, Priority prior
             _bau.memoryRouterWriteIndication(priority, hopType, tsap, secCtrl, data[1] == apdu.length() - 4 ? data[1] : 0,
                                              getWord(data + 2), data + 4);
             break;
+        case MemoryRouterRead:
+            if (apdu.length() < 4) break;
+            _bau.memoryRouterReadIndication(priority, hopType, tsap, secCtrl, data[1], getWord(data + 2));
+            break;
         case MemoryRouterReadResponse:
             if (apdu.length() < 4 || data[1] > apdu.length() - 4) break;
             _bau.memoryRouterReadAppLayerConfirm(priority, hopType, tsap, secCtrl, data[1], getWord(data + 2), data + 4);

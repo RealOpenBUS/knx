@@ -222,6 +222,7 @@ enum ApduType
     RoutingTableRead = 0x3C1,
     RoutingTableReadResponse = 0x3C2,
     RoutingTableWrite = 0x3C3,
+    MemoryRouterRead = 0x3C8,
     MemoryRouterWrite = 0x3CA,
     MemoryRouterReadResponse = 0x3C9,
     RouterStatusWrite = 0x3CF,
