@@ -448,14 +448,14 @@ void SecureApplicationLayer::dataBroadcastRequest(AckType ack, HopCountType hopT
         // create secure APDU
         if (createSecureApdu(apdu, secureFrame.apdu(), secCtrl))
         {
-            ApplicationLayer::dataBroadcastRequest(ack, hopType, SystemPriority, secureFrame.apdu(), secCtrl);
+            ApplicationLayer::dataBroadcastRequest(ack, hopType, priority, secureFrame.apdu(), secCtrl);
         }
         else
             ApplicationLayer::dataBroadcastConfirm(ack, hopType, SystemPriority, apdu, secCtrl, false); // 5.5.7.3 1.1.2 p.177
         return;
     }
 
-    ApplicationLayer::dataBroadcastRequest(ack, hopType, SystemPriority, apdu, secCtrl);
+    ApplicationLayer::dataBroadcastRequest(ack, hopType, priority, apdu, secCtrl);
 }
 
 void SecureApplicationLayer::dataSystemBroadcastRequest(AckType ack, HopCountType hopType, Priority priority, APDU& apdu, const SecurityControl& secCtrl)

@@ -576,7 +576,8 @@ void ApplicationLayer::individualAddressReadResponse(AckType ack, HopCountType h
     CemiFrame frame(1);
     APDU& apdu = frame.apdu();
     apdu.type(IndividualAddressResponse);
-    dataBroadcastRequest(ack, hopType, SystemPriority, apdu, secCtrl);
+    // low as every EITT template expects it (NL 3.4, TL 2.2, TSSJ, Management); .res takes any priority (03_03_07 3.2.3 p.20)
+    dataBroadcastRequest(ack, hopType, LowPriority, apdu, secCtrl);
 }
 
 void ApplicationLayer::individualAddressSerialNumberReadRequest(AckType ack, HopCountType hopType, const SecurityControl &secCtrl, uint8_t * serialNumber)
@@ -1819,7 +1820,7 @@ void ApplicationLayer::dataGroupRequest(AckType ack, HopCountType hopType, Prior
 void ApplicationLayer::dataBroadcastRequest(AckType ack, HopCountType hopType, Priority priority, APDU& apdu, const SecurityControl &secCtrl)
 {
     (void)secCtrl; // We do not need security related information in the plain application layer
-    _transportLayer->dataBroadcastRequest(ack, hopType, SystemPriority, apdu);
+    _transportLayer->dataBroadcastRequest(ack, hopType, priority, apdu);
 }
 void ApplicationLayer::dataSystemBroadcastRequest(AckType ack, HopCountType hopType, Priority priority, APDU& apdu, const SecurityControl& secCtrl)
 {
