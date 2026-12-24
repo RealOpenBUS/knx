@@ -49,7 +49,8 @@ uint16_t GroupObjectTableObject::entryCount()
     if (loadState() != LS_LOADED || _tableData == nullptr)
         return 0;
 
-    return ntohs(_tableData[0]);
+    // The group objects built from the count word; a count written while Loaded takes effect at the next load or restart.
+    return _groupObjectCount;
 }
 
 GroupObject& GroupObjectTableObject::get(uint16_t asap)
