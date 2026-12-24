@@ -450,7 +450,7 @@ bool TpUartDataLinkLayer::refusedFromTunnel(CemiFrame& frame)
 TPUart::AcknowledgeType TpUartDataLinkLayer::checkAcknowledge(unsigned short destination, bool isGroupAddress, unsigned char eff)
 {
     // 03_03_02 2.2.4 p.10: no acknowledge for a reserved frame format, which frameReceived() drops as well
-    if (eff != 0 && !CemiFrame::lteHee(isGroupAddress, eff))
+    if (eff != 0 && !CemiFrame::lteHee(isGroupAddress, eff, destination))
         return TPUart::AcknowledgeType::ACK_None;
     TPAckType ack = _cb.isAckRequired(destination, isGroupAddress, eff);
 #else

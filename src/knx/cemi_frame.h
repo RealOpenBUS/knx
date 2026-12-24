@@ -67,10 +67,13 @@ class CemiFrame
     /** @brief Extended Frame Format, Ctrl2 bits 3..0 (03_06_03 4.1.5.3 p.77); 0 for every standard frame. */
     uint8_t extendedFrameFormat() const { return _ctrl1[1] & 0x0F; }
 #ifdef KNX_LTE_ROUTING
-    /** @brief LTE-HEE: group address type with EFF 01xxb, the only defined EFF besides 0000b (03_02_02 Figure 34 p.29-30). */
-    static bool lteHee(bool group, uint8_t eff) { return group && (eff & 0x0C) == 0x04; }
-    /** @brief An LTE-HEE frame: extended frame type, group address type, EFF 01xxb. */
-    bool isLteHee() const { return frameType() == ExtendedFrame && lteHee(addressType() == GroupAddress, extendedFrameFormat()); }
+    /**
+     * @brief LTE-HEE: group address type with EFF 01xxb, the only defined EFF besides 0000b (03_02_02 Figure 34 p.29-30).
+     *        With EFF 011xb only DA b15..b12 = 0 is defined, the rest is reserved (10_01 Figure 23 p.63, Figure 25 p.66).
+     */
+    static bool lteHee(bool group, uint8_t eff, uint16_t da) { return group && (eff & 0x0C) == 0x04 && ((eff & 0x02) == 0 || (da & 0xF000) == 0); }
+    /** @brief An LTE-HEE frame: extended frame type, group address type, EFF 01xxb, a defined DA. */
+    bool isLteHee() const { return frameType() == ExtendedFrame && lteHee(addressType() == GroupAddress, extendedFrameFormat(), destinationAddress()); }
     /** @brief Sets the Extended Frame Format, Ctrl2 bits 3..0. */
     void extendedFrameFormat(uint8_t eff) { _ctrl1[1] = (uint8_t)((_ctrl1[1] & 0xF0) | (eff & 0x0F)); }
 #endif
