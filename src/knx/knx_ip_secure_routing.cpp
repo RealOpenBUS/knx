@@ -375,6 +375,11 @@ bool KnxIpSecureRouting::sendNotify(bool update)
 // A8 only when the TIMER_NOTIFY left: a device that sent nothing does not keep the time.
 void KnxIpSecureRouting::notifyExpired()
 {
+    // 2.2.4.2 p.36: a value above stored + D waits for the store; E10 stays due and runs in the first pass after it is stored
+    const uint64_t value = nextSendValue();
+    reach(value);
+    if (!covers(value))
+        return;
     if (sendNotify(_state == SchedUpdate))
         _keeper = true;
     _state = SchedPeriodic;

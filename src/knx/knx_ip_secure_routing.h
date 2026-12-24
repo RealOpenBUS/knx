@@ -62,7 +62,7 @@ class KnxIpSecureRouting
         uint32_t dropFiltered;  // not of interest after the first block
         uint32_t dropInner;     // encapsulated frame is no routing service frame
         uint32_t dropBusy;      // offered while a frame was in progress
-        uint32_t persistFailures; // not sent: the value is above the stored mc_timer + D
+        uint32_t persistFailures; // frame refused: its value is above the stored mc_timer + D; a TIMER_NOTIFY that waits for the store is not counted
     };
 
     static constexpr uint64_t PersistInterval = 3600000;           // D in ms: a value above persisted + D is persisted first
