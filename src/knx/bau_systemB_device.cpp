@@ -248,8 +248,9 @@ bool BauSystemBDevice::configured()
         && _addrTable.loadState() == LS_LOADED
         && _assocTable.loadState() == LS_LOADED
         && _appProgram.loadState() == LS_LOADED
-        // Loaded without an allocation holds no addresses, links, group objects or parameters (TSSG 2.4.3 p.18)
-        && _addrTable.hasTable() && _assocTable.hasTable() && _groupObjTable.hasTable() && _appProgram.hasTable();
+        // Loaded without an allocation holds no addresses, links, group objects or parameters (TSSG 2.4.3 p.18); the
+        // application takes its group objects by number, so a table without any leaves the device unconfigured
+        && _addrTable.hasTable() && _assocTable.hasTable() && _groupObjTable.entryCount() != 0 && _appProgram.hasTable();
 
 #ifdef USE_DATASECURE
     _configured &= _secIfObj.loadState() == LS_LOADED;
