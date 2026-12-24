@@ -113,6 +113,12 @@ class BusAccessUnit
     virtual void memoryRouterReadAppLayerConfirm(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number,
                                            uint16_t memoryAddress, uint8_t* data);
     virtual void memoryRoutingTableReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number, uint16_t memoryAddress);
+#ifdef KNX_IS_ROUTER
+    virtual void memoryRouterReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number, uint16_t memoryAddress) {}
+    virtual void routerStatusReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl) {}
+    virtual void networkParameterReadIndividualIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl,
+                                                          uint16_t objectType, uint8_t propertyId) {}
+#endif
     virtual void memoryRoutingTableReadAppLayerConfirm(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number, uint16_t memoryAddress, uint8_t *data);
     virtual void memoryRoutingTableWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number, uint16_t memoryAddress, uint8_t *data);
     virtual void memoryExtReadLocalConfirm(AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number,
