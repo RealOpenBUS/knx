@@ -49,7 +49,7 @@ struct SecureCounterStorage
     /** @brief When stateChanged() asks the store to save the state. */
     enum StateSave : uint8_t
     {
-        StateLater = 0,   // Last Valid SeqNr: at most every 15 min of the store
+        StateLater = 0,   // Last Valid SeqNr: at most every 60 min of the store
         StateNow = 1,     // lowered or PID 57 changed: at once
         StateSoon = 2,    // a security failure: soon, within the failure quota of the store
         StateCleared = 3, // Clear of a log that held failures: at once; the store renews its failure quota
