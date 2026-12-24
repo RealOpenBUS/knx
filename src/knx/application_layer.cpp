@@ -434,9 +434,9 @@ void ApplicationLayer::groupValueReadRequest(AckType ack, uint16_t asap, Priorit
     APDU& apdu = frame.apdu();
     apdu.type(GroupValueRead);
 
-    int32_t value = _assocTable->translateAsap(asap);
+    int32_t value = groupTsap(asap);
     if (value < 0)
-        return; // there is no tsap in association table for this asap
+        return; // no tsap in the association table for this asap, or no group address for it
 
     uint16_t tsap = (uint16_t)value;
     // Claimed only once the telegram is actually going out. Set before the check, an unassigned ASAP
@@ -484,6 +484,13 @@ void ApplicationLayer::dropSavedAsapWrite(uint16_t asap)
         _savedAsapWriteCount--;
         return;
     }
+}
+
+// A TSAP without an entry in the address table resolves to 0, the broadcast address: no group telegram for it.
+int32_t ApplicationLayer::groupTsap(uint16_t asap)
+{
+    const int32_t tsap = _assocTable->translateAsap(asap);
+    return tsap < 0 || _transportLayer->groupAddressFromTsap((uint16_t)tsap) == 0 ? -1 : tsap;
 }
 
 // The oldest outstanding send that went to the group address just confirmed. 0 when none matches, and
@@ -1256,7 +1263,7 @@ void ApplicationLayer::groupValueSend(ApduType type, AckType ack, uint16_t asap,
     }
     // Not only responses arrive here: groupValueWriteRequest sends through this function too, so an
     // unassigned ASAP is reachable and -1 must not be cast -- 0xFFFF resolves to group address 0/0/0.
-    int32_t value = _assocTable->translateAsap(asap);
+    int32_t value = groupTsap(asap);
     if (value < 0)
     {
         // Nothing goes on the bus, so no dataGroupConfirm will arrive: clear the slot the caller just
@@ -1265,7 +1272,7 @@ void ApplicationLayer::groupValueSend(ApduType type, AckType ack, uint16_t asap,
             dropSavedAsapWrite(asap);
         if (type == GroupValueResponse && _savedAsapResponse == asap)
             _savedAsapResponse = 0;
-        return; // no tsap in the association table for this asap
+        return; // no tsap in the association table for this asap, or no group address for it
     }
 
     uint16_t tsap = (uint16_t)value;

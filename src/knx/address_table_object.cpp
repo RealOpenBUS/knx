@@ -41,7 +41,8 @@ uint16_t AddressTableObject::entryCount()
 
 uint16_t AddressTableObject::getGroupAddress(uint16_t tsap)
 {
-    if (loadState() != LS_LOADED || tsap > entryCount() )
+    // entry 0 is the count word: TSAP 0 has no group address
+    if (loadState() != LS_LOADED || tsap == 0 || tsap > entryCount())
         return 0;
 
     return ntohs(_groupAddresses[tsap]);
