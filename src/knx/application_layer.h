@@ -30,6 +30,8 @@ class ApplicationLayer
     void transportLayer(TransportLayer& layer);
 
     void associationTableObject(AssociationTableObject& assocTable);
+    /** @brief TSAP of asap for a group telegram; -1 without a link or without an address table entry for its TSAP. */
+    int32_t groupTsap(uint16_t asap);
 
     // from transport layer
     // Note: without data secure feature, the application layer is just used with SecurityControl.dataSecurity = None
@@ -281,8 +283,6 @@ class ApplicationLayer
     void pushSavedAsapWrite(uint16_t asap);
     void dropSavedAsapWrite(uint16_t asap);
     uint16_t takeSavedAsapWrite(uint16_t groupAddress);
-    /** @brief TSAP of asap for a group telegram; -1 without a link or without an address table entry for its TSAP. */
-    int32_t groupTsap(uint16_t asap);
     AssociationTableObject* _assocTable = nullptr;
     BusAccessUnit& _bau;
 

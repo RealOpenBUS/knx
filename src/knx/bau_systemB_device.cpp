@@ -611,8 +611,8 @@ void BauSystemBDevice::goDiagnosticsCommand(uint8_t* data, uint8_t length, uint8
     if (goSecurityRefused(_secIfObj.groupObjectSecurityFlags(word)))
         return goResult(resultData, resultLength, 0xA2, serviceId); // the 21h response carries the value
 #endif
-    // Without a linked address the transmission fails at once (p.137 EXAMPLE 19).
-    stackFlag(go, _assocTable.translateAsap(word) < 0 ? Error : WriteRequest);
+    // Without a linked address the transmission fails at once (p.137 EXAMPLE 19); a TSAP without a group address is none.
+    stackFlag(go, _appLayer.groupTsap(word) < 0 ? Error : WriteRequest);
     goStatusValue(serviceId, word, resultData, resultLength);
 }
 
@@ -652,8 +652,8 @@ void BauSystemBDevice::goDiagnosticsState(uint8_t* data, uint8_t length, uint8_t
 #ifdef USE_DATASECURE
     config |= (uint16_t)_secIfObj.groupObjectSecurityFlags(asap) << 8; // A in bit 8, C in bit 9 as PID 61 holds them
 #endif
-    if (_assocTable.translateAsap(asap) >= 0)
-        config |= 0x0400;
+    if (_appLayer.groupTsap(asap) >= 0)
+        config |= 0x0400; // linked: a TSAP with a group address
     resultData[0] = 0x20;
     resultData[1] = serviceId;
     resultData[2] = (uint8_t)(asap >> 8);
