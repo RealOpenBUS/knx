@@ -142,6 +142,8 @@ void BauSystemBDevice::sendNextGroupTelegram()
 #ifdef KNX_GO_DIAGNOSTICS
         _ownTransmission = asap;
 #endif
+        _sendAsap = asap;
+        _sendResult = Transmitting;
         if (flag == WriteRequest)
         {
             uint8_t* data = go.valueRef();
@@ -165,7 +167,7 @@ void BauSystemBDevice::sendNextGroupTelegram()
             return;
         }
 #endif
-        stackFlag(go, Transmitting);
+        stackFlag(go, _sendResult); // a negative con within the request ends it at once (03_03_07 3.1.3 p.17)
 
         startIdx = asap + 1;
         return;
@@ -281,32 +283,27 @@ void BauSystemBDevice::doMasterReset(EraseCode eraseCode, uint8_t channel)
 
 void BauSystemBDevice::groupValueWriteLocalConfirm(AckType ack, uint16_t asap, Priority priority, HopCountType hopType, const SecurityControl &secCtrl, uint8_t * data, uint8_t dataLength, bool status)
 {
-    // get() is unbounded (_groupObjects[asap-1]); a confirmation in flight across an unload/reload would
-    // otherwise write past the newly allocated array.
-    if (asap == 0 || asap > _groupObjTable.entryCount()) return;
-
-    GroupObject& go = _groupObjTable.get(asap);
-    if (go.commFlag() == WriteRequest || go.commFlag() == ReadRequest)
-        return; // a newer request is pending: its own confirmation reports the result
-    if (status)
-        stackFlag(go, Ok);
-    else
-        stackFlag(go, Error);
+    groupLocalConfirm(asap, status);
 }
 
 void BauSystemBDevice::groupValueReadLocalConfirm(AckType ack, uint16_t asap, Priority priority, HopCountType hopType, const SecurityControl &secCtrl, bool status)
+{
+    groupLocalConfirm(asap, status);
+}
+
+void BauSystemBDevice::groupLocalConfirm(uint16_t asap, bool status)
 {
     // get() is unbounded (_groupObjects[asap-1]); a confirmation in flight across an unload/reload would
     // otherwise write past the newly allocated array.
     if (asap == 0 || asap > _groupObjTable.entryCount()) return;
 
+    const ComFlag result = status ? Ok : Error;
+    if (asap == _sendAsap)
+        _sendResult = result; // the GO still asks for it (guard below): sendNextGroupTelegram() sets it after the call
     GroupObject& go = _groupObjTable.get(asap);
     if (go.commFlag() == WriteRequest || go.commFlag() == ReadRequest)
         return; // a newer request is pending: its own confirmation reports the result
-    if (status)
-        stackFlag(go, Ok);
-    else
-        stackFlag(go, Error);
+    stackFlag(go, result);
 }
 
 void BauSystemBDevice::groupValueReadIndication(uint16_t asap, Priority priority, HopCountType hopType, const SecurityControl &secCtrl)

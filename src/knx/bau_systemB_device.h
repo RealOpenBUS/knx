@@ -64,6 +64,10 @@ class BauSystemBDevice : public BauSystemB
     uint16_t _ownTransmission = 0; // ASAP whose request goes out right now, its own indication comes back within the call
     uint16_t _heldNext = 0;        // next ASAP to look at for an update held in Diagnostic Mode; 0: nothing held
 #endif
+    /** @brief L_Data.con of a group request: within sendNextGroupTelegram()'s own request into _sendResult, else onto the GO. */
+    void groupLocalConfirm(uint16_t asap, bool status);
+    uint16_t _sendAsap = 0;             // ASAP sendNextGroupTelegram() passed down last
+    ComFlag _sendResult = Transmitting; // its L_Data.con, set before each request; read only after it
 
     void doMasterReset(EraseCode eraseCode, uint8_t channel) override;
 #ifdef USE_DATASECURE
