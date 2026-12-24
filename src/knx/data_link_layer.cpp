@@ -151,12 +151,13 @@ void DataLinkLayer::dataConReceived(CemiFrame& frame, bool success)
 
 #ifdef USE_CEMI_SERVER
     // Tunnel/cEMI-originated request: return the real L_Data.con (confirm bit set above from the TP ACK/NACK)
-    // to the originating tunnel, routed by source PA. isTunnelingPA() matches every active tunnel; the single
-    // clientAddress only the USB/cEMI client. A device-originated frame carries the device PA (not a tunnel PA)
-    // -> falls through to the local network layer. Either way it is NOT delivered to the local stack twice.
+    // to the originating tunnel, routed by source PA. isConfirmSource() matches every active tunnel and a source a
+    // client set itself while its request is unconfirmed; the single clientAddress only the USB/cEMI client. A
+    // device-originated frame carries the device PA (not a tunnel PA) -> falls through to the local network layer.
+    // Either way it is NOT delivered to the local stack twice.
     if (frame.sourceAddress() == _cemiServer->clientAddress()
 #ifdef KNX_TUNNELING
-        || isTunnelingPA(frame.sourceAddress())
+        || _ipTunnelServer.isConfirmSource(frame.sourceAddress())
 #endif
        )
     {
@@ -169,7 +170,8 @@ void DataLinkLayer::dataConReceived(CemiFrame& frame, bool success)
     }
 #ifdef KNX_IS_INTERFACE
     // The device's layers send with its current own address (NetworkLayerDevice). Another source is a tunnel closed since
-    // its request, a client with a self-chosen source, or a frame of the device from before a PA change: all dropped.
+    // its request, a client's own source without an unconfirmed request, or a frame of the device from before a PA change:
+    // all dropped.
     // The coupler needs these cons for routed frames, hence the interface only.
     if (source != _deviceObject.individualAddress())
     {

@@ -28,6 +28,7 @@ void KnxIpTunnelConnection::Reset()
     IndividualAddress = 0;
     IsConfig = false;
     ReservedSlot = 0xFF;
+    ReqPending = 0; // ReqSource is read only while this is non-zero
 #ifdef KNX_TUNNEL_ACCESS
     AccessSlot = 0xFF;
 #endif

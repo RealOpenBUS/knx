@@ -775,14 +775,54 @@ void IpTunnelServer::dataRequestToChannelId(CemiFrame& frame, uint8_t channelId)
     sendFrameToTunnel(tun, frame);
 }
 
+void IpTunnelServer::requestSource(uint8_t channelId, uint16_t source)
+{
+    for (int i = 0; i < KNX_TUNNELING; i++)
+    {
+        KnxIpTunnelConnection& t = tunnels[i];
+        if (t.ChannelId != channelId)
+            continue;
+        if (t.ReqSource != source)
+        {
+            t.ReqSource = source;
+            t.ReqPending = 0;
+        }
+        t.ReqPending++;
+        return;
+    }
+}
+
+KnxIpTunnelConnection* IpTunnelServer::requestTunnel(uint16_t addr)
+{
+    for (int i = 0; i < KNX_TUNNELING; i++)
+        if (tunnels[i].ReqPending != 0 && tunnels[i].ReqSource == addr)
+            return &tunnels[i];
+    return nullptr;
+}
+
+bool IpTunnelServer::isConfirmSource(uint16_t addr)
+{
+    return isTunnelAddress(addr) || requestTunnel(addr) != nullptr;
+}
+
 void IpTunnelServer::dataConfirmationToTunnel(CemiFrame& frame)
 {
+    // The con goes to the client of the request (03_06_03 4.1.5.3.4 p.80), whose source may be one of its own and is sent
+    // unchanged (03_08_04 2.2.2 p.7): one per request (03_03_02 2.2.1 p.8). The tunnel IA is the fallback.
+    KnxIpTunnelConnection* req = requestTunnel(frame.sourceAddress());
+    if (req != nullptr)
+    {
+        req->ReqPending--;
+        sendFrameToTunnel(req, frame);
+        return;
+    }
+
     if (frame.addressType() == AddressType::GroupAddress)
     {
         for (int i = 0; i < KNX_TUNNELING; i++)
             if (tunnels[i].ChannelId != 0 && tunnels[i].IndividualAddress == frame.sourceAddress())
                 sendFrameToTunnel(&tunnels[i], frame);
-        // source is always a tunnel PA here -- dataConReceived only calls this after isTunnelingPA(source)
+        // no request noted for this source: the tunnel with this PA, if any
         return;
     }
 

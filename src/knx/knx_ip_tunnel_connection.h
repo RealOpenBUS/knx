@@ -35,6 +35,9 @@ class KnxIpTunnelConnection
     // here because only the connect knows it: the reservation is matched against the UDP source, and only
     // when both HPAIs point at that source or are 0.
     uint8_t ReservedSlot = 0xFF;
+    // source of the last L_Data.req and how many with it wait for their L_Data.con, which goes back to this tunnel
+    uint8_t ReqPending = 0;
+    uint16_t ReqSource = 0;
 #ifdef KNX_TUNNEL_ACCESS
     uint8_t AccessSlot = 0xFF; // slot whose rights apply: the reserved slot, else the slot of the IA handed out at connect
 #endif

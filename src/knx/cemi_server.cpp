@@ -191,6 +191,9 @@ void CemiServer::frameReceived(CemiFrame& frame, uint8_t channelId)
     {
         case L_data_req:
         {
+#ifdef KNX_TUNNELING
+            _ipTunnelServer.requestSource(channelId, frame.sourceAddress()); // after the access check: refuse() answers itself
+#endif
             handleLData(frame);
             break;
         }
