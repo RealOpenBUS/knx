@@ -736,6 +736,26 @@ void Bau091A::networkParameterReadIndication(Priority priority, HopCountType hop
     deferNetworkParameterResponse(false, priority, hopType, secCtrl, objectType, propertyId, testInfo, testInfoLength, 200);
 }
 
+// The filter table window of 03_05_01 5.2.1.2 p.311 (Management template 2.22-2.23: 0200h-21FFh accessible, from 2200h protected); a range
+// that leaves it fails as a whole, read and write (03_03_07 3.6.2 p.134, 3.6.3 p.136)
+static bool inFilterTable(uint16_t memoryAddress, uint8_t number)
+{
+    return memoryAddress >= kFilterTableAddr && (uint32_t)memoryAddress + number <= kFilterTableAddr + kFilterTableSize;
+}
+
+void Bau091A::memoryRoutingTableReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number,
+                                               uint16_t memoryAddress)
+{
+    BauSystemB::memoryRoutingTableReadIndication(priority, hopType, asap, secCtrl, inFilterTable(memoryAddress, number) ? number : 0, memoryAddress);
+}
+
+void Bau091A::memoryRoutingTableWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number,
+                                                uint16_t memoryAddress, uint8_t* data)
+{
+    BauSystemB::memoryRoutingTableWriteIndication(priority, hopType, asap, secCtrl, inFilterTable(memoryAddress, number) ? number : 0, memoryAddress,
+                                                  data);
+}
+
 bool Bau091A::configured()
 {
     // _configured is set to true initially, if the device was configured with ETS it will be set to true after restart

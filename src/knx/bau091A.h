@@ -41,6 +41,11 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
 #endif
     void networkParameterReadIndication(Priority priority, HopCountType hopType, const SecurityControl &secCtrl, uint16_t objectType,
                                         uint8_t propertyId, const uint8_t* testInfo, uint16_t testInfoLength) override;
+    using BauSystemB::memoryRoutingTableReadIndication;
+    void memoryRoutingTableReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number,
+                                          uint16_t memoryAddress) override;
+    void memoryRoutingTableWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number,
+                                           uint16_t memoryAddress, uint8_t* data) override;
     Bau091A(Platform& platform);
     void loop() override;
     bool networkChanged(bool afterOutage) override;
