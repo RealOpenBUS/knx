@@ -1034,6 +1034,16 @@ void ApplicationLayer::memoryRouterReadResponse(AckType ack, Priority priority, 
     memoryRouterSend(MemoryRouterReadResponse, ack, priority, hopType, asap, secCtrl, number, memoryAddress, memoryData);
 }
 
+void ApplicationLayer::routerStatusReadResponse(AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl& secCtrl,
+                                                uint8_t status)
+{
+    CemiFrame frame(2);
+    APDU& apdu = frame.apdu();
+    apdu.type(RouterStatusResponse);
+    apdu.data()[1] = status;
+    individualSend(ack, hopType, priority, asap, apdu, secCtrl);
+}
+
 void ApplicationLayer::memoryRoutingTableReadResponse(AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl& secCtrl, uint8_t number,
                             uint16_t memoryAddress, uint8_t * memoryData)
 {
@@ -1504,6 +1514,9 @@ void ApplicationLayer::individualIndication(HopCountType hopType, Priority prior
         case MemoryRouterRead:
             if (apdu.length() < 4) break;
             _bau.memoryRouterReadIndication(priority, hopType, tsap, secCtrl, data[1], getWord(data + 2));
+            break;
+        case RouterStatusRead:
+            _bau.routerStatusReadIndication(priority, hopType, tsap, secCtrl);
             break;
         case MemoryRouterReadResponse:
             if (apdu.length() < 4 || data[1] > apdu.length() - 4) break;

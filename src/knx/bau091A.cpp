@@ -756,6 +756,21 @@ void Bau091A::memoryRoutingTableWriteIndication(Priority priority, HopCountType 
                                                   data);
 }
 
+void Bau091A::routerStatusReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl)
+{
+#ifdef KNX_ACCESS_POLICY
+    if (!accessPermitted(Policy::Default, secCtrl, AccessType::Read))
+        return;
+#endif
+    // 09_03 4.1.1.3 p.61: low nibble main line to sub line, high nibble sub line to main line, 3 normal, 2 block, 1 free; the group
+    // handling up to 6FFFh of PID_MAIN_LCGRPCONFIG / PID_SUB_LCGRPCONFIG holds the same codes (03_05_01 4.5.6 p.93-94)
+    uint8_t mainToSub = LCGRPCONFIG::GROUP_6FFFROUTE, subToMain = LCGRPCONFIG::GROUP_6FFFROUTE;
+    _routerObj.property(PID_MAIN_LCGRPCONFIG)->read(mainToSub);
+    _routerObj.property(PID_SUB_LCGRPCONFIG)->read(subToMain);
+    applicationLayer().routerStatusReadResponse(AckRequested, priority, hopType, asap, secCtrl,
+                                                (uint8_t)((subToMain & 0x03) << 4 | (mainToSub & 0x03)));
+}
+
 bool Bau091A::configured()
 {
     // _configured is set to true initially, if the device was configured with ETS it will be set to true after restart

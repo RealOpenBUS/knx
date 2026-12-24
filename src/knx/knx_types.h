@@ -225,6 +225,8 @@ enum ApduType
     MemoryRouterRead = 0x3C8,
     MemoryRouterWrite = 0x3CA,
     MemoryRouterReadResponse = 0x3C9,
+    RouterStatusRead = 0x3CD,
+    RouterStatusResponse = 0x3CE,
     RouterStatusWrite = 0x3CF,
     MemoryBitWrite = 0x3D0,
     AuthorizeRequest = 0x3d1,
