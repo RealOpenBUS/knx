@@ -770,7 +770,8 @@ void ApplicationLayer::networkParameterReadResponse(Priority priority, HopCountT
     data[2] = propertyId;
     memcpy(data + 3, testInfo, testInfoLength);
     memcpy(data + 3 + testInfoLength, testResult, testResultLength);
-    dataBroadcastRequest(AckDontCare, hopType, SystemPriority, apdu, secCtrl);
+    // the priority of the request (Coupler IP-TP 4.7.5.x B0, Management 2.18a BC); .res takes any (03_03_07 3.2.6 p.28)
+    dataBroadcastRequest(AckDontCare, hopType, priority, apdu, secCtrl);
 }
 
 //TODO: ApplicationLayer::domainAddressSerialNumberWriteRequest() not implemented: requester-only, device responds and never sends. Not needed.
@@ -808,7 +809,8 @@ void ApplicationLayer::IndividualAddressSerialNumberReadResponse(Priority priori
 
     //apdu.printPDU();
 
-    dataBroadcastRequest(AckDontCare, hopType, SystemPriority, apdu, secCtrl);
+    // the priority of the request, as the templates answer it (Management 2.17.3 BC, TSSR 3.10); .res takes any (03_03_07 3.2.4 p.23)
+    dataBroadcastRequest(AckDontCare, hopType, priority, apdu, secCtrl);
 }
 
 void ApplicationLayer::propertyValueReadRequest(AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl& secCtrl,

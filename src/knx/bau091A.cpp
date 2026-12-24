@@ -427,7 +427,7 @@ void Bau091A::networkParameterWriteOn(uint8_t side, bool hopCountZero, uint16_t 
 
 // SNA read, server side (03_05_03 2.4.3.2 p.23-24): under EN_SNA_READ a router m.n.0 answers on the side of the request only, hop
 // count 0, test_result after Table 3; a coupler with a device address (Repeater, Bridge) and 0.0.0 do not answer.
-bool Bau091A::snaReadIndication(const SecurityControl& secCtrl, uint16_t objectType, uint8_t propertyId, const uint8_t* testInfo,
+bool Bau091A::snaReadIndication(Priority priority, const SecurityControl& secCtrl, uint16_t objectType, uint8_t propertyId, const uint8_t* testInfo,
                                 uint16_t testInfoLength)
 {
     if (objectType != OT_DEVICE || propertyId != PID_SUBNET_ADDR)
@@ -445,7 +445,7 @@ bool Bau091A::snaReadIndication(const SecurityControl& secCtrl, uint16_t objectT
         result = 0x00;   // backbone coupler m.0.0 or line coupler 0.n.0 on the backbone line
     }
     _netLayer.broadcastOnlyOn(side, true);
-    applicationLayer().networkParameterReadResponse(SystemPriority, NetworkLayerParameter, secCtrl, OT_DEVICE, PID_SUBNET_ADDR, testInfo, 1, &result,
+    applicationLayer().networkParameterReadResponse(priority, NetworkLayerParameter, secCtrl, OT_DEVICE, PID_SUBNET_ADDR, testInfo, 1, &result,
                                                     1);
     _netLayer.broadcastOnlyOn(NetworkLayerCoupler::kBothInterfaces);
     return true;
@@ -725,10 +725,10 @@ void Bau091A::networkParameterReadIndication(Priority priority, HopCountType hop
                                              uint8_t propertyId, const uint8_t* testInfo, uint16_t testInfoLength)
 {
 #ifdef KNX_SEGMENT_COUPLER
-    if (couplerScanIndication(secCtrl, objectType, propertyId, testInfo, testInfoLength))
+    if (couplerScanIndication(priority, secCtrl, objectType, propertyId, testInfo, testInfoLength))
         return;
 #endif
-    if (snaReadIndication(secCtrl, objectType, propertyId, testInfo, testInfoLength))
+    if (snaReadIndication(priority, secCtrl, objectType, propertyId, testInfo, testInfoLength))
         return;
     if (objectType != OT_DEVICE || propertyId != PID_SERIAL_NUMBER || testInfoLength < 1 || testInfo[0] != 0x01 || !_deviceObj.progMode())
         return;
@@ -895,7 +895,7 @@ bool Bau091A::segmentCommunicationImpossible(void* ctx, uint8_t side)
     return !bau->_dlLayerSecondary.getTPUart().busOperational();
 }
 
-bool Bau091A::couplerScanIndication(const SecurityControl& secCtrl, uint16_t objectType, uint8_t propertyId, const uint8_t* testInfo,
+bool Bau091A::couplerScanIndication(Priority priority, const SecurityControl& secCtrl, uint16_t objectType, uint8_t propertyId, const uint8_t* testInfo,
                                     uint16_t testInfoLength)
 {
     if (objectType != OT_ROUTER || propertyId != PID_OBJECT_TYPE || testInfoLength < 1)
@@ -909,7 +909,7 @@ bool Bau091A::couplerScanIndication(const SecurityControl& secCtrl, uint16_t obj
         {
             const uint8_t result[2] = {0x00, (uint8_t)OT_ROUTER};
             _netLayer.broadcastOnlyOn(_netLayer.broadcastInterface());
-            applicationLayer().networkParameterReadResponse(SystemPriority, NetworkLayerParameter, secCtrl, OT_ROUTER, PID_OBJECT_TYPE,
+            applicationLayer().networkParameterReadResponse(priority, NetworkLayerParameter, secCtrl, OT_ROUTER, PID_OBJECT_TYPE,
                                                             testInfo, 1, result, sizeof(result));
             _netLayer.broadcastOnlyOn(NetworkLayerCoupler::kBothInterfaces);
         }
@@ -932,6 +932,7 @@ bool Bau091A::couplerScanIndication(const SecurityControl& secCtrl, uint16_t obj
     r.dueAt = millis() + (uint32_t)(((uint64_t)hash * ((uint32_t)testInfo[1] * 1000u + 1u)) >> 32);
     memcpy(r.testInfo, testInfo, sizeof(r.testInfo));
     r.secCtrl = secCtrl;
+    r.priority = priority;
     r.pending = true;
     return true;
 }
@@ -958,7 +959,7 @@ void Bau091A::sendDueCouplerScans()
         }
         // On the side of reception only, as 03_05_02 2.23.5.2 p.65 requires for the local scan; AN195 does not name the side.
         _netLayer.broadcastOnlyOn(side, r.testInfo[2] == 0); // hcr 0: hop count 0 (AN195 2.3.4 p.14)
-        applicationLayer().networkParameterReadResponse(SystemPriority, NetworkLayerParameter, r.secCtrl,
+        applicationLayer().networkParameterReadResponse(r.priority, NetworkLayerParameter, r.secCtrl,
                                                         OT_ROUTER, PID_OBJECT_TYPE, r.testInfo, sizeof(r.testInfo), result, sizeof(result));
         _netLayer.broadcastOnlyOn(NetworkLayerCoupler::kBothInterfaces);
     }

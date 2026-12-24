@@ -134,7 +134,7 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
   private:
 #ifdef KNX_SEGMENT_COUPLER
     /** @brief NM_Coupler_Scan_Directed / _LocalSubnetwork (AN195 2.5.1.3, 03_05_02 2.23.5); false if not one. */
-    bool couplerScanIndication(const SecurityControl& secCtrl, uint16_t objectType, uint8_t propertyId, const uint8_t* testInfo,
+    bool couplerScanIndication(Priority priority, const SecurityControl& secCtrl, uint16_t objectType, uint8_t propertyId, const uint8_t* testInfo,
                                uint16_t testInfoLength);
     void sendDueCouplerScans();
     static bool segmentCommunicationImpossible(void* ctx, uint8_t side);
@@ -146,13 +146,14 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
         uint32_t dueAt = 0;
         uint8_t testInfo[3] = {};
         SecurityControl secCtrl;
+        Priority priority = SystemPriority; // of the request, the response takes it
     };
     CouplerScanResponse _couplerScan[2];
 #endif
     /** @brief Track the KNX-fault bit of PID_KNXNETIP_DEVICE_STATE and emit M_PropInfo.ind on a change. */
     void updateDeviceState();
     /** @brief SNA read, server side (03_05_03 2.4.3); false if the request is no SNA read. */
-    bool snaReadIndication(const SecurityControl& secCtrl, uint16_t objectType, uint8_t propertyId, const uint8_t* testInfo,
+    bool snaReadIndication(Priority priority, const SecurityControl& secCtrl, uint16_t objectType, uint8_t propertyId, const uint8_t* testInfo,
                            uint16_t testInfoLength);
     /** @brief SNA update on power-up and on IA change, SNA heartbeat (03_05_03 2.4.4-2.4.6); main loop. */
     void loopSna();
