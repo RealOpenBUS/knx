@@ -414,8 +414,7 @@ void SecurityInterfaceObject::loadEventUnloaded(const uint8_t* data)
             loadState(LS_LOADING);
             break;
         default:
-            loadState(LS_ERROR);
-            errorCode(E_GOT_UNDEF_LOAD_CMD);
+            break; // 03_05_01 4.23.2.3.2 p.294: unknown events shall be ignored, without a change of state
     }
 }
 
@@ -433,10 +432,9 @@ void SecurityInterfaceObject::loadEventLoading(const uint8_t* data)
         case LE_UNLOAD:
             loadState(LS_UNLOADED);
             break;
-        case LE_ADDITIONAL_LOAD_CONTROLS: // Not supported here
+        case LE_ADDITIONAL_LOAD_CONTROLS: // no segment to load: ignored, Loading stays (TSSG 2.4.4 p.18)
         default:
-            loadState(LS_ERROR);
-            errorCode(E_GOT_UNDEF_LOAD_CMD);
+            break; // 03_05_01 4.23.2.3.2 p.294: unknown events shall be ignored, without a change of state
     }
 }
 
@@ -459,8 +457,7 @@ void SecurityInterfaceObject::loadEventLoaded(const uint8_t* data)
             errorCode(E_INVALID_OPCODE);
             break;
         default:
-            loadState(LS_ERROR);
-            errorCode(E_GOT_UNDEF_LOAD_CMD);
+            break; // 03_05_01 4.23.2.3.2 p.294: unknown events shall be ignored, without a change of state
     }
 }
 
@@ -478,8 +475,7 @@ void SecurityInterfaceObject::loadEventError(const uint8_t* data)
             loadState(LS_UNLOADED);
             break;
         default:
-            loadState(LS_ERROR);
-            errorCode(E_GOT_UNDEF_LOAD_CMD);
+            break; // 03_05_01 4.23.2.3.2 p.294: unknown events shall be ignored, without a change of state
     }
 }
 
