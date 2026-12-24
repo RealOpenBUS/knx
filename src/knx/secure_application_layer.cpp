@@ -784,7 +784,7 @@ void SecureApplicationLayer::sendSyncRequest(uint16_t dstAddr, bool dstAddrIsGro
     }
 }
 
-void SecureApplicationLayer::sendSyncResponse(uint16_t dstAddr, bool dstAddrIsGroupAddr, const SecurityControl &secCtrl, uint64_t remoteNextSeqNum, bool systemBcast, bool connected)
+void SecureApplicationLayer::sendSyncResponse(uint16_t dstAddr, bool dstAddrIsGroupAddr, const SecurityControl &secCtrl, uint64_t remoteNextSeqNum, bool systemBcast, bool connected, Priority priority)
 {
     if (secCtrl.dataSecurity != DataSecurity::AuthConf)
     {
@@ -822,21 +822,21 @@ void SecureApplicationLayer::sendSyncResponse(uint16_t dstAddr, bool dstAddrIsGr
         {
             // same comm_mode as the sync.req (5.3.2 p.161)
             if (systemBcast)
-                _transportLayer->dataSystemBroadcastRequest(AckType::AckDontCare, HopCountType::NetworkLayerParameter, Priority::SystemPriority, response.apdu());
+                _transportLayer->dataSystemBroadcastRequest(AckType::AckDontCare, HopCountType::NetworkLayerParameter, priority, response.apdu());
             else
-                _transportLayer->dataBroadcastRequest(AckType::AckDontCare, HopCountType::NetworkLayerParameter, Priority::SystemPriority, response.apdu());
+                _transportLayer->dataBroadcastRequest(AckType::AckDontCare, HopCountType::NetworkLayerParameter, priority, response.apdu());
         }
         else
         {
             // T_DATA_CONNECTED to the requester on its connection, else T_DATA_INDIVIDUAL to the requester
             if (connected)
             {
-                _transportLayer->dataConnectedRequest(getConnectedTsasp(), SystemPriority, response.apdu());
+                _transportLayer->dataConnectedRequest(getConnectedTsasp(), priority, response.apdu());
             }
             else
             {
                 // Send encrypted SyncResponse message using T_DATA_INDIVIDUAL
-                _transportLayer->dataIndividualRequest(AckType::AckDontCare, NetworkLayerParameter, SystemPriority, dstAddr, response.apdu());
+                _transportLayer->dataIndividualRequest(AckType::AckDontCare, NetworkLayerParameter, priority, dstAddr, response.apdu());
             }
         }
     }
@@ -846,7 +846,7 @@ void SecureApplicationLayer::sendSyncResponse(uint16_t dstAddr, bool dstAddrIsGr
     }
 }
 
-void SecureApplicationLayer::receivedSyncRequest(uint16_t srcAddr, uint16_t dstAddr, bool dstAddrIsGroupAddr, const SecurityControl &secCtrl, uint8_t* seqNum, uint64_t challenge, bool systemBcast, bool connected)
+void SecureApplicationLayer::receivedSyncRequest(uint16_t srcAddr, uint16_t dstAddr, bool dstAddrIsGroupAddr, const SecurityControl &secCtrl, uint8_t* seqNum, uint64_t challenge, bool systemBcast, bool connected, Priority priority)
 {
     println("Received SyncRequest:");
 
@@ -867,7 +867,7 @@ void SecureApplicationLayer::receivedSyncRequest(uint16_t srcAddr, uint16_t dstA
 
     uint16_t toAddr = _syncReqBroadcastIncoming ? dstAddr : srcAddr;
     bool toIsGroupAddress = _syncReqBroadcastIncoming;
-    sendSyncResponse(toAddr, toIsGroupAddress, secCtrl, nextSeqNum, systemBcast, connected);
+    sendSyncResponse(toAddr, toIsGroupAddress, secCtrl, nextSeqNum, systemBcast, connected, priority); // the priority of the sync.req (TSSJ 3.3.x; 03_03_07 5.3.2 p.162)
 }
 
 void SecureApplicationLayer::receivedSyncResponse(uint16_t remote, const SecurityControl &secCtrl, uint8_t* plainApdu)
@@ -913,7 +913,7 @@ void SecureApplicationLayer::receivedSyncResponse(uint16_t remote, const Securit
     _pendingOutgoingSyncRequests.erase(remoteAddr);
 }
 
-bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLength, uint16_t srcAddr, uint16_t dstAddr, bool dstAddrIsGroupAddr, uint8_t tpci, uint8_t* secureAsdu, SecurityControl& secCtrl, bool systemBcast, bool fromBus)
+bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLength, uint16_t srcAddr, uint16_t dstAddr, bool dstAddrIsGroupAddr, uint8_t tpci, uint8_t* secureAsdu, SecurityControl& secCtrl, bool systemBcast, bool fromBus, Priority priority)
 {
     // Own IA as source from the bus: an address duplicate or a copy of an own frame (03_05_01 4.2.14.6 p.35), ignored
     if (fromBus && srcAddr == _deviceObj.individualAddress())
@@ -1190,7 +1190,7 @@ bool SecureApplicationLayer::decrypt(uint8_t* plainApdu, uint16_t plainApduLengt
         {
             uint64_t challenge = sixBytesToUInt64(&plainApdu[0]);
             // The sync.res takes the comm_mode of the sync.req (5.3.2 p.161): SBC from the SCF or from the frame
-            receivedSyncRequest(srcAddr, dstAddr, dstAddrIsGroupAddr, secCtrl, seqNum, challenge, systemBcast || systemBroadcast, (tpci & 0x40) != 0);
+            receivedSyncRequest(srcAddr, dstAddr, dstAddrIsGroupAddr, secCtrl, seqNum, challenge, systemBcast || systemBroadcast, (tpci & 0x40) != 0, priority);
             return false;
         }
         else if (syncRes)
@@ -1260,7 +1260,8 @@ bool SecureApplicationLayer::decodeSecureApdu(APDU& secureApdu, APDU& plainApdu,
 
     // FIXME: when cEMI class is refactored, there might be additional info fields in cEMI (fixed APDU_LPDU_DIFF)
     // We are starting from TPCI octet (including): plainApdu.frame().data()+APDU_LPDU_DIFF
-    if (decrypt(plainApdu.frame().data()+APDU_LPDU_DIFF, plainApdu.length()+1, srcAddress, dstAddress, isDstAddrGroupAddr, tpci, secureApdu.data()+1, secCtrl, isSystemBroadcast, fromBus))
+    if (decrypt(plainApdu.frame().data()+APDU_LPDU_DIFF, plainApdu.length()+1, srcAddress, dstAddress, isDstAddrGroupAddr, tpci, secureApdu.data()+1, secCtrl, isSystemBroadcast, fromBus,
+                secureApdu.frame().priority()))
     {
         // The plain APDU is not logged: it can carry keys (tool key, key tables written by the tool).
         println("decodeSecureApdu: decrypted");
