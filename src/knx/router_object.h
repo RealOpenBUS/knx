@@ -113,7 +113,7 @@ class RouterObjectSecondary : public InterfaceObject
 {
   public:
     RouterObjectSecondary();
-#if defined(KNX_ACCESS_POLICY) && defined(KNX_SECURITY_PROXY)
+#if defined(KNX_ACCESS_POLICY) && (defined(KNX_SECURITY_PROXY) || defined(KNX_SEGMENT_COUPLER))
     AccessPolicy accessPolicy(PropertyID id) const override;
 #endif
 };
