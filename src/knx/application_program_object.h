@@ -30,7 +30,6 @@ class ApplicationProgramObject : public TableObject
     double getFloat(uint32_t addr, ParameterFloatEncodings encoding);
     void beforeStateChange(LoadState& newState) override;
     void loadEvent(const uint8_t* data) override;
-    bool loadsWithoutMemory() const override { return _loadsWithoutMemory; }
 #if defined(KNX_ACCESS_POLICY) && defined(USE_DATASECURE)
     /**
      * @brief PID_OPERATION_MODE 3FF/00C (AN193 v04 p.11, TSSJ template v28 6.1.6); without Data Security the default stays.
@@ -76,8 +75,6 @@ class ApplicationProgramObject : public TableObject
     uint16_t _senderLimit = 0;
     uint32_t _diagnosticSince = 0;
 #endif
-    // Application Program 2 may complete without memory: the ETS "par" procedure of MV-07B0 loads LSM 5 without a segment.
-    bool _loadsWithoutMemory = false;
     // Written from the main loop, read from the receive context; byte-atomic, so volatile is enough.
     volatile bool _applicationStopped = false;
     bool _runControlWritable = false;

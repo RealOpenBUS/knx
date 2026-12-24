@@ -98,7 +98,6 @@ ApplicationProgramObject::ApplicationProgramObject(Memory& memory, ObjectType ob
 
     if (objectType == OT_INTERFACE_PROG)
     {
-        _loadsWithoutMemory = true;
         // A.2.7 p.148: PID 13 is mandatory for 07B0h; a full download never writes it, so it starts at zero.
         const uint8_t noVersion[5] = {0};
         property(PID_PROG_VERSION)->write(noVersion);

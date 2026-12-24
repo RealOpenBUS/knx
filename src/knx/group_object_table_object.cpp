@@ -84,6 +84,11 @@ void GroupObjectTableObject::beforeStateChange(LoadState& newState)
         return;
 
     _tableData = (uint16_t*)data();
+    if (_tableData == nullptr)
+    {
+        freeGroupObjects(); // Loaded without an allocation: no group objects (TSSG 2.4.3 p.18)
+        return;
+    }
 
     if (!initGroupObjects())
     {

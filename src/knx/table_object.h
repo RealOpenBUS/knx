@@ -28,6 +28,8 @@ class TableObject: public InterfaceObject
      * This method returns the ::LoadState of the interface object.
      */
     LoadState loadState();
+    /** @brief True when the table holds a block; Loaded without an allocation holds none (TSSG 2.4.3 p.18). */
+    bool hasTable() const { return _data != nullptr; }
     uint8_t* save(uint8_t* buffer) override;
     const uint8_t* restore(const uint8_t* buffer) override;
     uint16_t saveSize() override;
@@ -78,9 +80,6 @@ class TableObject: public InterfaceObject
 
     /** @brief A load event from PID_LOAD_STATE_CONTROL, before it is dispatched on the current state. */
     virtual void loadEvent(const uint8_t* data);
-
-    /** @brief True when LoadCompleted may reach Loaded without an allocation (an object with nothing to load). */
-    virtual bool loadsWithoutMemory() const { return false; }
 
     static BeforeTablesUnloadCallback _beforeTablesUnload;
 

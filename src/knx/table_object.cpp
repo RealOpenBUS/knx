@@ -335,12 +335,12 @@ void TableObject::loadEventLoading(const uint8_t* data)
         case LE_START_LOADING:
             break;
         case LE_LOAD_COMPLETED:
-            // No allocation was received: LOADED would hand consumers a null data(). A zero-size allocation
-            // already ends in Error; completing without any must too, except for an object with nothing to load
-            // (loadsWithoutMemory). A static table gets its block here when no save has placed it yet (fresh flash).
+            // TSSG 2.4.3 p.18: Load Completed without an allocation ends in Loaded, a table without entries (data() null); the
+            // device is not configured without its parameter block. A static table gets its block here when no save has placed it.
             allocTableStatic();
-            if (_data == nullptr && !loadsWithoutMemory())
+            if (_staticTableAdr && _data == nullptr)
             {
+                // a static table that does not fit the NVM cannot exist
                 loadState(LS_ERROR);
                 errorCode(E_GOT_MEM_ALLOC_ZERO);
                 break;
@@ -352,7 +352,9 @@ void TableObject::loadEventLoading(const uint8_t* data)
             resetTable(); // a block allocated during this load is freed, not kept for good
             break;
         case LE_ADDITIONAL_LOAD_CONTROLS:
-            additionalLoadControls(data);
+            // a static table takes no segment: ignored and Loading stays (TSSG 2.4.4 p.18; 03_05_01 Table 25 p.91, 4.23.2.3.2 p.294)
+            if (!_staticTableAdr)
+                additionalLoadControls(data);
             break;
         default:
             break; // 03_05_01 4.23.2.3.2 p.294: unknown events shall be ignored, without a change of state
