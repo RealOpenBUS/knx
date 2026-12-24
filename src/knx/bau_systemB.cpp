@@ -327,6 +327,7 @@ void BauSystemB::deviceDescriptorReadIndication(Priority priority, HopCountType 
     pushWord(_deviceObj.maskVersion(), data);
     applicationLayer().deviceDescriptorReadResponse(AckRequested, priority, hopType, asap, secCtrl, descriptorType, data);
 }
+#ifdef KNX_IS_ROUTER
 void BauSystemB::memoryRouterWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number,
                                              uint16_t memoryAddress, uint8_t *data)
 {
@@ -406,6 +407,7 @@ void BauSystemB::memoryRoutingTableWriteIndication(Priority priority, HopCountTy
     if (_deviceObj.verifyMode())
         memoryRoutingTableReadIndication(priority, hopType, asap, secCtrl, stored ? number : 0, memoryAddress, stored ? data : nullptr);
 }
+#endif
 
 void BauSystemB::memoryWriteIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number,
     uint16_t memoryAddress, uint8_t * data)

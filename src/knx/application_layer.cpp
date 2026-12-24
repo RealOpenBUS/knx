@@ -1027,6 +1027,7 @@ void ApplicationLayer::memoryReadResponse(AckType ack, Priority priority, HopCou
     memorySend(MemoryResponse, ack, priority, hopType, asap, secCtrl, number, memoryAddress, memoryData);
 }
 
+#ifdef KNX_IS_ROUTER
 void ApplicationLayer::memoryRouterReadResponse(AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl& secCtrl, uint8_t number,
     uint16_t memoryAddress, uint8_t * memoryData)
 {
@@ -1038,6 +1039,7 @@ void ApplicationLayer::memoryRoutingTableReadResponse(AckType ack, Priority prio
 {
     memoryRoutingTableSend(RoutingTableReadResponse, ack, priority, hopType, asap, secCtrl, number, memoryAddress, memoryData);
 }
+#endif
 
 void ApplicationLayer::memoryExtReadResponse(AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl& secCtrl, ReturnCodes code,
                                              uint8_t number, uint32_t memoryAddress, uint8_t * memoryData)
@@ -1264,6 +1266,7 @@ void ApplicationLayer::memorySend(ApduType type, AckType ack, Priority priority,
     individualSend(ack, hopType, priority, asap, apdu, secCtrl);
 }
 
+#ifdef KNX_IS_ROUTER
 void ApplicationLayer::memoryRouterSend(ApduType type, AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl& secCtrl, uint8_t number,
     uint16_t memoryAddress, uint8_t * memoryData)
 {
@@ -1293,6 +1296,7 @@ void ApplicationLayer::memoryRoutingTableSend(ApduType type, AckType ack, Priori
         memcpy(data + 4, memoryData, number);
     individualSend(ack, hopType, priority, asap, apdu, secCtrl);
 }
+#endif
 
 void ApplicationLayer::userMemorySend(ApduType type, AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl& secCtrl, uint8_t number,
     uint32_t memoryAddress, uint8_t * memoryData)
@@ -1489,6 +1493,7 @@ void ApplicationLayer::individualIndication(HopCountType hopType, Priority prior
                                        getWord(data + 1), data + 3);
             break;
         }
+#ifdef KNX_IS_ROUTER
         case MemoryRouterWrite:
             if (apdu.length() < 4) break;
             print("MemoryRouterWrite: ");
@@ -1516,6 +1521,7 @@ void ApplicationLayer::individualIndication(HopCountType hopType, Priority prior
             _bau.memoryRoutingTableWriteIndication(priority, hopType, tsap, secCtrl, data[1] == apdu.length() - 4 ? data[1] : 0,
                                                    getWord(data + 2), data + 4);
             break;
+#endif
         case MemoryExtRead: {
             if (apdu.length() < 5) break;
             uint8_t number = data[1];
