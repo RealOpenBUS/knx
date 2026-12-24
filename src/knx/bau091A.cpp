@@ -641,6 +641,7 @@ TPAckType Bau091A::isAckRequired(uint16_t address, bool isGrpAddr)
 void Bau091A::softRestart()
 {
     BauSystemBCoupler::softRestart();
+    _counters.resetPropertyCounters(); // a Basic Restart resets the communication system (03_05_02 3.7.1.1.1 p.78)
 #ifdef KNX_TCP
     _dlLayerPrimary.closeAllTcp(); // M_Reset closes every KNX TCP connection (03_08_02 8.4.3.2d p.44)
 #endif

@@ -35,6 +35,15 @@ class KnxIpCounters
     /** @brief Sent on TP without a positive L_Data.con: no ACK, BUSY/NACK on every attempt, or the chip's confirmation was lost. */
     void incrementUnconfirmedToKnx(bool group) { inc32(_unconfirmedToKnx[group ? 1 : 0]); }
 
+    /** @brief Basic Restart (M_Reset.req): PID 72-75 start at 0 again, as after a power-up (08_TSSH 6.1.5/6.1.6 read 0 after M_Reset). */
+    void resetPropertyCounters()
+    {
+        _transmitToIp = 0;
+        _transmitToKnx = 0;
+        _overflowToIp = 0;
+        _overflowToKnx = 0;
+    }
+
     uint32_t transmitToIp() const { return _transmitToIp; }
     uint32_t transmitToKnx() const { return _transmitToKnx; }
     uint16_t overflowToIp() const { return (uint16_t)_overflowToIp; }
