@@ -1506,7 +1506,7 @@ void IpTunnelServer::refreshTunnelPaPool()
     uint8_t n = 0;
 
     for (uint8_t i = 0; i < KNX_TUNNELING; i++)
-        if (table[i] != 0) // a zero element is a hole, not an address
+        if ((table[i] & 0x00FF) != 0) // skip holes and x.y.0: no tunnelling address, not defended (08_TSSH 5.3.1 p.83)
             _tunnelPaPool[n++] = table[i];
 
     _tunnelPaPoolCount = n;
