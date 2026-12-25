@@ -67,7 +67,7 @@ public:
   bool countersReady();
   /**
    * @brief Sequence Number Sending may go out now: counters run, below FFFFFFFFFFFFh, stored ahead; else asks to store it,
-   *        at once (StateNow, within SyncSavesPerHour) when the stored value is exact, as after a PID 59 write or a start.
+   *        at once (StateNow) for the first frame of a start, or within SyncSavesPerHour when the stored value is exact.
    */
   bool sendable();
   /** @brief Sequence Number Sending: the SeqNr of the next secure frame (PID_SEQUENCE_NUMBER_SENDING). */
@@ -163,6 +163,7 @@ private:
   SecureCounterReservation _sendReservation{nullptr, SecureCounterStorage::SequenceNumberSending, CounterInterval, CounterLead};
   SecureCounterReservation _toolReservation{nullptr, SecureCounterStorage::SequenceNumberToolAccess, CounterInterval, CounterLead};
   bool _sendStarted = false;
+  bool _sendFirst = false; // no frame of this start asked sendable() yet
   bool _toolStarted = false;
   uint8_t _syncSaves = 0;   // at-once saves of Sequence Number Sending in the hour from _syncHourAt
   uint32_t _syncHourAt = 0;

@@ -724,6 +724,7 @@ bool SecurityInterfaceObject::countersReady()
     {
         _sequenceNumberSending = first < max ? first : max;
         _sendStarted = true;
+        _sendFirst = true;
         // no floor stored: at 1 nothing was sent yet (ex-works); else a record of a firmware before it, or a downgrade: the cap
         if (!_counterStorage->stored(_counterStorage->context, SecureCounterStorage::SendingFloor, _sendFloor))
         {
@@ -744,12 +745,15 @@ bool SecurityInterfaceObject::sendable()
     // FFFFFFFFFFFFh is never sent and never left (03_03_07 5.3.1 p.155)
     if (!countersReady() || _sequenceNumberSending >= 0xFFFFFFFFFFFFull)
         return false;
+    const bool first = _sendFirst; // the first frame of this start
+    _sendFirst = false;
     if (_sendReservation.covered(_sequenceNumberSending))
         return true;
     _sendReservation.reached(_sequenceNumberSending); // stored before it is used; this frame is not sent
-    if (!_sendReservation.exactStored() || !takeSyncSave())
+    if (!first && (!_sendReservation.exactStored() || !takeSyncSave()))
         return false;
-    // the first frame at an exact stored value (a PID 59 write, a start): its reservation is saved at once, the frame goes
+    // saved at once, the frame goes: the first of a start (the start save of the store loop moved here, so outside SyncSavesPerHour),
+    // or at an exact stored value (a PID 59 write, a controlled restart)
     stateChanged(SecureCounterStorage::StateNow);
     return _sendReservation.covered(_sequenceNumberSending);
 }
