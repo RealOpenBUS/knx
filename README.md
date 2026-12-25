@@ -4,7 +4,7 @@ This is a fork of the [thelsing/knx](https://github.com/thelsing/knx) stack from
 
 This projects provides a knx-device stack for arduino (ESP32 and RP2040).
 It implements most of System-B specification and can be configured with ETS.
-The necessary knxprod-files can be generated with the [Kaenx-Creator](https://github.com/OpenKNX/Kaenx-Creator) tool.
+The necessary knxprod-files can be generated with the [OpenBUS-Producer](https://github.com/RealOpenBUS/OpenBUS-Producer).
 
 ## Contents
 
