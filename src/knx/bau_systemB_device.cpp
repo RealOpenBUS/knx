@@ -120,8 +120,9 @@ void BauSystemBDevice::sendNextGroupTelegram()
             stackFlag(go, Ok);
             continue;
         }
-        // no group address linked: nothing can go out, so the request fails at once (03_05_01 Table 33 p.128, EXAMPLE 19 p.137)
-        if (_assocTable.translateAsap(asap) < 0)
+        // no group address linked (no TSAP, or a TSAP without one): nothing can go out, so the request fails at once
+        // (03_05_01 Table 33 p.128, EXAMPLE 19 p.137)
+        if (_appLayer.groupTsap(asap) < 0)
         {
             stackFlag(go, Error);
             continue;
