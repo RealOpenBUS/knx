@@ -120,6 +120,12 @@ void BauSystemBDevice::sendNextGroupTelegram()
             stackFlag(go, Ok);
             continue;
         }
+        // no group address linked: nothing can go out, so the request fails at once (03_05_01 Table 33 p.128, EXAMPLE 19 p.137)
+        if (_assocTable.translateAsap(asap) < 0)
+        {
+            stackFlag(go, Error);
+            continue;
+        }
 
         SecurityControl goSecurity;
         goSecurity.toolAccess = false; // Secured group communication never uses the toolkey. ETS knows all keys, also the group keys.
