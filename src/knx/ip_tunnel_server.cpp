@@ -777,6 +777,10 @@ void IpTunnelServer::dataRequestToChannelId(CemiFrame& frame, uint8_t channelId)
 
 void IpTunnelServer::requestSource(uint8_t channelId, uint16_t source)
 {
+    // A tunnel IA and the device IA stay routed by address: a client sending with one of them (against 03_08_04 2.2.2
+    // footnote 2 p.7) takes no con of that tunnel or of the device; the count of an earlier own source is kept.
+    if (isTunnelAddress(source) || source == _deviceObject.individualAddress())
+        return;
     for (int i = 0; i < KNX_TUNNELING; i++)
     {
         KnxIpTunnelConnection& t = tunnels[i];
@@ -808,7 +812,8 @@ bool IpTunnelServer::isConfirmSource(uint16_t addr)
 void IpTunnelServer::dataConfirmationToTunnel(CemiFrame& frame)
 {
     // The con goes to the client of the request (03_06_03 4.1.5.3.4 p.80), whose source may be one of its own and is sent
-    // unchanged (03_08_04 2.2.2 p.7): one per request (03_03_02 2.2.1 p.8). The tunnel IA is the fallback.
+    // unchanged (03_08_04 2.2.2 p.7): one per request (03_03_02 2.2.1 p.8). Else by the tunnel IA (a tunnel or device IA
+    // source is never noted).
     KnxIpTunnelConnection* req = requestTunnel(frame.sourceAddress());
     if (req != nullptr)
     {

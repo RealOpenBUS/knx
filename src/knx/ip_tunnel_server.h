@@ -90,7 +90,7 @@ class IpTunnelServer
     void dataConfirmationToTunnel(CemiFrame& frame);
     void dataIndicationToTunnel(CemiFrame& frame);
     bool isTunnelAddress(uint16_t addr);
-    /** @brief Notes the source of an L_Data.req on the tunnel of channelId, so its L_Data.con finds the tunnel. */
+    /** @brief Notes the source of an L_Data.req on the tunnel of channelId, so its L_Data.con finds the tunnel; not a tunnel or device IA. */
     void requestSource(uint8_t channelId, uint16_t source);
     /** @brief True for a tunnel IA and for the source of an L_Data.req that waits for its L_Data.con. */
     bool isConfirmSource(uint16_t addr);
