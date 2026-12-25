@@ -489,7 +489,8 @@ void ApplicationLayer::dropSavedAsapWrite(uint16_t asap)
 // A TSAP without an entry in the address table resolves to 0, the broadcast address: no group telegram for it.
 int32_t ApplicationLayer::groupTsap(uint16_t asap)
 {
-    const int32_t tsap = _assocTable->translateAsap(asap);
+    // BauSystemBCoupler sets no association table
+    const int32_t tsap = _assocTable == nullptr ? -1 : _assocTable->translateAsap(asap);
     return tsap < 0 || _transportLayer->groupAddressFromTsap((uint16_t)tsap) == 0 ? -1 : tsap;
 }
 
