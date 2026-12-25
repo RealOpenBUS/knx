@@ -281,10 +281,10 @@ class ApplicationLayer
     // One slot lost the older object's confirmation when two group objects sent in the same period, leaving
     // the first in Transmitting for good. Matched by GROUP ADDRESS, not arrival order: four priority buckets
     // mean a later telegram can leave first.
-    static constexpr uint8_t kSavedAsapMax = 8;
+    static constexpr uint8_t kSavedAsapMax = 16; // a burst deeper than this drops the oldest entry: that GO stays Transmitting
     uint16_t _savedAsap[kSavedAsapMax] = {0};
+    uint16_t _savedAsapRead = 0;
     uint8_t _savedAsapCount = 0;
-    uint8_t _savedAsapRead = 0;
     bool _groupRequest = false; // within dataGroupRequest() of a local group read or write
     void pushSavedAsap(uint16_t asap, bool read);
     void removeSavedAsap(uint8_t index);

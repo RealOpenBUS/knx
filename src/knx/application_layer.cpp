@@ -469,7 +469,7 @@ void ApplicationLayer::pushSavedAsap(uint16_t asap, bool read)
         removeSavedAsap(0);
 
     if (read)
-        _savedAsapRead |= (uint8_t)(1u << _savedAsapCount); // bits at and above the count are 0 (removeSavedAsap)
+        _savedAsapRead |= (uint16_t)(1u << _savedAsapCount); // bits at and above the count are 0 (removeSavedAsap)
     _savedAsap[_savedAsapCount++] = asap;
 }
 
@@ -477,8 +477,8 @@ void ApplicationLayer::removeSavedAsap(uint8_t index)
 {
     for (uint8_t k = index + 1; k < _savedAsapCount; k++)
         _savedAsap[k - 1] = _savedAsap[k];
-    const uint8_t below = (uint8_t)((1u << index) - 1);
-    _savedAsapRead = (uint8_t)((_savedAsapRead & below) | ((_savedAsapRead >> 1) & ~below));
+    const uint16_t below = (uint16_t)((1u << index) - 1);
+    _savedAsapRead = (uint16_t)((_savedAsapRead & below) | ((_savedAsapRead >> 1) & ~below));
     _savedAsapCount--;
 }
 
