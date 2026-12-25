@@ -277,19 +277,21 @@ class ApplicationLayer
 
     uint16_t _savedAsapResponse = 0;
 
-    // Outstanding local group reads and writes, oldest first; bit i of _savedAsapRead marks entry i as a read.
-    // One slot lost the older object's confirmation when two group objects sent in the same period, leaving
-    // the first in Transmitting for good. Matched by GROUP ADDRESS, not arrival order: four priority buckets
-    // mean a later telegram can leave first.
+    // Outstanding local group reads and writes, oldest first; bit i of _savedAsapRead marks entry i as a read,
+    // bits 2i+1..2i of _savedAsapPrio hold its priority. One slot lost the older object's confirmation when two
+    // group objects sent in the same period, leaving the first in Transmitting for good. Matched by group
+    // address, service and priority, not arrival order: the transmitter serves four priority buckets, each in
+    // arrival order, so a later telegram of a higher priority leaves first.
     static constexpr uint8_t kSavedAsapMax = 16; // a burst deeper than this drops the oldest entry: that GO stays Transmitting
     uint16_t _savedAsap[kSavedAsapMax] = {0};
     uint16_t _savedAsapRead = 0;
+    uint32_t _savedAsapPrio = 0;
     uint8_t _savedAsapCount = 0;
     bool _groupRequest = false; // within dataGroupRequest() of a local group read or write
-    void pushSavedAsap(uint16_t asap, bool read);
+    void pushSavedAsap(uint16_t asap, bool read, Priority priority);
     void removeSavedAsap(uint8_t index);
     void dropSavedAsapWrite(uint16_t asap);
-    uint16_t takeSavedAsap(uint16_t groupAddress, bool read);
+    uint16_t takeSavedAsap(uint16_t groupAddress, bool read, Priority priority);
     AssociationTableObject* _assocTable = nullptr;
     BusAccessUnit& _bau;
 

@@ -85,7 +85,7 @@ void ApplicationLayer::dataGroupConfirm(AckType ack, HopCountType hopType, Prior
     {
     case GroupValueRead:
     {
-        const uint16_t asap = takeSavedAsap(tsap, true);
+        const uint16_t asap = takeSavedAsap(tsap, true, priority);
         if (asap > 0)
             _bau.groupValueReadLocalConfirm(ack, asap, priority, hopType, secCtrl, status);
         break;
@@ -97,7 +97,7 @@ void ApplicationLayer::dataGroupConfirm(AckType ack, HopCountType hopType, Prior
         break;
     case GroupValueWrite:
     {
-        const uint16_t asap = takeSavedAsap(tsap, false);
+        const uint16_t asap = takeSavedAsap(tsap, false, priority);
         if (asap > 0)
             _bau.groupValueWriteLocalConfirm(ack, asap, priority, hopType, secCtrl, apdu.data(), apdu.length() - 1, status);
         break;
@@ -443,7 +443,7 @@ void ApplicationLayer::groupValueReadRequest(AckType ack, uint16_t asap, Priorit
     uint16_t tsap = (uint16_t)value;
     // Claimed only once the telegram is actually going out. Set before the check, an unassigned ASAP
     // left it stale and the next GroupValueRead confirm was reported against the wrong ASAP.
-    pushSavedAsap(asap, true);
+    pushSavedAsap(asap, true, priority);
 
     // first to bus then to itself
     _groupRequest = true;
@@ -460,7 +460,7 @@ void ApplicationLayer::groupValueReadResponse(AckType ack, uint16_t asap, Priori
 
 // Oldest entry is dropped when the ring is full: that object keeps the behaviour it had before the ring
 // existed, and a burst deeper than the ring costs a status, never a wrong one.
-void ApplicationLayer::pushSavedAsap(uint16_t asap, bool read)
+void ApplicationLayer::pushSavedAsap(uint16_t asap, bool read, Priority priority)
 {
     if (asap == 0)
         return;
@@ -470,6 +470,7 @@ void ApplicationLayer::pushSavedAsap(uint16_t asap, bool read)
 
     if (read)
         _savedAsapRead |= (uint16_t)(1u << _savedAsapCount); // bits at and above the count are 0 (removeSavedAsap)
+    _savedAsapPrio |= (uint32_t)((priority >> 2) & 3) << (2 * _savedAsapCount);
     _savedAsap[_savedAsapCount++] = asap;
 }
 
@@ -479,6 +480,8 @@ void ApplicationLayer::removeSavedAsap(uint8_t index)
         _savedAsap[k - 1] = _savedAsap[k];
     const uint16_t below = (uint16_t)((1u << index) - 1);
     _savedAsapRead = (uint16_t)((_savedAsapRead & below) | ((_savedAsapRead >> 1) & ~below));
+    const uint32_t belowPrio = (1u << (2 * index)) - 1;
+    _savedAsapPrio = (_savedAsapPrio & belowPrio) | ((_savedAsapPrio >> 2) & ~belowPrio);
     _savedAsapCount--;
 }
 
@@ -503,11 +506,11 @@ int32_t ApplicationLayer::groupTsap(uint16_t asap)
     return tsap < 0 || _transportLayer->groupAddressFromTsap((uint16_t)tsap) == 0 ? -1 : tsap;
 }
 
-// The outstanding read or write that went to the group address just confirmed: the oldest, or within the
-// request the newest, which is the telegram just handed down. 0 when none matches, and then nothing is
-// reported rather than something wrong -- the transmitter serves priority buckets, so arrival order alone
-// would confirm the wrong object.
-uint16_t ApplicationLayer::takeSavedAsap(uint16_t groupAddress, bool read)
+// The outstanding read or write of the priority that went to the group address just confirmed: the oldest,
+// or within the request the newest, which is the telegram just handed down. 0 when none matches, and then
+// nothing is reported rather than something wrong -- the transmitter serves priority buckets, so arrival
+// order alone would confirm the wrong object.
+uint16_t ApplicationLayer::takeSavedAsap(uint16_t groupAddress, bool read, Priority priority)
 {
     if (_assocTable == nullptr || _transportLayer == nullptr)
         return 0;
@@ -516,6 +519,8 @@ uint16_t ApplicationLayer::takeSavedAsap(uint16_t groupAddress, bool read)
     {
         const uint8_t i = _groupRequest ? _savedAsapCount - 1 - n : n;
         if (((_savedAsapRead >> i) & 1) != read)
+            continue;
+        if (((_savedAsapPrio >> (2 * i)) & 3) != (uint32_t)((priority >> 2) & 3))
             continue;
 
         // Out through a TSAP, back with the group address: one step back through the address table puts
@@ -534,7 +539,7 @@ uint16_t ApplicationLayer::takeSavedAsap(uint16_t groupAddress, bool read)
 
 void ApplicationLayer::groupValueWriteRequest(AckType ack, uint16_t asap, Priority priority, HopCountType hopType, const SecurityControl& secCtrl, uint8_t * data, uint8_t dataLength)
 {
-    pushSavedAsap(asap, false);
+    pushSavedAsap(asap, false, priority);
     groupValueSend(GroupValueWrite, ack, asap, priority, hopType, secCtrl, data, dataLength);
 }
 
