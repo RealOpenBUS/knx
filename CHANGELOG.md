@@ -38,6 +38,9 @@ Build switches of the Atlas branch. A product sets them with `-D`, except `KNX_A
 * Fix (`KNX_LTE_ROUTING`): no acknowledge for a reserved EFF or EFF/address type combination (03_02_02 Figure 34 p.29-30); with TPUart level 11 the data link layer registers `registerCheckAcknowledgeEff()`, a build against a lower level stops with `#error`
 * Fix (`KNX_LTE_ROUTING`): an LTE-HEE frame from TP is acknowledged by the LTE Address Routing Table, as it is routed (`LteRoutingTableObject::isRouted()`, 03_05_01 4.5.5 p.93, 03_03_03 2.4.2.4.5.3 p.19); `GROUP_IACK_ROUT` 0 acknowledges it regardless; before, the group filter table decided for a zone other than 0000h, and zone 0000h was always acknowledged
 
+**Group objects**
+* Change: a read or write the application asks for within the stack's own send of a group object (in a callback of the loopback, of an answer, or of the object's own answer to its own read) is kept and sent next; an application that asks for a read of a group object in each update callback of that object therefore reads on and on, as it does when another device answers
+
 ## ec/v2.6.7-rc.2 - 2026-12-13
 
 A switch to refuse busmonitor connects on top of rc.1.
