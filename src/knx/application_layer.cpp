@@ -1055,6 +1055,9 @@ void ApplicationLayer::routerStatusReadResponse(AckType ack, Priority priority, 
     individualSend(ack, hopType, priority, asap, apdu, secCtrl);
 }
 
+#endif
+
+#ifdef KNX_NETPARAM_P2P_NEGATIVE
 void ApplicationLayer::networkParameterReadIndividualResponse(Priority priority, uint16_t asap, const SecurityControl& secCtrl, uint16_t objectType,
                                                               uint8_t propertyId)
 {
@@ -1066,7 +1069,9 @@ void ApplicationLayer::networkParameterReadIndividualResponse(Priority priority,
     apdu.data()[3] = propertyId;
     individualSend(AckRequested, NetworkLayerParameter, priority, asap, apdu, secCtrl);
 }
+#endif
 
+#ifdef KNX_IS_ROUTER
 void ApplicationLayer::memoryRoutingTableReadResponse(AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl& secCtrl, uint8_t number,
                             uint16_t memoryAddress, uint8_t * memoryData)
 {
@@ -1355,7 +1360,7 @@ void ApplicationLayer::individualIndication(HopCountType hopType, Priority prior
         type = ADCResponse;
     switch (type)
     {
-#ifdef KNX_IS_ROUTER
+#ifdef KNX_NETPARAM_P2P_NEGATIVE
         case NetworkParameterRead:
             // point to point, connectionless only (03_03_07 3.2.6 p.25-26): object_type (2), PID (1), test_info
             if (_rxIndividualTsap != tsap || apdu.length() < 5) break;

@@ -167,8 +167,12 @@ class ApplicationLayer
                             uint16_t memoryAddress, uint8_t* data);
     /** @brief A_RouterStatus_Response with the route table state (09_03 4.1.1.3 p.61). */
     void routerStatusReadResponse(AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl& secCtrl, uint8_t status);
+#endif
+#ifdef KNX_NETPARAM_P2P_NEGATIVE
     /** @brief Negative A_NetworkParameter_Response to a point to point request (03_03_07 3.2.6 Table 2 p.26). */
     void networkParameterReadIndividualResponse(Priority priority, uint16_t asap, const SecurityControl& secCtrl, uint16_t objectType, uint8_t propertyId);
+#endif
+#ifdef KNX_IS_ROUTER
     void memoryRoutingTableReadResponse(AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl& secCtrl, uint8_t number,
                             uint16_t memoryAddress, uint8_t* data);
 #endif

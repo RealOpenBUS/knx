@@ -26,6 +26,9 @@ Build switches of the Atlas branch. A product sets them with `-D`, except `KNX_A
 **Diagnostics**
 * New (`KNX_GO_DIAGNOSTICS`, not with a coupler mask): PID_OPERATION_MODE (PID 52) of the Application Program Object with the Diagnostic Mode, and PID_GO_DIAGNOSTICS (PID 66) of the Group Object Table Object (03_05_01 4.4.1, 4.8.1)
 
+**Management**
+* New (`KNX_NETPARAM_P2P_NEGATIVE`, which `config.h` derives for the IP interface, 07B0 with `KNX_TUNNELING`, and for the router 091A): a connectionless point-to-point `A_NetworkParameter_Read` gets the negative response of 03_03_07 3.2.6 Table 2 p.26, object_type and FFh, or FFFFh and FFh for an unknown object type; connected requests stay unanswered (p.25), the other masks ignore the request as before. In the EITT template Management 2.18 the negative responses are the lines 3216 and 3218 with Activate="no": the manufacturer states in the PIXIT that the device answers negatively, the lab then activates line 3218 in place of the positive line 3214 for the field defaults
+
 **Extended frame format**
 * Fix: without `KNX_LTE_ROUTING` a received frame with EFF != 0000b is dropped before the tunnel and the network layer (03_03_02 2.2.4 p.10); before, such a frame reached the tunnel and the network layer, EFF 4 to zone 0000h as a broadcast (A_IndividualAddress_Write in programming mode applied). `CemiFrame::extendedFrameFormat()` exists in every build
 * Fix (`KNX_LTE_ROUTING`): no acknowledge for a reserved EFF or EFF/address type combination (03_02_02 Figure 34 p.29-30); with TPUart level 11 the data link layer registers `registerCheckAcknowledgeEff()`, a build against a lower level stops with `#error`

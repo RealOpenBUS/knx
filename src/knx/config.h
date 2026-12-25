@@ -119,6 +119,12 @@
 #endif
 #endif
 
+// KNX_NETPARAM_P2P_NEGATIVE — a connectionless point-to-point A_NetworkParameter_Read gets the negative response of
+// 03_03_07 3.2.6 Table 2 p.26; built for the IP interface (0x07B0 + KNX_TUNNELING) and the router, other masks ignore it.
+#if !defined(KNX_NETPARAM_P2P_NEGATIVE) && (defined(KNX_IS_INTERFACE) || defined(KNX_IS_ROUTER))
+#define KNX_NETPARAM_P2P_NEGATIVE
+#endif
+
 // KNX_TUNNELING_DEVMGMT — KNXnet/IP device-management connections served alongside the data tunnels.
 // Sizes the tunnels[] array together with KNX_TUNNELING.
 #ifndef KNX_TUNNELING_DEVMGMT

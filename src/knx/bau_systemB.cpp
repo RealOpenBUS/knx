@@ -1695,6 +1695,19 @@ void BauSystemB::nextRestartState()
     }
 }
 
+#ifdef KNX_NETPARAM_P2P_NEGATIVE
+void BauSystemB::networkParameterReadIndividualIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl,
+                                                          uint16_t objectType, uint8_t propertyId)
+{
+    // 03_03_07 3.2.6 Table 2 p.26: no network parameter is read point to point, so each request gets the negative response:
+    // a known object_type with PID FFh, an unknown one FFFFh/FFh
+    (void)hopType;
+    (void)propertyId;
+    const bool known = getInterfaceObject((ObjectType)objectType, 1) != nullptr;
+    applicationLayer().networkParameterReadIndividualResponse(priority, asap, secCtrl, known ? objectType : 0xFFFF, 0xFF);
+}
+#endif
+
 void BauSystemB::systemNetworkParameterReadIndication(Priority priority, HopCountType hopType, const SecurityControl &secCtrl, uint16_t objectType,
                                                       uint16_t propertyId, uint8_t* testInfo, uint16_t testInfoLength)
 {

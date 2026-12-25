@@ -116,6 +116,8 @@ class BusAccessUnit
 #ifdef KNX_IS_ROUTER
     virtual void memoryRouterReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number, uint16_t memoryAddress) {}
     virtual void routerStatusReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl) {}
+#endif
+#ifdef KNX_NETPARAM_P2P_NEGATIVE
     virtual void networkParameterReadIndividualIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl,
                                                           uint16_t objectType, uint8_t propertyId) {}
 #endif

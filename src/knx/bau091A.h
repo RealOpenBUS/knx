@@ -41,8 +41,6 @@ class Bau091A : public BauSystemBCoupler, public ITpUartCallBacks, public DataLi
 #endif
     void networkParameterReadIndication(Priority priority, HopCountType hopType, const SecurityControl &secCtrl, uint16_t objectType,
                                         uint8_t propertyId, const uint8_t* testInfo, uint16_t testInfoLength) override;
-    void networkParameterReadIndividualIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl,
-                                                  uint16_t objectType, uint8_t propertyId) override;
     using BauSystemB::memoryRoutingTableReadIndication;
     void memoryRoutingTableReadIndication(Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl &secCtrl, uint8_t number,
                                           uint16_t memoryAddress) override;
