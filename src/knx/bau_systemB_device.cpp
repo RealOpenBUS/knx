@@ -146,6 +146,7 @@ void BauSystemBDevice::sendNextGroupTelegram()
         _sendResult = Transmitting;
         if (flag == WriteRequest)
         {
+            stackFlag(go, Transmitting); // before the call: a write the application requests within it replaces this
             uint8_t* data = go.valueRef();
             _appLayer.groupValueWriteRequest(AckRequested, asap, go.priority(), NetworkLayerParameter, goSecurity, data,
                 go.sizeInTelegram());
@@ -154,6 +155,7 @@ void BauSystemBDevice::sendNextGroupTelegram()
         {
             _appLayer.groupValueReadRequest(AckRequested, asap, go.priority(), NetworkLayerParameter, goSecurity);
         }
+        _sendAsap = 0;
 #ifdef KNX_GO_DIAGNOSTICS
         _ownTransmission = 0;
 #endif
@@ -167,7 +169,11 @@ void BauSystemBDevice::sendNextGroupTelegram()
             return;
         }
 #endif
-        stackFlag(go, _sendResult); // a negative con within the request ends it at once (03_03_07 3.1.3 p.17)
+        // A negative con within the request ends it at once (03_03_07 3.1.3 p.17); a request the application made
+        // within the call (callback of the loopback) stays and goes out next.
+        const ComFlag now = go.commFlag();
+        if (now != WriteRequest && (flag == ReadRequest || now != ReadRequest))
+            stackFlag(go, _sendResult);
 
         startIdx = asap + 1;
         return;
@@ -178,6 +184,9 @@ void BauSystemBDevice::sendNextGroupTelegram()
 
 void BauSystemBDevice::updateGroupObject(GroupObject & go, uint8_t * data, uint8_t length)
 {
+    // its own write coming back within the call: no update, no callback (03_05_01 NOTE 37 p.134)
+    if (go.asap() == _sendAsap && go.commFlag() == Transmitting)
+        return;
 #ifdef KNX_GO_DIAGNOSTICS
     // The GO's own transmission coming back (its write, or its own answer to its read): no update, the request stays as it
     // was (03_05_01 p.262: update means from the bus; NOTE 37 p.134: the indication is for each other GO).
@@ -299,7 +308,10 @@ void BauSystemBDevice::groupLocalConfirm(uint16_t asap, bool status)
 
     const ComFlag result = status ? Ok : Error;
     if (asap == _sendAsap)
-        _sendResult = result; // the GO still asks for it (guard below): sendNextGroupTelegram() sets it after the call
+    {
+        _sendResult = result; // within sendNextGroupTelegram()'s request: it sets the flag after the call
+        return;
+    }
     GroupObject& go = _groupObjTable.get(asap);
     if (go.commFlag() == WriteRequest || go.commFlag() == ReadRequest)
         return; // a newer request is pending: its own confirmation reports the result

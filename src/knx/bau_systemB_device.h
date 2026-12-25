@@ -66,8 +66,8 @@ class BauSystemBDevice : public BauSystemB
 #endif
     /** @brief L_Data.con of a group request: within sendNextGroupTelegram()'s own request into _sendResult, else onto the GO. */
     void groupLocalConfirm(uint16_t asap, bool status);
-    uint16_t _sendAsap = 0;             // ASAP sendNextGroupTelegram() passed down last
-    ComFlag _sendResult = Transmitting; // its L_Data.con, set before each request; read only after it
+    uint16_t _sendAsap = 0;             // ASAP sendNextGroupTelegram() is passing down, 0 outside the call
+    ComFlag _sendResult = Transmitting; // its L_Data.con within the call; read only after it
 
     void doMasterReset(EraseCode eraseCode, uint8_t channel) override;
 #ifdef USE_DATASECURE
