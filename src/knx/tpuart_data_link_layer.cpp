@@ -348,6 +348,15 @@ void TpUartDataLinkLayer::enabled(bool value)
     stop(!value);
 }
 
+bool TpUartDataLinkLayer::confirmPending()
+{
+#if defined(TPUART_API_LEVEL) && TPUART_API_LEVEL >= 12
+    return _tpuart.transmitPending();
+#else
+    return true;
+#endif
+}
+
 uint16_t TpUartDataLinkLayer::transmitQueueSize()
 {
     return (uint16_t)_tpuart.getTransmitter().queueSize();

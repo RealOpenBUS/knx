@@ -69,6 +69,9 @@ void BauSystemBDevice::loop()
     if (_heldNext != 0)
         callbackHeldUpdate();
 #endif
+    // No L_Data.con can come any more: what still waits belongs to cons lost below the application layer.
+    if (_appLayer.savedAsapPending() && !_netLayer.getInterface().dataLinkLayer().confirmPending())
+        _appLayer.resyncSavedAsap();
     sendNextGroupTelegram();
     nextRestartState();
     loopNetworkParameterResponse();

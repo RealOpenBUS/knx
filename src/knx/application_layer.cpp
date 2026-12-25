@@ -481,6 +481,17 @@ void ApplicationLayer::pushSavedAsap(uint16_t asap, bool read, Priority priority
     _savedAsap[_savedAsapCount++] = asap;
 }
 
+void ApplicationLayer::resyncSavedAsap()
+{
+    _savedAsapCount = 0;
+    _savedAsapRead = 0;
+    _savedAsapPrio = 0;
+#ifdef KNX_GO_DIAGNOSTICS
+    _savedAsapTsap = 0;
+#endif
+    _savedAsapLost = 0; // _groupRequestLost is set by every push before a request reads it
+}
+
 void ApplicationLayer::removeSavedAsap(uint8_t index)
 {
     for (uint8_t k = index + 1; k < _savedAsapCount; k++)

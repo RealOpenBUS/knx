@@ -56,6 +56,7 @@ class TpUartDataLinkLayer : public DataLinkLayer
     void enabled(bool value);
     bool enabled() const;
     DptMedium mediumType() const override;
+    bool confirmPending() override;
     /** @brief Frames waiting in the TP transmit queue (ROUTING_BUSY trigger, 03_08_05 2.3.5). */
     uint16_t transmitQueueSize();
     void reset();

@@ -122,6 +122,9 @@ class IpDataLinkLayer : public DataLinkLayer
     /** @brief Link returned: rebuild the endpoint (03_08_02 Core 4.2). false only if the rebuild failed. */
     bool networkChanged(bool afterOutage);
     DptMedium mediumType() const override;
+#ifndef KNX_IS_ROUTER
+    bool confirmPending() override { return false; } // every L_Data.con comes within sendFrame()
+#endif
 
     // Interface mode: when false, inbound KNXnet/IP RoutingIndications are ignored. A Tunnelling-only
     // interface (e.g. Bau07B0IP) does not receive group communication over IP -- group comm is on TP.

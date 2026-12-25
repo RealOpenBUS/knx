@@ -102,6 +102,14 @@ class ApplicationLayer
     void groupValueTsapRequest(uint16_t tsap, Priority priority, const SecurityControl& secCtrl, const uint8_t* data, uint8_t dataLength,
                                bool indication);
 #endif
+    /** @brief Entries or telegrams without one wait for their L_Data.con. */
+    bool savedAsapPending() const { return _savedAsapCount != 0 || _savedAsapLost != 0; }
+    /**
+     * @brief Drops the entries and the count of telegrams without one. Only when no L_Data.con can come any more: what is left
+     *        belongs to cons lost below (individual address changed, an S-AL con that does not decode, a TPUart echo that
+     *        does not match or that a reset drops).
+     */
+    void resyncSavedAsap();
     void individualAddressWriteRequest(AckType ack, HopCountType hopType, const SecurityControl &secCtrl, uint16_t newaddress);
     void individualAddressReadRequest(AckType ack, HopCountType hopType, const SecurityControl& secCtrl);
     void individualAddressReadResponse(AckType ack, HopCountType hopType, const SecurityControl& secCtrl);
