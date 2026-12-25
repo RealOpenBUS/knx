@@ -482,6 +482,9 @@ void ApplicationLayer::removeSavedAsap(uint8_t index)
     _savedAsapRead = (uint16_t)((_savedAsapRead & below) | ((_savedAsapRead >> 1) & ~below));
     const uint32_t belowPrio = (1u << (2 * index)) - 1;
     _savedAsapPrio = (_savedAsapPrio & belowPrio) | ((_savedAsapPrio >> 2) & ~belowPrio);
+#ifdef KNX_GO_DIAGNOSTICS
+    _savedAsapTsap = (uint16_t)((_savedAsapTsap & below) | ((_savedAsapTsap >> 1) & ~below));
+#endif
     _savedAsapCount--;
 }
 
@@ -525,12 +528,21 @@ uint16_t ApplicationLayer::takeSavedAsap(uint16_t groupAddress, bool read, Prior
 
         // Out through a TSAP, back with the group address: one step back through the address table puts
         // both in the same terms.
+#ifdef KNX_GO_DIAGNOSTICS
+        const bool tsapEntry = ((_savedAsapTsap >> i) & 1) != 0;
+        const int32_t tsap = tsapEntry ? _savedAsap[i] : _assocTable->translateAsap(_savedAsap[i]);
+#else
         const int32_t tsap = _assocTable->translateAsap(_savedAsap[i]);
+#endif
         if (tsap < 0 || _transportLayer->groupAddressFromTsap((uint16_t)tsap) != groupAddress)
             continue;
 
         const uint16_t asap = _savedAsap[i];
         removeSavedAsap(i);
+#ifdef KNX_GO_DIAGNOSTICS
+        if (tsapEntry)
+            return 0; // a GO Diagnostics telegram: no GO waits for it
+#endif
         return asap;
     }
 
@@ -565,8 +577,13 @@ void ApplicationLayer::groupValueTsapRequest(uint16_t tsap, Priority priority, c
         dataGroupIndication(NetworkLayerParameter, priority, tsap, apdu, secCtrl);
         return;
     }
-    // No ASAP is saved. Its confirmation can still be taken for an own GO waiting on the same service (see dataGroupConfirm).
+    // Saved by its TSAP (tsap != 0, goSendOnAddress): its con takes this entry, not the one of an own GO waiting with the
+    // same group address, service and priority; within the request the newest entry is this one.
+    pushSavedAsap(tsap, data == nullptr, priority);
+    _savedAsapTsap |= (uint16_t)(1u << (_savedAsapCount - 1));
+    _groupRequest = true;
     dataGroupRequest(AckRequested, NetworkLayerParameter, priority, tsap, apdu, secCtrl);
+    _groupRequest = false;
 }
 #endif
 

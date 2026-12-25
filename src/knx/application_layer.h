@@ -285,6 +285,9 @@ class ApplicationLayer
     static constexpr uint8_t kSavedAsapMax = 16; // a burst deeper than this drops the oldest entry: that GO stays Transmitting
     uint16_t _savedAsap[kSavedAsapMax] = {0};
     uint16_t _savedAsapRead = 0;
+#ifdef KNX_GO_DIAGNOSTICS
+    uint16_t _savedAsapTsap = 0; // bit i: entry i holds the TSAP of a GO Diagnostics 01h/03h telegram, not an ASAP
+#endif
     uint32_t _savedAsapPrio = 0;
     uint8_t _savedAsapCount = 0;
     bool _groupRequest = false; // within dataGroupRequest() of a local group read or write

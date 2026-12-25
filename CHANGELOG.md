@@ -25,6 +25,7 @@ Build switches of the Atlas branch. A product sets them with `-D`, except `KNX_A
 
 **Diagnostics**
 * New (`KNX_GO_DIAGNOSTICS`, not with a coupler mask): PID_OPERATION_MODE (PID 52) of the Application Program Object with the Diagnostic Mode, and PID_GO_DIAGNOSTICS (PID 66) of the Group Object Table Object (03_05_01 4.4.1, 4.8.1)
+* Fix (`KNX_GO_DIAGNOSTICS`): the L_Data.con of a 01h or 03h telegram of PID_GO_DIAGNOSTICS is no longer taken for a group object of the device that waits for its own telegram with the same group address, service and priority; before, that object ended with the result of the diagnostics telegram, and its own con was lost
 
 **Management**
 * New (`KNX_NETPARAM_P2P_NEGATIVE`, which `config.h` derives for the IP interface, 07B0 with `KNX_TUNNELING`, and for the router 091A): a connectionless point-to-point `A_NetworkParameter_Read` gets the negative response of 03_03_07 3.2.6 Table 2 p.26, object_type and FFh, or FFFFh and FFh for an unknown object type; connected requests stay unanswered (p.25), the other masks ignore the request as before. In the EITT template Management 2.18 the negative responses are the lines 3216 and 3218 with Activate="no": the manufacturer states in the PIXIT that the device answers negatively, the lab then activates line 3218 in place of the positive line 3214 for the field defaults
