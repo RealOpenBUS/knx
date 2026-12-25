@@ -181,9 +181,14 @@ class Memory
     void invalidateHeader();
     /**
      * @brief Fills a non-empty NVM with FFh at a start that restores nothing: no octet of another build, layout or flash region
-     *        stays readable to the memory services. Erased ranges are not written, so a second start writes nothing.
+     *        stays readable to the memory services. Erased ranges are not written: a blank NVM is not, and the fill does not run
+     *        again. With KNX_NVM_RECORDS_ADDR != 0 the headers a start takes are cleared first, so a power cut leaves none over erased tables.
      */
     void eraseUnrestored();
+#if KNX_NVM_RECORDS_ADDR != 0
+    /** @brief 0000h to the api word at NVM offset @p at when a start of some build takes the header there (0003h, 0002h). */
+    void clearHeaderAt(uint32_t at);
+#endif
     void refuseOlderImage();
     void reserveBelow(uint8_t* end);
     void copyBackwards(uint8_t* from, uint8_t* to, size_t size);

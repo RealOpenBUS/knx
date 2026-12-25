@@ -659,6 +659,17 @@ void Memory::invalidateHeader()
 
 void Memory::eraseUnrestored()
 {
+#if KNX_NVM_RECORDS_ADDR != 0
+    // A cut in the fill leaves no header a start of this or another build takes over erased octets: the one this start did not
+    // read is cleared first (the refused one shadows it until then), then the refused one.
+#ifdef KNX_NVM_RECORDS_MOVED
+    clearHeaderAt(_imageMoved ? KNX_NVM_RECORDS_ADDR : KNX_NVM_RECORDS_ADDR_BEFORE);
+    clearHeaderAt(_imageMoved ? KNX_NVM_RECORDS_ADDR_BEFORE : KNX_NVM_RECORDS_ADDR);
+#else
+    clearHeaderAt(KNX_NVM_RECORDS_ADDR); // GUARD: an image at KNX_NVM_RECORDS_ADDR_BEFORE returned before the fill
+#endif
+#endif
+
     // through the platform, not writeMemory(): that one refuses the record window
     const uint8_t* nvm = _platform.getNonVolatileMemoryStart();
     const size_t size = _platform.getNonVolatileMemorySize();
@@ -681,6 +692,19 @@ void Memory::eraseUnrestored()
 #endif
     println("NVM: filled with FFh");
 }
+
+#if KNX_NVM_RECORDS_ADDR != 0
+void Memory::clearHeaderAt(uint32_t at)
+{
+    uint16_t api = 0;
+    popWord(api, _platform.getNonVolatileMemoryStart() + at);
+    if (api != _deviceObject.apiVersion && api != kApiVersionWithoutLayoutWord)
+        return;
+    uint8_t none[2] = {0x00, 0x00}; // clears bits only: the flash driver programs it without an erase
+    _platform.writeNonVolatileMemory(at, none, sizeof(none));
+    _platform.commitNonVolatileMemory();
+}
+#endif
 
 #if defined(KNX_NVM_RECORDS_MOVED) || defined(KNX_NVM_RECORDS_GUARD)
 /** @brief 0000h to the api word at KNX_NVM_RECORDS_ADDR_BEFORE: clears bits only, the flash driver programs it without an erase. */
