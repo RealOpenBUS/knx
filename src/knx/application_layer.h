@@ -275,18 +275,21 @@ class ApplicationLayer
     /** @brief A_Authorize_Response or A_Key_Response: the APCI and the access level octet (03_03_07 3.5.7/3.5.8). */
     void levelSend(ApduType type, AckType ack, Priority priority, HopCountType hopType, uint16_t asap, const SecurityControl& secCtrl, uint8_t level);
 
-    uint16_t _savedAsapReadRequest = 0;
     uint16_t _savedAsapResponse = 0;
 
-    // Outstanding local group WRITES, oldest first. One slot lost the older object's confirmation when two
-    // group objects sent in the same period, leaving the first in Transmitting for good. Matched by GROUP
-    // ADDRESS, not arrival order: four priority buckets mean a later telegram can leave first.
+    // Outstanding local group reads and writes, oldest first; bit i of _savedAsapRead marks entry i as a read.
+    // One slot lost the older object's confirmation when two group objects sent in the same period, leaving
+    // the first in Transmitting for good. Matched by GROUP ADDRESS, not arrival order: four priority buckets
+    // mean a later telegram can leave first.
     static constexpr uint8_t kSavedAsapMax = 8;
-    uint16_t _savedAsapWrite[kSavedAsapMax] = {0};
-    uint8_t _savedAsapWriteCount = 0;
-    void pushSavedAsapWrite(uint16_t asap);
+    uint16_t _savedAsap[kSavedAsapMax] = {0};
+    uint8_t _savedAsapCount = 0;
+    uint8_t _savedAsapRead = 0;
+    bool _groupRequest = false; // within dataGroupRequest() of a local group read or write
+    void pushSavedAsap(uint16_t asap, bool read);
+    void removeSavedAsap(uint8_t index);
     void dropSavedAsapWrite(uint16_t asap);
-    uint16_t takeSavedAsapWrite(uint16_t groupAddress);
+    uint16_t takeSavedAsap(uint16_t groupAddress, bool read);
     AssociationTableObject* _assocTable = nullptr;
     BusAccessUnit& _bau;
 
