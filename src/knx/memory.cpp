@@ -125,6 +125,7 @@ void Memory::readMemory()
     buffer = popWord(version, buffer);
 
     VersionCheckResult versionCheck = FlashAllInvalid;
+    bool productCheck = false; // the product callback decided; in a safe start it refuses a valid image
 
     // first check correct format of deviceObject-API
     if (_deviceObject.apiVersion == apiVersion || legacy)
@@ -139,6 +140,7 @@ void Memory::readMemory()
             println(layoutFingerprint(), HEX);
         }
         else if (_versionCheckCallback != 0) {
+            productCheck = true;
             versionCheck = _versionCheckCallback(manufacturerId, hardwareType, version);
             // callback should provide infomation about version check failure reasons
         }
@@ -171,6 +173,8 @@ void Memory::readMemory()
     if (versionCheck == FlashAllInvalid)
     {
         println("NVM: not restored");
+        if (!productCheck)
+            eraseUnrestored();
         return;
     }
 
@@ -651,6 +655,31 @@ void Memory::invalidateHeader()
     uint8_t noHeader[2] = {0xFF, 0xFF};
     _platform.writeNonVolatileMemory(KNX_NVM_RECORDS_ADDR, noHeader, sizeof(noHeader));
     _platform.commitNonVolatileMemory();
+}
+
+void Memory::eraseUnrestored()
+{
+    // through the platform, not writeMemory(): that one refuses the record window
+    const uint8_t* nvm = _platform.getNonVolatileMemoryStart();
+    const size_t size = _platform.getNonVolatileMemorySize();
+    uint8_t ff[64];
+    memset(ff, 0xFF, sizeof(ff));
+    bool written = false;
+    for (size_t at = 0; at < size; at += sizeof(ff))
+    {
+        const size_t n = MIN(sizeof(ff), size - at);
+        if (memcmp(nvm + at, ff, n) == 0)
+            continue; // erased octets load no sector: a blank NVM is not written
+        _platform.writeNonVolatileMemory(at, ff, n);
+        written = true;
+    }
+    if (!written)
+        return;
+    _platform.commitNonVolatileMemory();
+#ifdef KNX_NVM_RECORDS_MOVED
+    _imageMoved = false; // the header at KNX_NVM_RECORDS_ADDR_BEFORE is erased: the next store is a plain one
+#endif
+    println("NVM: filled with FFh");
 }
 
 #if defined(KNX_NVM_RECORDS_MOVED) || defined(KNX_NVM_RECORDS_GUARD)

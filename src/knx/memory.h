@@ -91,7 +91,7 @@ class MemoryBlock
 
 enum VersionCheckResult
 {
-    FlashAllInvalid = 0,   //!< All flash content is not valid for this firmware; readMemory() returns early and leaves it untouched
+    FlashAllInvalid = 0,   //!< All flash content is not valid for this firmware; readMemory() returns early, fills a non-empty NVM with FFh, from the product callback leaves it untouched
     FlashTablesInvalid = 1,//!< All table objects are invalid for this firmware, device object and saveRestores are OK
     FlashValid = 2         //!< Flash content is valid and will be used
 };
@@ -179,6 +179,11 @@ class Memory
     uint32_t recordsEnd();
 #endif
     void invalidateHeader();
+    /**
+     * @brief Fills a non-empty NVM with FFh at a start that restores nothing: no octet of another build, layout or flash region
+     *        stays readable to the memory services. Erased ranges are not written, so a second start writes nothing.
+     */
+    void eraseUnrestored();
     void refuseOlderImage();
     void reserveBelow(uint8_t* end);
     void copyBackwards(uint8_t* from, uint8_t* to, size_t size);
