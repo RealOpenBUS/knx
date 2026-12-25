@@ -151,9 +151,9 @@ void BauSystemBDevice::sendNextGroupTelegram()
 #endif
         _sendAsap = asap;
         _sendResult = Transmitting;
+        stackFlag(go, Transmitting); // before the call: a request the application makes within it replaces this
         if (flag == WriteRequest)
         {
-            stackFlag(go, Transmitting); // before the call: a write the application requests within it replaces this
             uint8_t* data = go.valueRef();
             _appLayer.groupValueWriteRequest(AckRequested, asap, go.priority(), NetworkLayerParameter, goSecurity, data,
                 go.sizeInTelegram());
@@ -177,9 +177,9 @@ void BauSystemBDevice::sendNextGroupTelegram()
         }
 #endif
         // A negative con within the request ends it at once (03_03_07 3.1.3 p.17); a request the application made
-        // within the call (callback of the loopback) stays and goes out next.
+        // within the call (callback of the loopback or of an answer) stays and goes out next.
         const ComFlag now = go.commFlag();
-        if (now != WriteRequest && (flag == ReadRequest || now != ReadRequest))
+        if (now != WriteRequest && now != ReadRequest)
             stackFlag(go, _sendResult);
 
         startIdx = asap + 1;
