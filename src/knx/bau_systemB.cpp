@@ -778,9 +778,16 @@ void BauSystemB::propertyValueWriteIndication(Priority priority, HopCountType ho
     }
     // 03_03_07 3.4.4.2 p.66: on a problem, missing access rights included, nr_of_elem shall be zero with
     // no data. Answered directly: the read path answers index 0 with the element count, count 1.
-    if (!written)
+    bool readBack = written;
+#ifdef KNX_ACCESS_POLICY
+    // a write-only property (008/008) is answered as a refused read back (AN193 2.2.2 NOTE 1 p.3); the permitted write is
+    // no access failure (03_05_01 6.3.9.3.2 p.341, 6.3.10.5 p.344)
+    readBack = written && propertyAccessPermitted(obj, propertyId, AccessType::Read, secCtrl, false);
+#endif
+    if (!readBack)
     {
-        LOG_REFUSED_PROP("PropertyWrite obj/pid", objectIndex, propertyId, startIndex, -1); // A_PropertyValue_Write has no return code
+        if (!written)
+            LOG_REFUSED_PROP("PropertyWrite obj/pid", objectIndex, propertyId, startIndex, -1); // A_PropertyValue_Write has no return code
         applicationLayer().propertyValueReadResponse(AckRequested, priority, hopType, asap, secCtrl, objectIndex, propertyId, 0,
                                                      startIndex, nullptr, 0);
         return;
