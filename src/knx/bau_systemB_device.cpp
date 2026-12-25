@@ -652,8 +652,14 @@ void BauSystemBDevice::goDiagnosticsState(uint8_t* data, uint8_t length, uint8_t
 #ifdef USE_DATASECURE
     config |= (uint16_t)_secIfObj.groupObjectSecurityFlags(asap) << 8; // A in bit 8, C in bit 9 as PID 61 holds them
 #endif
-    if (_appLayer.groupTsap(asap) >= 0)
-        config |= 0x0400; // linked: a TSAP with a group address
+    // linked: at least one association of the GO has a group address (p.127)
+    uint16_t idx = 0;
+    for (int32_t tsap; (tsap = _assocTable.nextTsap(asap, idx)) >= 0;)
+        if (_addrTable.getGroupAddress((uint16_t)tsap) != 0)
+        {
+            config |= 0x0400;
+            break;
+        }
     resultData[0] = 0x20;
     resultData[1] = serviceId;
     resultData[2] = (uint8_t)(asap >> 8);

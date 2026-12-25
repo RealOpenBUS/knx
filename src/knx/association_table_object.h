@@ -11,6 +11,8 @@ class AssociationTableObject : public TableObject
 
     int32_t translateAsap(uint16_t asap);
     int32_t nextAsap(uint16_t tsap, uint16_t& startIdx);
+    /** @brief TSAP of the next association of asap from startIdx on; -1 after the last one. */
+    int32_t nextTsap(uint16_t asap, uint16_t& startIdx);
 
   protected:
     void beforeStateChange(LoadState& newState) override;

@@ -180,6 +180,15 @@ void AssociationTableObject::beforeStateChange(LoadState& newState)
     prepareBinarySearch();
 }
 
+int32_t AssociationTableObject::nextTsap(uint16_t asap, uint16_t& startIdx)
+{
+    const uint16_t entries = entryCount();
+    while (startIdx < entries)
+        if (getASAP(startIdx++) == asap)
+            return getTSAP(startIdx - 1);
+    return -1;
+}
+
 int32_t AssociationTableObject::nextAsap(uint16_t tsap, uint16_t& startIdx)
 {
     uint16_t entries = entryCount();
