@@ -40,6 +40,7 @@ struct SecureCounterStorage
         SequenceNumberToolAccess, // 03_03_07 5.3.1 p.156
 #ifdef USE_DATASECURE
         ReinitBase,               // value of the last re-initialisation (03_03_07 5.3.1 p.157 NOTE 33; 03_05_01 6.2 p.325)
+        SendingFloor,             // first SNS above those sent under the FDSK (03_03_07 5.1.3.2 p.147; 03_05_01 6.1.4 p.324)
 #endif
         Count
     };

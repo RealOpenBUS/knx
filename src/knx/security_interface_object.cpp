@@ -560,7 +560,10 @@ void SecurityInterfaceObject::writeProperty(PropertyID id, uint16_t start, uint8
     uint8_t before = 0;
     if (id == PID_SECURITY_REPORT)
         property(id)->read(before);
+    const bool fdskKey = id == PID_TOOL_KEY && propertyData(PID_TOOL_KEY) == nullptr; // may end an FDSK phase (03_05_01 6.1.4 p.324)
     InterfaceObject::writeProperty(id, start, data, count);
+    if (fdskKey && count != 0 && raiseSendFloor(true))
+        stateChanged(SecureCounterStorage::StateNow); // stored before the answer and before a knx memory with the Tool Key
     if (id != PID_SECURITY_REPORT || count == 0)
         return;
     uint8_t after = 0;
@@ -580,12 +583,24 @@ bool SecurityInterfaceObject::reinitCounters()
     // the stored value of the last re-initialisation + 20, without one the ex-factory initial value + 20 (p.156-157, NOTE 33)
     uint64_t base = 0;
     base = (_counterStorage->stored(_counterStorage->context, SecureCounterStorage::ReinitBase, base) ? base : InitialSequenceNumber) + 20;
-    if (_sequenceNumberSending >= high)
-        _sequenceNumberSending = base;
     if (_lastValidToolSequenceNumber >= high)
         _lastValidToolSequenceNumber = base;
+    // SNS also above every SeqNr below FloorCap sent under the FDSK, active again (03_03_07 5.1.3.2 p.147; 03_05_01 6.1.4 p.324)
+    const uint64_t floor = _sendFloor < FloorCap ? _sendFloor : FloorCap;
+    if (_sequenceNumberSending >= high)
+        _sequenceNumberSending = base = base > floor ? base : floor;
     _counterStorage->request(_counterStorage->context, SecureCounterStorage::ReinitBase, base);
     beforeRestart(); // the next start takes them as they are
+    return true;
+}
+
+bool SecurityInterfaceObject::raiseSendFloor(bool fdsk)
+{
+    // from FF0000000000h on no re-initialisation (at most FFFFh) reaches the SeqNrs sent
+    if (!fdsk || !countersReady() || _sequenceNumberSending <= _sendFloor || _sequenceNumberSending >= 0xFF0000000000ull)
+        return false;
+    _sendFloor = _sequenceNumberSending;
+    _counterStorage->request(_counterStorage->context, SecureCounterStorage::SendingFloor, _sendFloor);
     return true;
 }
 
@@ -713,6 +728,12 @@ bool SecurityInterfaceObject::countersReady()
     {
         _sequenceNumberSending = first < max ? first : max;
         _sendStarted = true;
+        // no floor stored: at 1 nothing was sent yet (ex-works); else a record of a firmware before it, or a downgrade: the cap
+        if (!_counterStorage->stored(_counterStorage->context, SecureCounterStorage::SendingFloor, _sendFloor))
+        {
+            _sendFloor = first == InitialSequenceNumber ? InitialSequenceNumber : FloorCap;
+            _counterStorage->request(_counterStorage->context, SecureCounterStorage::SendingFloor, _sendFloor); // with the start value
+        }
     }
     if (!_toolStarted && _toolReservation.start(0, first))
     {
@@ -762,6 +783,8 @@ bool SecurityInterfaceObject::sequenceNumberSending(uint64_t seqNum)
 {
     if (seqNum == 0 || seqNum > 0xFFFFFFFFFFFFull || !countersReady())
         return false;
+    if (seqNum < _sequenceNumberSending || seqNum >= 0xFF0000000000ull) // lowered, or the value before a re-initialisation
+        raiseSendFloor(propertyData(PID_TOOL_KEY) == nullptr);       // the SeqNrs below it were sent, maybe under the FDSK
     _sequenceNumberSending = seqNum;
     _sendReservation.reached(seqNum); // above stored + D - lead: asked to be stored, sent once it is
     return true;

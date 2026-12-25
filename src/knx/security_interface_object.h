@@ -94,6 +94,7 @@ public:
   static constexpr uint64_t CounterLead = 0x40000;      // frames before stored + D the next value is asked to be stored
   static constexpr uint64_t InitialSequenceNumber = 1;  // ex-factory Sequence Number Sending, 1 to 255 (03_03_07 5.3.1 p.156)
   static constexpr uint8_t SyncSavesPerHour = 12;       // at-once saves of a PID 59 write and of sendable(); EITT TSSJ needs 6
+  static constexpr uint64_t FloorCap = 0xFF00;          // highest re-initialisation from the floor: +20 steps stay 16 bit (TSSJ 3.8.15.7 p.176)
 
   uint64_t getLastValidSequenceNumber(uint16_t deviceAddr);
   /** @brief Sets the Last Valid SeqNr of an IA in PID 54 and reports the state as changed. */
@@ -169,6 +170,9 @@ private:
   bool takeSyncSave();
   uint64_t _sequenceNumberSending = 0;
   uint64_t _lastValidToolSequenceNumber = 0;
+  uint64_t _sendFloor = 0; // SecureCounterStorage::SendingFloor as asked to be stored
+  /** @brief fdsk (the FDSK is the tool key): the floor raised to Sequence Number Sending and asked to be stored; true if raised. */
+  bool raiseSendFloor(bool fdsk);
 
   // Security Failures Log (03_05_01 6.3.9 p.336-342): counters of SeqNr, crypto and access failures, the latest failure
   uint16_t _failureCount[3] = {};
