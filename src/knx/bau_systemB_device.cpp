@@ -191,9 +191,6 @@ void BauSystemBDevice::sendNextGroupTelegram()
 
 void BauSystemBDevice::updateGroupObject(GroupObject & go, uint8_t * data, uint8_t length)
 {
-    // its own write coming back within the call: no update, no callback (03_05_01 NOTE 37 p.134)
-    if (go.asap() == _sendAsap && go.commFlag() == Transmitting)
-        return;
 #ifdef KNX_GO_DIAGNOSTICS
     // The GO's own transmission coming back (its write, or its own answer to its read): no update, the request stays as it
     // was (03_05_01 p.262: update means from the bus; NOTE 37 p.134: the indication is for each other GO).
@@ -411,6 +408,10 @@ void BauSystemBDevice::groupValueWriteIndication(uint16_t asap, Priority priorit
     GroupObject& go = _groupObjTable.get(asap);
 
     if (!go.communicationEnable() || !go.writeEnable())
+        return;
+    // its own write coming back within sendNextGroupTelegram()'s write call: no update, no callback, whatever the
+    // application requested meanwhile stays (03_05_01 NOTE 37 p.134); a read call loops back no write
+    if (asap == _sendAsap)
         return;
 
     updateGroupObject(go, data, dataLength);
