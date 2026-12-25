@@ -458,15 +458,22 @@ void ApplicationLayer::groupValueReadResponse(AckType ack, uint16_t asap, Priori
     groupValueSend(GroupValueResponse, ack, asap, priority, hopType, secCtrl, data, dataLength);
 }
 
-// Oldest entry is dropped when the ring is full: that object keeps the behaviour it had before the ring
-// existed, and a burst deeper than the ring costs a status, never a wrong one.
+// A full ring keeps its entries: the new telegram goes without one, and so does every later one until the con of each
+// such telegram has come. That con finds no entry when the older telegrams of its priority are confirmed before it, so
+// it ends no other object; its object stays Transmitting. Every con without an entry lowers the count, also a con of a
+// frame the stack did not send.
 void ApplicationLayer::pushSavedAsap(uint16_t asap, bool read, Priority priority)
 {
     if (asap == 0)
         return;
 
-    if (_savedAsapCount == kSavedAsapMax)
-        removeSavedAsap(0);
+    if (_savedAsapCount == kSavedAsapMax || _savedAsapLost != 0)
+    {
+        _savedAsapLost++; // at most the telegrams the data link layer holds
+        _groupRequestLost = asap;
+        return;
+    }
+    _groupRequestLost = 0;
 
     if (read)
         _savedAsapRead |= (uint16_t)(1u << _savedAsapCount); // bits at and above the count are 0 (removeSavedAsap)
@@ -488,19 +495,6 @@ void ApplicationLayer::removeSavedAsap(uint8_t index)
     _savedAsapCount--;
 }
 
-// Nothing went on the bus for this ASAP, so no confirmation will come: take it out again.
-void ApplicationLayer::dropSavedAsapWrite(uint16_t asap)
-{
-    for (uint8_t i = 0; i < _savedAsapCount; i++)
-    {
-        if (_savedAsap[i] != asap)
-            continue;
-
-        removeSavedAsap(i);
-        return;
-    }
-}
-
 // A TSAP without an entry in the address table resolves to 0, the broadcast address: no group telegram for it.
 int32_t ApplicationLayer::groupTsap(uint16_t asap)
 {
@@ -517,6 +511,14 @@ uint16_t ApplicationLayer::takeSavedAsap(uint16_t groupAddress, bool read, Prior
 {
     if (_assocTable == nullptr || _transportLayer == nullptr)
         return 0;
+
+    if (_groupRequest && _groupRequestLost != 0)
+    {
+        // within the request of a telegram without an entry: the con is that telegram's, not the newest entry's
+        const uint16_t asap = _groupRequestLost;
+        _savedAsapLost--;
+        return asap;
+    }
 
     for (uint8_t n = 0; n < _savedAsapCount; n++)
     {
@@ -546,12 +548,14 @@ uint16_t ApplicationLayer::takeSavedAsap(uint16_t groupAddress, bool read, Prior
         return asap;
     }
 
+    // no entry: the con of a telegram that got none, or of a frame the stack did not send
+    if (_savedAsapLost != 0)
+        _savedAsapLost--;
     return 0;
 }
 
 void ApplicationLayer::groupValueWriteRequest(AckType ack, uint16_t asap, Priority priority, HopCountType hopType, const SecurityControl& secCtrl, uint8_t * data, uint8_t dataLength)
 {
-    pushSavedAsap(asap, false, priority);
     groupValueSend(GroupValueWrite, ack, asap, priority, hopType, secCtrl, data, dataLength);
 }
 
@@ -580,7 +584,10 @@ void ApplicationLayer::groupValueTsapRequest(uint16_t tsap, Priority priority, c
     // Saved by its TSAP (tsap != 0, goSendOnAddress): its con takes this entry, not the one of an own GO waiting with the
     // same group address, service and priority; within the request the newest entry is this one.
     pushSavedAsap(tsap, data == nullptr, priority);
-    _savedAsapTsap |= (uint16_t)(1u << (_savedAsapCount - 1));
+    if (_groupRequestLost == 0)
+        _savedAsapTsap |= (uint16_t)(1u << (_savedAsapCount - 1));
+    else
+        _groupRequestLost = kLostTsap;
     _groupRequest = true;
     dataGroupRequest(AckRequested, NetworkLayerParameter, priority, tsap, apdu, secCtrl);
     _groupRequest = false;
@@ -1309,16 +1316,16 @@ void ApplicationLayer::groupValueSend(ApduType type, AckType ack, uint16_t asap,
     int32_t value = groupTsap(asap);
     if (value < 0)
     {
-        // Nothing goes on the bus, so no dataGroupConfirm will arrive: clear the slot the caller just
-        // filled, or the NEXT telegram's confirm is attributed to this ASAP.
-        if (type == GroupValueWrite)
-            dropSavedAsapWrite(asap);
+        // Nothing goes on the bus, so no dataGroupConfirm will arrive: a write keeps no entry, and the
+        // response slot the caller just filled is cleared, or the NEXT telegram's confirm is attributed to this ASAP.
         if (type == GroupValueResponse && _savedAsapResponse == asap)
             _savedAsapResponse = 0;
         return; // no tsap in the association table for this asap, or no group address for it
     }
 
     uint16_t tsap = (uint16_t)value;
+    if (type == GroupValueWrite)
+        pushSavedAsap(asap, false, priority);
     _groupRequest = true;
     dataGroupRequest(ack, hopType, priority, tsap, apdu, secCtrl);
     _groupRequest = false;

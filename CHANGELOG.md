@@ -25,7 +25,7 @@ Build switches of the Atlas branch. A product sets them with `-D`, except `KNX_A
 
 **Diagnostics**
 * New (`KNX_GO_DIAGNOSTICS`, not with a coupler mask): PID_OPERATION_MODE (PID 52) of the Application Program Object with the Diagnostic Mode, and PID_GO_DIAGNOSTICS (PID 66) of the Group Object Table Object (03_05_01 4.4.1, 4.8.1)
-* Fix (`KNX_GO_DIAGNOSTICS`): the L_Data.con of a 01h or 03h telegram of PID_GO_DIAGNOSTICS is no longer taken for a group object of the device that waits for its own telegram with the same group address, service and priority; before, that object ended with the result of the diagnostics telegram, and its own con was lost
+* Fix (`KNX_GO_DIAGNOSTICS`): the L_Data.con of a 01h or 03h telegram of PID_GO_DIAGNOSTICS is no longer taken for a group object of the device that waits for its own telegram with the same group address, service and priority; before, that object ended with the result of the diagnostics telegram, and its own con was lost. This also holds with 16 telegrams outstanding (see Group objects)
 
 **Management**
 * New (`KNX_NETPARAM_P2P_NEGATIVE`, which `config.h` derives for the IP interface, 07B0 with `KNX_TUNNELING`, and for the router 091A): a connectionless point-to-point `A_NetworkParameter_Read` gets the negative response of 03_03_07 3.2.6 Table 2 p.26, object_type and FFh, or FFFFh and FFh for an unknown object type; connected requests stay unanswered (p.25), the other masks ignore the request as before. In the EITT template Management 2.18 the negative responses are the lines 3216 and 3218 with Activate="no": the manufacturer states in the PIXIT that the device answers negatively, the lab then activates line 3218 in place of the positive line 3214 for the field defaults
@@ -40,6 +40,7 @@ Build switches of the Atlas branch. A product sets them with `-D`, except `KNX_A
 
 **Group objects**
 * Change: a read or write the application asks for within the stack's own send of a group object (in a callback of the loopback, of an answer, or of the object's own answer to its own read) is kept and sent next; an application that asks for a read of a group object in each update callback of that object therefore reads on and on, as it does when another device answers
+* Fix: with 16 local group reads and writes outstanding, the next one is sent without an entry for its L_Data.con, and so is every later one until the con of each such telegram has come; that group object stays Transmitting, a con within its request (refusal of the TP queue or of the S-AL) ends it. Before, the oldest entry was dropped, and its con then ended another group object with the same group address, service and priority, an acknowledged write in Error
 
 ## ec/v2.6.7-rc.2 - 2026-12-13
 

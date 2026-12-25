@@ -282,18 +282,20 @@ class ApplicationLayer
     // group objects sent in the same period, leaving the first in Transmitting for good. Matched by group
     // address, service and priority, not arrival order: the transmitter serves four priority buckets, each in
     // arrival order, so a later telegram of a higher priority leaves first.
-    static constexpr uint8_t kSavedAsapMax = 16; // a burst deeper than this drops the oldest entry: that GO stays Transmitting
+    static constexpr uint8_t kSavedAsapMax = 16; // a burst deeper than this keeps no entry for the newer telegrams: those GOs stay Transmitting
     uint16_t _savedAsap[kSavedAsapMax] = {0};
     uint16_t _savedAsapRead = 0;
 #ifdef KNX_GO_DIAGNOSTICS
     uint16_t _savedAsapTsap = 0; // bit i: entry i holds the TSAP of a GO Diagnostics 01h/03h telegram, not an ASAP
+    static constexpr uint16_t kLostTsap = 0xFFFF; // _groupRequestLost of a GO Diagnostics telegram: above every GO count, no GO takes it
 #endif
     uint32_t _savedAsapPrio = 0;
     uint8_t _savedAsapCount = 0;
+    uint8_t _savedAsapLost = 0; // telegrams handed down without an entry whose con is still to come
     bool _groupRequest = false; // within dataGroupRequest() of a local group read or write
+    uint16_t _groupRequestLost = 0; // the ASAP of the telegram last pushed if it got no entry, else 0
     void pushSavedAsap(uint16_t asap, bool read, Priority priority);
     void removeSavedAsap(uint8_t index);
-    void dropSavedAsapWrite(uint16_t asap);
     uint16_t takeSavedAsap(uint16_t groupAddress, bool read, Priority priority);
     AssociationTableObject* _assocTable = nullptr;
     BusAccessUnit& _bau;
