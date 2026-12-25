@@ -186,7 +186,7 @@ class Memory
      */
     void eraseUnrestored();
 #if KNX_NVM_RECORDS_ADDR != 0
-    /** @brief 0000h to the api word at NVM offset @p at when a start of some build takes the header there (0003h, 0002h). */
+    /** @brief 0000h to the api word at NVM offset @p at, one bit per program, when a start of some build takes the header there (0003h, 0002h). */
     void clearHeaderAt(uint32_t at);
 #endif
     void refuseOlderImage();

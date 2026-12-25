@@ -700,9 +700,15 @@ void Memory::clearHeaderAt(uint32_t at)
     popWord(api, _platform.getNonVolatileMemoryStart() + at);
     if (api != _deviceObject.apiVersion && api != kApiVersionWithoutLayoutWord)
         return;
-    uint8_t none[2] = {0x00, 0x00}; // clears bits only: the flash driver programs it without an erase
-    _platform.writeNonVolatileMemory(at, none, sizeof(none));
-    _platform.commitNonVolatileMemory();
+    // One bit per program, 0003h to 0001h to 0000h: a cut inside a program leaves no 0002h, which a start reads as an apiVersion 2
+    // header. Bits are cleared only, the flash driver programs without an erase.
+    uint8_t word[2] = {0x00, (uint8_t)(api & 0x01)};
+    for (int step = 0; step < 2; step++)
+    {
+        _platform.writeNonVolatileMemory(at, word, sizeof(word));
+        _platform.commitNonVolatileMemory();
+        word[1] = 0x00;
+    }
 }
 #endif
 
