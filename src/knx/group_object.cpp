@@ -243,7 +243,9 @@ size_t GroupObject::valueSize()
 size_t GroupObject::sizeInTelegram()
 {
     uint8_t code = lowByte(ntohs(_table->_tableData[_asap]));
-    return asapValueSize(code);
+    const size_t size = asapValueSize(code);
+    // A descriptor written while Loaded does not outgrow the value buffer sized at init (_dataLength 0 until then).
+    return _dataLength != 0 && size > _dataLength ? _dataLength : size;
 }
 
 size_t GroupObject::sizeInMemory() const
