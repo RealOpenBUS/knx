@@ -11,7 +11,7 @@
 
 #include <memory>
 
-#if defined(KNX_IS_INTERFACE) && defined(TPUART_API_LEVEL) && TPUART_API_LEVEL >= 13
+#if (defined(KNX_IS_INTERFACE) || defined(KNX_IS_ROUTER)) && defined(TPUART_API_LEVEL) && TPUART_API_LEVEL >= 13
 #define KNX_TP_TAG // a client frame is tagged at the push: the con of its echo or its drop stays off the device's layers
 #endif
 
