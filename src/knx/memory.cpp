@@ -100,7 +100,14 @@ void Memory::readMemory()
     // Of the apiVersion 3 images only the router layout right before PID 57 is migrated (takeOverBefore57()). The router
     // beta 8.2.0 (knx c4ce295) also wrote apiVersion 3 images; it was not shipped, and its images are taken over only
     // when they carry the word before PID 57.
+#if defined(KNX_NVM_RECORDS_MOVED)
+    // No build wrote an apiVersion 2 image at KNX_NVM_RECORDS_ADDR (it came after the layout word): 0002h there is refused and filled.
+    const bool legacy = _imageMoved && apiVersion == kApiVersionWithoutLayoutWord;
+#elif defined(KNX_NVM_RECORDS_GUARD)
+    const bool legacy = false; // as above
+#else
     const bool legacy = (apiVersion == kApiVersionWithoutLayoutWord);
+#endif
 
     uint16_t layoutWord = 0;
     if (!legacy)
@@ -660,14 +667,14 @@ void Memory::invalidateHeader()
 void Memory::eraseUnrestored()
 {
 #if KNX_NVM_RECORDS_ADDR != 0
-    // A cut in the fill leaves no header a start of this or another build takes over erased octets: the one this start did not
-    // read is cleared first (the refused one shadows it until then), then the refused one.
+    // One bit per program, so a cut leaves no header a start of this or another build takes over erased octets: 0002h at
+    // KNX_NVM_RECORDS_ADDR (refused by both builds) first, then the header at KNX_NVM_RECORDS_ADDR_BEFORE (0003h, 0001h, 0000h).
+    clearApiBits(KNX_NVM_RECORDS_ADDR, 0x02);
 #ifdef KNX_NVM_RECORDS_MOVED
-    clearHeaderAt(_imageMoved ? KNX_NVM_RECORDS_ADDR : KNX_NVM_RECORDS_ADDR_BEFORE);
-    clearHeaderAt(_imageMoved ? KNX_NVM_RECORDS_ADDR_BEFORE : KNX_NVM_RECORDS_ADDR);
-#else
-    clearHeaderAt(KNX_NVM_RECORDS_ADDR); // GUARD: an image at KNX_NVM_RECORDS_ADDR_BEFORE returned before the fill
+    clearApiBits(KNX_NVM_RECORDS_ADDR_BEFORE, 0x01);
+    clearApiBits(KNX_NVM_RECORDS_ADDR_BEFORE, 0x00);
 #endif
+    clearApiBits(KNX_NVM_RECORDS_ADDR, 0x00);
 #endif
 
     // through the platform, not writeMemory(): that one refuses the record window
@@ -694,21 +701,16 @@ void Memory::eraseUnrestored()
 }
 
 #if KNX_NVM_RECORDS_ADDR != 0
-void Memory::clearHeaderAt(uint32_t at)
+void Memory::clearApiBits(uint32_t at, uint8_t keep)
 {
     uint16_t api = 0;
     popWord(api, _platform.getNonVolatileMemoryStart() + at);
-    if (api != _deviceObject.apiVersion && api != kApiVersionWithoutLayoutWord)
-        return;
-    // One bit per program, 0003h to 0001h to 0000h: a cut inside a program leaves no 0002h, which a start reads as an apiVersion 2
-    // header. Bits are cleared only, the flash driver programs without an erase.
-    uint8_t word[2] = {0x00, (uint8_t)(api & 0x01)};
-    for (int step = 0; step < 2; step++)
-    {
-        _platform.writeNonVolatileMemory(at, word, sizeof(word));
-        _platform.commitNonVolatileMemory();
-        word[1] = 0x00;
-    }
+    if (api > _deviceObject.apiVersion || (api & keep) == api)
+        return; // no header, or no bit to clear: no program
+    // bits are cleared only, the flash driver programs without an erase
+    uint8_t word[2] = {0x00, (uint8_t)(api & keep)};
+    _platform.writeNonVolatileMemory(at, word, sizeof(word));
+    _platform.commitNonVolatileMemory();
 }
 #endif
 
