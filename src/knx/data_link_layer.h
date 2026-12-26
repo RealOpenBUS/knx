@@ -61,6 +61,10 @@ class DataLinkLayer
     virtual bool confirmPending() { return true; }
     /** @brief True while the frame being indicated arrived as a KNX IP ROUTING_SYSTEM_BROADCAST (0533h). */
     virtual bool indicatingIpSystemBroadcast() const { return false; }
+#ifdef KNX_IS_ROUTER
+    /** @brief The coupler routes a frame of another sender with the device IA: its con is kept off the device's layers. */
+    virtual void foreignSend(bool on) { _tunnelSend = on; }
+#endif
 
   protected:
     void frameReceived(CemiFrame& frame);

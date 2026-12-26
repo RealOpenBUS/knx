@@ -106,7 +106,7 @@ bool IpDataLinkLayer::sendFrame(CemiFrame& frame)
         const SendResult result = sendIndicationNow(packet.data(), packet.totalLength());
         if (result != RiHeld)
         {
-            dataConReceived(frame, result == RiSent);
+            dataConReceived(frame, result == RiSent, _foreignSend);
             return result == RiSent;
         }
     }
@@ -124,18 +124,20 @@ bool IpDataLinkLayer::sendFrame(CemiFrame& frame)
     {
         if (_counters != nullptr)
             _counters->incrementOverflowToIp();
-        dataConReceived(frame, false);
+        dataConReceived(frame, false, _foreignSend);
         return false;
     }
     memcpy(copy, packet.data(), packet.totalLength());
     uint8_t* dropped = nullptr;
     uint16_t droppedLen = 0;
+    bool droppedForeign = false;
     if (victim >= 0)
-        txRemove((uint8_t)victim, dropped, droppedLen);
+        droppedForeign = txRemove((uint8_t)victim, dropped, droppedLen);
     const uint8_t tail = txSlot(_txCount);
     _txQueue[tail] = copy;
     _txLen[tail] = packet.totalLength();
     _txFromTunnel[tail] = fromTunnel;
+    _txForeign[tail] = _foreignSend;
     _txRank[tail] = rank;
     _txTunnelCount += fromTunnel ? 1 : 0;
     _txCount++;
@@ -146,7 +148,7 @@ bool IpDataLinkLayer::sendFrame(CemiFrame& frame)
             _counters->incrementOverflowToIp();
         CemiFrame lost(dropped + LEN_KNXIP_HEADER, droppedLen - LEN_KNXIP_HEADER);
         castOff(lost);
-        dataConReceived(lost, false);
+        dataConReceived(lost, false, droppedForeign);
         delete[] dropped;
     }
     return true; // the L_Data.con follows when the datagram leaves or is discarded (confirmQueued())
@@ -282,11 +284,12 @@ int IpDataLinkLayer::txVictim(bool fromTunnel, uint8_t rank) const
 }
 
 // Takes the entry pos places behind the head out of the queue; the younger ones move up a place, so the order stays.
-void IpDataLinkLayer::txRemove(uint8_t pos, uint8_t*& datagram, uint16_t& len)
+bool IpDataLinkLayer::txRemove(uint8_t pos, uint8_t*& datagram, uint16_t& len)
 {
     const uint8_t at = txSlot(pos);
     datagram = _txQueue[at];
     len = _txLen[at];
+    const bool foreign = _txForeign[at];
     _txTunnelCount -= _txFromTunnel[at] ? 1 : 0;
     if (pos == 0)
     {
@@ -301,11 +304,13 @@ void IpDataLinkLayer::txRemove(uint8_t pos, uint8_t*& datagram, uint16_t& len)
             _txQueue[to] = _txQueue[from];
             _txLen[to] = _txLen[from];
             _txFromTunnel[to] = _txFromTunnel[from];
+            _txForeign[to] = _txForeign[from];
             _txRank[to] = _txRank[from];
         }
         _txQueue[txSlot((uint8_t)(_txCount - 1))] = nullptr;
     }
     _txCount--;
+    return foreign;
 }
 
 // Dequeues the entry before its L_Data.con: a frame sent from within the con finds a consistent queue.
@@ -313,9 +318,9 @@ void IpDataLinkLayer::confirmQueued(bool success, uint8_t pos)
 {
     uint8_t* datagram = nullptr;
     uint16_t len = 0;
-    txRemove(pos, datagram, len);
+    const bool foreign = txRemove(pos, datagram, len);
     CemiFrame frame(datagram + LEN_KNXIP_HEADER, len - LEN_KNXIP_HEADER);
-    dataConReceived(frame, success);
+    dataConReceived(frame, success, foreign);
     delete[] datagram;
 }
 

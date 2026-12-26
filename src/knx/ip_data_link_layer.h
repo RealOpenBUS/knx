@@ -118,6 +118,9 @@ class IpDataLinkLayer : public DataLinkLayer
 #endif
     void enabled(bool value);
     bool enabled() const;
+#ifdef KNX_IS_ROUTER
+    void foreignSend(bool on) override { _foreignSend = on; }
+#endif
 
     /** @brief Link returned: rebuild the endpoint (03_08_02 Core 4.2). false only if the rebuild failed. */
     bool networkChanged(bool afterOutage);
@@ -315,10 +318,12 @@ class IpDataLinkLayer : public DataLinkLayer
     bool _txFromTunnel[kTxQueueSize] = {false}; // entry was sent by a tunnel client
     uint8_t _txRank[kTxQueueSize] = {0};        // 0 system, 1 urgent, 2 normal, 3 low: the order of priority/FIFO (PID 71)
     uint8_t _txTunnelCount = 0;                 // entries with _txFromTunnel set
+    bool _txForeign[kTxQueueSize] = {false};    // entry was routed for another sender with the device IA (foreignSend())
+    bool _foreignSend = false;                  // set by the coupler while it routes such a frame
     uint8_t txSlot(uint8_t pos) const { return (uint8_t)((_txHead + pos) % kTxQueueSize); }
     uint8_t txNext() const;
     int txVictim(bool fromTunnel, uint8_t rank) const;
-    void txRemove(uint8_t pos, uint8_t*& datagram, uint16_t& len);
+    bool txRemove(uint8_t pos, uint8_t*& datagram, uint16_t& len); // returns _txForeign of the entry
     volatile bool _busyHold = false;  // a ROUTING_BUSY wait is running; cleared once it expired
     volatile uint32_t _busyUntil = 0; // no ROUTING_INDICATION before this time (tw + trandom); read by the TP ACK decision
     uint32_t _busyWaitEnd = 0;        // end of tw alone, for the "higher remaining time" rule

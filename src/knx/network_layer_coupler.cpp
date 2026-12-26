@@ -564,6 +564,12 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
         _segment->countRouted(interfaceIndex == kPrimaryIfIndex);
 #endif
 
+#ifdef KNX_IS_ROUTER
+    // dataConfirm() takes a con of the device IA as one of the transport layer; this frame is another sender's (a tunnel client)
+    const bool foreign = source == _deviceObj.individualAddress();
+    if (foreign)
+        _netLayerEntities[interfaceIndex].dataLinkLayer().foreignSend(true);
+#endif
 #ifdef OPENKNX_ROUTE_TRACE
     _loopGuard.routed(loopSeen, source, destination, npdu.hopCount());
     // Recorded after the send: a frame the other side refused (full queue, no memory, not ready) shows as such.
@@ -588,6 +594,10 @@ void NetworkLayerCoupler::sendMsgHopCount(AckType ack, AddressType addrType, uin
 #else
     _netLayerEntities[interfaceIndex].sendDataRequest(npdu, ack, destination, source, priority, addrType, broadcastType, doNotRepeat);
 #endif
+#endif
+#ifdef KNX_IS_ROUTER
+    if (foreign)
+        _netLayerEntities[interfaceIndex].dataLinkLayer().foreignSend(false);
 #endif
 }
 
