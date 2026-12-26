@@ -11,6 +11,10 @@
 
 #include <memory>
 
+#if defined(KNX_IS_INTERFACE) && defined(TPUART_API_LEVEL) && TPUART_API_LEVEL >= 13
+#define KNX_TP_TAG // a client frame is tagged at the push: the con of its echo or its drop stays off the device's layers
+#endif
+
 #if defined(KNX_LTE_ROUTING) && (!defined(TPUART_API_LEVEL) || TPUART_API_LEVEL < 11)
 #error "KNX_LTE_ROUTING needs TPUart API level 11: the LTE router decides the acknowledge with the EFF"
 #endif
@@ -38,7 +42,11 @@ bool TpUartDataLinkLayer::sendFrame(CemiFrame &cemiFrame)
 
 #if defined(TPUART_API_LEVEL) && TPUART_API_LEVEL >= 5
     // TPUart copies the octets into one heap block of its own and decides every refusal before allocating.
+#ifdef KNX_TP_TAG
+    const TPUart::TxPush result = _tpuart.pushTransmitQueue((const char *)tpData, tpLen, _tunnelSend);
+#else
     const TPUart::TxPush result = _tpuart.pushTransmitQueue((const char *)tpData, tpLen);
+#endif
     if (result == TPUart::TxPush::Queued)
         return true; // PID 75 is counted on the positive L_Data.con in processRxFrame() (03_08_03 2.5.26)
 
@@ -311,7 +319,11 @@ void TpUartDataLinkLayer::processDroppedFrame(TPUart::Frame &tpFrame)
     if (overflow)
         castOff(cemiFrame);
 #endif
+#ifdef KNX_TP_TAG
+    dataConReceived(cemiFrame, false, tpFrame.isTagged());
+#else
     dataConReceived(cemiFrame, false);
+#endif
 }
 
 void TpUartDataLinkLayer::initialize()
@@ -589,7 +601,11 @@ void TpUartDataLinkLayer::processRxFrame(TPUart::Frame &tpFrame)
             else
                 _counters->incrementUnconfirmedToKnx(cemiFrame.addressType() == GroupAddress);
         }
+#ifdef KNX_TP_TAG
+        dataConReceived(cemiFrame, acked, tpFrame.isTagged());
+#else
         dataConReceived(cemiFrame, acked);
+#endif
         return;
     }
 

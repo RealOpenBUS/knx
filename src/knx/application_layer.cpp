@@ -461,7 +461,7 @@ void ApplicationLayer::groupValueReadResponse(AckType ack, uint16_t asap, Priori
 // A full ring keeps its entries: the new telegram goes without one, and so does every later one until the con of each
 // such telegram has come. That con finds no entry when the older telegrams of its priority are confirmed before it, so
 // it ends no other object; its object stays Transmitting. Every con without an entry lowers the count, also a con of a
-// frame the stack did not send.
+// frame the stack did not send; the IP interface keeps the con of a client frame off (DataLinkLayer::dataConReceived()).
 void ApplicationLayer::pushSavedAsap(uint16_t asap, bool read, Priority priority)
 {
     if (asap == 0)

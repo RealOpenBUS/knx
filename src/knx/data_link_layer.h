@@ -64,7 +64,8 @@ class DataLinkLayer
 
   protected:
     void frameReceived(CemiFrame& frame);
-    void dataConReceived(CemiFrame& frame, bool success);
+    /** @brief tunnel: the con of a frame a tunnel client sent (KNX_IS_INTERFACE: kept off the device's layers). */
+    void dataConReceived(CemiFrame& frame, bool success, bool tunnel = false);
     bool sendTelegram(NPDU& npdu, AckType ack, uint16_t destinationAddr, AddressType addrType, uint16_t sourceAddr, FrameFormat format, Priority priority, SystemBroadcast systemBroadcast, bool doNotRepeat = false);
     virtual bool sendFrame(CemiFrame& frame) = 0;
     /** @brief True to refuse a tunnelled frame with a negative L_Data.con before it is processed or forwarded. */
@@ -76,6 +77,9 @@ class DataLinkLayer
     BusAccessUnit& _bau;
 #ifdef USE_CEMI_SERVER
     CemiServer* _cemiServer;
+#endif
+#ifdef KNX_IS_INTERFACE
+    bool _tunnelSend = false; // dataRequestFromTunnel() hands a client frame to sendFrame()
 #endif
 #ifdef KNX_ACTIVITYCALLBACK
     uint8_t _netIndex = 0;

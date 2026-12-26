@@ -116,7 +116,13 @@ void DataLinkLayer::dataRequestFromTunnel(CemiFrame& frame)
 #endif
 
     // Send to KNX medium; the L_Data.con is emitted from dataConReceived() with the real TP result
+#ifdef KNX_IS_INTERFACE
+    _tunnelSend = true; // a con within the call is the one of the client frame
+#endif
     sendFrame(frame);
+#ifdef KNX_IS_INTERFACE
+    _tunnelSend = false;
+#endif
 }
 #endif
 
@@ -135,8 +141,9 @@ bool DataLinkLayer::systemBroadcastRequest(AckType ack, FrameFormat format, Prio
     return sendTelegram(npdu, ack, 0, GroupAddress, sourceAddr, format, priority, SysBroadcast, doNotRepeat);
 }
 
-void DataLinkLayer::dataConReceived(CemiFrame& frame, bool success)
+void DataLinkLayer::dataConReceived(CemiFrame& frame, bool success, bool tunnel)
 {
+    (void)tunnel;
     MessageCode backupMsgCode = frame.messageCode();
     frame.messageCode(L_data_con);
     frame.confirm(success ? ConfirmNoError : ConfirmError);
@@ -171,9 +178,9 @@ void DataLinkLayer::dataConReceived(CemiFrame& frame, bool success)
 #ifdef KNX_IS_INTERFACE
     // The device's layers send with its current own address (NetworkLayerDevice). Another source is a tunnel closed since
     // its request, a client's own source without an unconfirmed request, or a frame of the device from before a PA change:
-    // all dropped.
+    // all dropped, as is a client frame with the device IA (tunnel, or within dataRequestFromTunnel()).
     // The coupler needs these cons for routed frames, hence the interface only.
-    if (source != _deviceObject.individualAddress())
+    if (source != _deviceObject.individualAddress() || tunnel || _tunnelSend)
     {
         frame.messageCode(backupMsgCode);
         return;
