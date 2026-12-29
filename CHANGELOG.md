@@ -1,5 +1,9 @@
 # Changelog
 
+## Not released
+
+* New: `KNX_MEDIUM_RUNTIME` - one ESP32 firmware for TP, LAN and WiFi: `Bau57B0` is built with both data link layers and `selectMedium()` picks one at the start, see README. Without the flag nothing changes
+
 
 ## ec/v2.6.0-beta.4 - 2026-11-15
 

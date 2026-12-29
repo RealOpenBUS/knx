@@ -11,7 +11,19 @@
 //     #pragma warn "KNX_SERIAL not defined, using Serial1"
 // #endif
  
-#ifdef KNX_IP_LAN
+#ifdef KNX_MEDIUM_RUNTIME
+    #include "ETH.h"
+    #include "knx/knx_medium.h"
+    #include <esp_mac.h>
+    #include <WiFi.h>
+/** @brief Interface of the detected medium. On TP no interface runs, WiFi.STA then reports address 0. */
+static NetworkInterface& knxNetif()
+{
+    if (knxMedium == KnxMedium::Lan) return ETH;
+    return WiFi.STA;
+}
+    #define KNX_NETIF knxNetif()
+#elif defined(KNX_IP_LAN)
     #include "ETH.h"
     #define KNX_NETIF ETH
 #else // KNX_IP_WIFI
@@ -31,14 +43,17 @@ Esp32Platform::Esp32Platform(TPUart::Interface::Abstract* interface) : ArduinoPl
 // Without a client link the device runs its own AP: report the AP address (device is the gateway, /24).
 static bool apOnly()
 {
-    return (uint32_t)KNX_NETIF.localIP() == 0 && (uint32_t)KNX_NETIF.softAPIP() != 0;
+#ifdef KNX_MEDIUM_RUNTIME
+    if (knxMedium != KnxMedium::Wifi) return false;
+#endif
+    return (uint32_t)WiFi.localIP() == 0 && (uint32_t)WiFi.softAPIP() != 0;
 }
 #endif
 
 uint32_t Esp32Platform::currentIpAddress()
 {
 #ifdef KNX_IP_WIFI
-    if (apOnly()) return KNX_NETIF.softAPIP();
+    if (apOnly()) return WiFi.softAPIP();
 #endif
     return KNX_NETIF.localIP();
 }
@@ -61,6 +76,13 @@ uint32_t Esp32Platform::currentDefaultGateway()
 
 void Esp32Platform::macAddress(uint8_t * addr)
 {
+#ifdef KNX_MEDIUM_RUNTIME
+    if (knxMedium == KnxMedium::Tp)
+    {
+        esp_read_mac(addr, ESP_MAC_WIFI_STA); // no interface is started, it would leave addr unwritten
+        return;
+    }
+#endif
     KNX_NETIF.macAddress(addr);
 }
 
@@ -217,7 +239,9 @@ void Esp32Platform::removeRoutingSocket()
 
 bool Esp32Platform::setupMultiCast(uint32_t addr, uint16_t port)
 {
-#ifdef KNX_IP_LAN
+#ifdef KNX_MEDIUM_RUNTIME
+    esp_netif_t* check = esp_netif_get_handle_from_ifkey(knxMedium == KnxMedium::Lan ? "ETH_DEF" : "WIFI_STA_DEF");
+#elif defined(KNX_IP_LAN)
     esp_netif_t* check = esp_netif_get_handle_from_ifkey("ETH_DEF");
 #else
     esp_netif_t* check = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
@@ -297,7 +321,9 @@ uint32_t Esp32Platform::lastMulticastDestination()
 // Never called here: multiCastSecondaryIsolated() returns false, since SO_REUSE_RXTOALL also hands the group to the routing socket.
 bool Esp32Platform::setupMultiCastSecondary(uint32_t addr, uint16_t port)
 {
-#ifdef KNX_IP_LAN
+#ifdef KNX_MEDIUM_RUNTIME
+    esp_netif_t* check = esp_netif_get_handle_from_ifkey(knxMedium == KnxMedium::Lan ? "ETH_DEF" : "WIFI_STA_DEF");
+#elif defined(KNX_IP_LAN)
     esp_netif_t* check = esp_netif_get_handle_from_ifkey("ETH_DEF");
 #else
     esp_netif_t* check = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");

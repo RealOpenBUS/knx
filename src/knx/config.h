@@ -69,6 +69,9 @@
 
 #elif MASK_VERSION == 0x57B0
 #define USE_IP
+#ifdef KNX_MEDIUM_RUNTIME
+#define USE_TP // both data link layers are built, Bau57B0::selectMedium() picks one at the start
+#endif
 #define KNX_IS_IPDEVICE
 #define KNX_DEVICE_TYPE "IP"
 
@@ -300,6 +303,8 @@
 // units that see the knx facade (it references knx.bau()); undefined on an IP-only device (no TP).
 #if defined(KNX_IS_ROUTER)
 #define KNX_TP_DLL (knx.bau().getSecondaryDataLinkLayer())
+#elif defined(KNX_MEDIUM_RUNTIME)
+#define KNX_TP_DLL (knx.bau().getTpDataLinkLayer()) // nullptr unless TP is selected
 #elif defined(KNX_HAS_TP)
 #define KNX_TP_DLL (knx.bau().getDataLinkLayer())
 #endif
@@ -324,6 +329,10 @@
 // the real bus for tests on a bus. Can also be set alone with -D KNX_BUS_MOCK.
 #if defined(OPENBUS_ETS_MOCK) && !defined(OPENBUS_ETS_MOCK_REAL_BUS) && !defined(KNX_BUS_MOCK)
     #define KNX_BUS_MOCK
+#endif
+
+#if defined(KNX_MEDIUM_RUNTIME) && (MASK_VERSION != 0x57B0 || !defined(ARDUINO_ARCH_ESP32) || !defined(KNX_IP_LAN) || !defined(KNX_IP_WIFI))
+    #error "KNX_MEDIUM_RUNTIME needs an ESP32, MASK_VERSION 0x57B0, KNX_IP_LAN and KNX_IP_WIFI"
 #endif
 
 #if defined(OPENBUS_HW_BUSMON) && !defined(KNX_TUNNELING)
