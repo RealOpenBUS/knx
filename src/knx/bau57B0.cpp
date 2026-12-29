@@ -13,6 +13,9 @@ Bau57B0::Bau57B0(Platform& platform)
       _ipParameters(_deviceObj, platform),
       _dlLayer(_deviceObj, _ipParameters, _netLayer.getInterface(), _platform, *this, (DataLinkLayerCallbacks*) this),
       DataLinkLayerCallbacks()
+#ifdef KNX_MEDIUM_RUNTIME
+      , _tpLayer(_deviceObj, _netLayer.getInterface(), _platform, *this, (ITpUartCallBacks&) *this, (DataLinkLayerCallbacks*) this)
+#endif
 #ifdef USE_CEMI_SERVER
       ,
       _cemiServer(*this)
@@ -97,13 +100,49 @@ void Bau57B0::doMasterReset(EraseCode eraseCode, uint8_t channel)
     _ipParameters.masterReset(eraseCode, channel);
 }
 
+#ifdef KNX_MEDIUM_RUNTIME
+void Bau57B0::selectMedium(KnxMedium medium)
+{
+    knxMedium = medium;
+    const bool tp = medium == KnxMedium::Tp;
+    if (tp)
+        _netLayer.getInterface().dataLinkLayer(_tpLayer);
+    else
+        _netLayer.getInterface().dataLinkLayer(_dlLayer);
+    _deviceObj.maskVersion(tp ? 0x07B0 : 0x57B0);
+}
+
+TpUartDataLinkLayer* Bau57B0::getTpDataLinkLayer()
+{
+    return knxMedium == KnxMedium::Tp ? &_tpLayer : nullptr;
+}
+
+// As Bau07B0::isAckRequired()
+TPAckType Bau57B0::isAckRequired(uint16_t address, bool isGrpAddr)
+{
+    if (isGrpAddr)
+        return (address == 0 || _addrTable.contains(address)) ? TPAckType::AckReqAck : TPAckType::AckReqNone;
+    return address == _deviceObj.individualAddress() ? TPAckType::AckReqAck : TPAckType::AckReqNone;
+}
+#endif
+
 bool Bau57B0::enabled()
 {
+#ifdef KNX_MEDIUM_RUNTIME
+    if (knxMedium == KnxMedium::Tp) return _tpLayer.enabled();
+#endif
     return _dlLayer.enabled();
 }
 
 void Bau57B0::enabled(bool value)
 {
+#ifdef KNX_MEDIUM_RUNTIME
+    if (knxMedium == KnxMedium::Tp)
+    {
+        _tpLayer.enabled(value);
+        return;
+    }
+#endif
     _dlLayer.enabled(value);
 }
 
@@ -116,6 +155,11 @@ bool Bau57B0::networkChanged(bool afterOutage)
 
 void Bau57B0::loop()
 {
+#ifdef KNX_MEDIUM_RUNTIME
+    if (knxMedium == KnxMedium::Tp)
+        _tpLayer.loop();
+    else
+#endif
     _dlLayer.loop();
     BauSystemBDevice::loop();
 #ifdef USE_CEMI_SERVER

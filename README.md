@@ -117,6 +117,7 @@ it).
 | Flag | Default | Effect |
 | --- | --- | --- |
 | `MASK_VERSION` | unset — build error if missing (`config.h`) | Selects the device/coupler profile and derives the enabled media. `0x07B0`=TP device, `0x27B0`=RF device, `0x57B0`=IP device, `0x091A`=IP/TP coupler, `0x2920`=TP/RF coupler. Compared throughout via `#if MASK_VERSION == ...` (`config.h`, `knx_facade.h`, many BAU/IP files). |
+| `KNX_MEDIUM_RUNTIME` | unset | ESP32 with `MASK_VERSION=0x57B0`, `KNX_IP_LAN` and `KNX_IP_WIFI`: `Bau57B0` holds the IP and the TP-UART data link layer; the product calls `Bau57B0::selectMedium()` once, before `readMemory()` and `start()`. Mask 07B0 on TP, 57B0 on LAN and WiFi. The memory layout is that of the 57B0 build on every medium, so the ETS configuration survives a change of the medium; PID 16 and 52 of the device object stay hidden on TP. |
 | `USE_TP` | auto-set by `MASK_VERSION` (`config.h`) | Compiles the TP-UART data link layer (`tpuart_data_link_layer.cpp`). |
 | `USE_IP` | auto-set by `MASK_VERSION` (`config.h`) | Compiles the IP data link layer and all KNXnet/IP frame classes (`ip_data_link_layer.*`, `knx_ip_*`). |
 | `USE_RF` | auto-set by `MASK_VERSION` (`config.h`) | Compiles the RF data link layer and CC1101 physical layer (`rf_data_link_layer.*`, `rf_physical_layer_cc1101.*`). |
