@@ -1,3 +1,8 @@
+/**
+ * @copyright   Copyright (c) 2019-2025, Ing-Dom, Thomas Kunze and contributors
+ *              Copyright (c) 2026, Erkan Çolak (erkan@colak.de)
+ *              (Licensed under GNU GPL v3.0, additional terms for the parts by Erkan Çolak in NOTICE)
+ */
 #include "knx_ip_search_response_extended.h"
 #include "service_families.h"
 #if KNX_SERVICE_FAMILY_CORE >= 2

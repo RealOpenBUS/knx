@@ -1,3 +1,8 @@
+/**
+ * @copyright   Copyright (c) 2019-2025, SirSydom, Marco Scholl, Ing-Dom, Thomas Kunze and contributors
+ *              Copyright (c) 2026, Erkan Çolak (erkan@colak.de)
+ *              (Licensed under GNU GPL v3.0, additional terms for the parts by Erkan Çolak in NOTICE)
+ */
 #include "platform.h"
 
 #include "bits.h"

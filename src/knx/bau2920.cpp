@@ -1,3 +1,8 @@
+/**
+ * @copyright   Copyright (c) 2018-2024, nanosonde, Thomas Kunze, Marco Scholl and contributors
+ *              Copyright (c) 2026, Erkan Çolak (erkan@colak.de)
+ *              (Licensed under GNU GPL v3.0, additional terms for the parts by Erkan Çolak in NOTICE)
+ */
 #include "config.h"
 #if MASK_VERSION == 0x2920
 

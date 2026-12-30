@@ -1,3 +1,8 @@
+/**
+ * @copyright   Copyright (c) 2018-2025, Ing-Dom, nanosonde, Thomas Kunze and contributors
+ *              Copyright (c) 2026, Erkan Çolak (erkan@colak.de)
+ *              (Licensed under GNU GPL v3.0, additional terms for the parts by Erkan Çolak in NOTICE)
+ */
 #include "data_link_layer.h"
 #ifdef KNX_SEGMENT_COUPLER
 #include "network_layer_coupler.h"

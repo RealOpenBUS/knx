@@ -1,3 +1,7 @@
+/**
+ * @copyright   Copyright (c) 2026, Erkan Çolak (erkan@colak.de)
+ *              (Licensed under GNU GPL v3.0, additional terms in NOTICE)
+ */
 #pragma once
 
 // Routing diagnostics for a coupler: the last decisions as a list, plus a long-running count per

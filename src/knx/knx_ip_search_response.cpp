@@ -1,3 +1,8 @@
+/**
+ * @copyright   Copyright (c) 2019-2024, Thomas Kunze, Ing-Dom and contributors
+ *              Copyright (c) 2026, Erkan Çolak (erkan@colak.de)
+ *              (Licensed under GNU GPL v3.0, additional terms for the parts by Erkan Çolak in NOTICE)
+ */
 #include "knx_ip_search_response.h"
 #ifdef USE_IP
 

@@ -1,3 +1,8 @@
+/**
+ * @copyright   Copyright (c) 2019-2023, Thomas Kunze and contributors
+ *              Copyright (c) 2026, Erkan Çolak (erkan@colak.de)
+ *              (Licensed under GNU GPL v3.0, additional terms for the parts by Erkan Çolak in NOTICE)
+ */
 #pragma once
 
 #include "cemi_frame.h"

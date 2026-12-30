@@ -1,3 +1,8 @@
+/**
+ * @copyright   Copyright (c) 2018-2020, nanosonde, Thomas Kunze
+ *              Copyright (c) 2026, Erkan Çolak (erkan@colak.de)
+ *              (Licensed under GNU GPL v3.0, additional terms for the parts by Erkan Çolak in NOTICE)
+ */
 #include "network_layer.h"
 #include "device_object.h"
 #include "data_link_layer.h"

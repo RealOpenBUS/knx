@@ -1,3 +1,8 @@
+/**
+ * @copyright   Copyright (c) 2021-2025, SirSydom, Ing-Dom, Marco Scholl and contributors
+ *              Copyright (c) 2026, Erkan Çolak (erkan@colak.de)
+ *              (Licensed under GNU GPL v3.0, additional terms for the parts by Erkan Çolak in NOTICE)
+ */
 #pragma once
 
 #include "arduino_platform.h"

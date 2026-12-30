@@ -1,3 +1,7 @@
+/**
+ * @copyright   Copyright (c) 2026, Erkan Çolak (erkan@colak.de)
+ *              (Licensed under GNU GPL v3.0, additional terms in NOTICE)
+ */
 #include "secure_counter_storage.h"
 #if defined(KNX_IP_SECURE) || defined(USE_DATASECURE)
 

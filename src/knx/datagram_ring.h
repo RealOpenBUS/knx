@@ -2,7 +2,7 @@
  * @file        datagram_ring.h
  * @brief       Single-producer single-consumer byte ring of received datagrams with their sender
  * @copyright   Copyright (c) 2026, Erkan Çolak (erkan@colak.de)
- *              Licensed under GNU GPL v3.0
+ *              (Licensed under GNU GPL v3.0, additional terms in NOTICE)
  */
 #pragma once
 

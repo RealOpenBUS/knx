@@ -1,3 +1,8 @@
+/**
+ * @copyright   Copyright (c) 2018-2023, Thomas Kunze, OutOfSync1, croghostrider and contributors
+ *              Copyright (c) 2026, Erkan Çolak (erkan@colak.de)
+ *              (Licensed under GNU GPL v3.0, additional terms for the parts by Erkan Çolak in NOTICE)
+ */
 #ifdef ARDUINO_ARCH_ESP8266
 #include "arduino_platform.h"
 #include <ESP8266WiFi.h>

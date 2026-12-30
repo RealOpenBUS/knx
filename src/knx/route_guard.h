@@ -1,3 +1,7 @@
+/**
+ * @copyright   Copyright (c) 2026, Erkan Çolak (erkan@colak.de)
+ *              (Licensed under GNU GPL v3.0, additional terms in NOTICE)
+ */
 #pragma once
 
 // Routing loop detection of a coupler. Like route_trace.h it exists only with OPENKNX_ROUTE_TRACE, which no

@@ -1,3 +1,7 @@
+/**
+ * @copyright   Copyright (c) 2026, Erkan Çolak (erkan@colak.de)
+ *              (Licensed under GNU GPL v3.0, additional terms in NOTICE)
+ */
 #include "knx_ip_secure_routing.h"
 #if defined(USE_IP) && defined(KNX_IP_SECURE) && defined(KNX_IP_SECURE_ROUTING) && defined(KNX_CRYPTO_AVAILABLE)
 

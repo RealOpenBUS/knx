@@ -1,3 +1,7 @@
+/**
+ * @copyright   Copyright (c) 2026, Erkan Çolak (erkan@colak.de)
+ *              (Licensed under GNU GPL v3.0, additional terms in NOTICE)
+ */
 #pragma once
 // KNXnet/IP over TCP (03_08_02 Core 8.4.3). Off unless the build sets KNX_TCP; TCP is optional (Core 8.4.1 p.43).
 // Kept apart from config.h so platform.h can read it without MASK_VERSION.

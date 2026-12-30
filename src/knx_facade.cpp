@@ -1,3 +1,8 @@
+/**
+ * @copyright   Copyright (c) 2018-2023, nanosonde, rueckix, Dennis Fleurbaaij, Thomas Kunze, SirSydom, Waldemar Porscha and contributors
+ *              Copyright (c) 2026, Erkan Çolak (erkan@colak.de)
+ *              (Licensed under GNU GPL v3.0, additional terms for the parts by Erkan Çolak in NOTICE)
+ */
 #include "knx_facade.h"
 
 #include "knx/bits.h"

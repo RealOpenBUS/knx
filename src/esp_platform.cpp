@@ -1,3 +1,8 @@
+/**
+ * @copyright   Copyright (c) 2018-2023, Thomas Kunze, croghostrider, Matthias B, OutOfSync1 and contributors
+ *              Copyright (c) 2026, Erkan Çolak (erkan@colak.de)
+ *              (Licensed under GNU GPL v3.0, additional terms for the parts by Erkan Çolak in NOTICE)
+ */
 #include "esp_platform.h"
 
 #ifdef ARDUINO_ARCH_ESP8266

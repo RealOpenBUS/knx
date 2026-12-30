@@ -1,3 +1,8 @@
+/**
+ * @copyright   Copyright (c) 2018-2025, nanosonde, Ing-Dom and contributors
+ *              Copyright (c) 2026, Erkan Çolak (erkan@colak.de)
+ *              (Licensed under GNU GPL v3.0, additional terms for the parts by Erkan Çolak in NOTICE)
+ */
 #include "network_layer_coupler.h"
 #include "application_program_object.h"
 #include "data_link_layer.h"

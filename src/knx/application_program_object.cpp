@@ -1,3 +1,8 @@
+/**
+ * @copyright   Copyright (c) 2018-2024, Thomas Kunze, OutOfSync1, ali esmaeilpour and contributors
+ *              Copyright (c) 2026, Erkan Çolak (erkan@colak.de)
+ *              (Licensed under GNU GPL v3.0, additional terms for the parts by Erkan Çolak in NOTICE)
+ */
 #include "application_program_object.h"
 #include "bits.h"
 #include "data_property.h"

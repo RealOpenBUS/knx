@@ -1,3 +1,8 @@
+/**
+ * @copyright   Copyright (c) 2018-2022, Thomas Kunze, Waldemar Porscha
+ *              Copyright (c) 2026, Erkan Çolak (erkan@colak.de)
+ *              (Licensed under GNU GPL v3.0, additional terms for the parts by Erkan Çolak in NOTICE)
+ */
 #include <cstring>
 
 #include "address_table_object.h"

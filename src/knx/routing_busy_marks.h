@@ -2,7 +2,7 @@
  * @file        routing_busy_marks.h
  * @brief       ROUTING_BUSY datagrams in a DatagramRing: sequence number of the last one, arrival time of the last four
  * @copyright   Copyright (c) 2026, Erkan Çolak (erkan@colak.de)
- *              Licensed under GNU GPL v3.0
+ *              (Licensed under GNU GPL v3.0, additional terms in NOTICE)
  */
 #pragma once
 

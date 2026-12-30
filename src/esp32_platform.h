@@ -1,3 +1,8 @@
+/**
+ * @copyright   Copyright (c) 2019-2025, Fabian Schmieder, Ing-Dom, Thomas Kunze and contributors
+ *              Copyright (c) 2026, Erkan Çolak (erkan@colak.de)
+ *              (Licensed under GNU GPL v3.0, additional terms for the parts by Erkan Çolak in NOTICE)
+ */
 #ifdef ARDUINO_ARCH_ESP32
 #include "arduino_platform.h"
 #include "TPUart/Interface/Abstract.h"

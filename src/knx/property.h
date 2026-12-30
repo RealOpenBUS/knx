@@ -2,6 +2,8 @@
  *  property_types.h - BCU 2 property types of EIB objects.
  *
  *  Copyright (c) 2014 Stefan Taferner <stefan.taferner@gmx.at>
+ *  Copyright (c) 2018-2020 Thomas Kunze, nanosonde and contributors
+ *  Copyright (c) 2026 Erkan Çolak (erkan@colak.de), additional terms for these parts in NOTICE
  *
  *  This program is free software; you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License version 3 as
