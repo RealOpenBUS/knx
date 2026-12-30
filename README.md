@@ -17,8 +17,20 @@ This projects provides a knx-device stack for arduino (ESP32 and RP2040).
 It implements most of System-B specification and can be configured with ETS.
 The necessary knxprod-files can be generated with the [Kaenx-Creator](https://github.com/OpenKNX/Kaenx-Creator) tool.
 
+## Goal
+
+The Atlas project, started by Erkan Çolak, prepares this stack for certification by the KNX Association: an
+open source KNX stack, checked clause by clause against the KNX specifications, that other projects can use as
+a reference for their own KNX devices.
+
+**Status: in preparation.** The stack is not certified, and nothing in this repository is a statement of the KNX
+Association. The test suites are in
+[OAM-IP-Interface](https://github.com/RealOpenBUS/OAM-IP-Interface) under
+`scripts/Test/host`; each case names the clause it checks.
+
 ## Contents
 
+- [Goal](#goal)
 - [Usage](#usage)
 - [Changelog](#changelog)
 - [Architecture overview](#architecture-overview)
