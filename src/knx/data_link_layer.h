@@ -83,7 +83,7 @@ class DataLinkLayer
     CemiServer* _cemiServer;
 #endif
 #if defined(KNX_IS_INTERFACE) || defined(KNX_IS_ROUTER)
-    bool _tunnelSend = false; // dataRequestFromTunnel() hands a client frame to sendFrame()
+    bool _tunnelSend = false; // a client frame, or a routed one with the device IA (router), is handed to sendFrame()
 #endif
 #ifdef KNX_ACTIVITYCALLBACK
     uint8_t _netIndex = 0;

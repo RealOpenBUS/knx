@@ -320,7 +320,10 @@ void TpUartDataLinkLayer::processDroppedFrame(TPUart::Frame &tpFrame)
         castOff(cemiFrame);
 #endif
 #ifdef KNX_TP_TAG
+    const bool tunnelSend = _tunnelSend; // a frame queued with it set may cast off an own one: only the tag of the dropped frame counts
+    _tunnelSend = false;
     dataConReceived(cemiFrame, false, tpFrame.isTagged());
+    _tunnelSend = tunnelSend;
 #else
     dataConReceived(cemiFrame, false);
 #endif

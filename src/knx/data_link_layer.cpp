@@ -117,7 +117,7 @@ void DataLinkLayer::dataRequestFromTunnel(CemiFrame& frame)
 
     // Send to KNX medium; the L_Data.con is emitted from dataConReceived() with the real TP result
 #if defined(KNX_IS_INTERFACE) || defined(KNX_IS_ROUTER)
-    _tunnelSend = true; // a con within the call is the one of the client frame
+    _tunnelSend = true; // a refusal within the call is the con of the client frame
 #endif
     sendFrame(frame);
 #if defined(KNX_IS_INTERFACE) || defined(KNX_IS_ROUTER)
@@ -187,8 +187,8 @@ void DataLinkLayer::dataConReceived(CemiFrame& frame, bool success, bool tunnel)
     }
 #endif
 #ifdef KNX_IS_ROUTER
-    // The coupler takes a con of the device IA as one of its transport layer: a client frame with the device IA moved its
-    // state machine (a refused T_Connect closed the own CONNECTING one). Routed frames carry another source.
+    // The coupler takes a con of the device IA as one of its transport layer: a client frame with the device IA would move its
+    // state machine (a refused T_Connect closes the own CONNECTING one), as would a routed frame with the device IA (foreignSend()).
     if (tunnel || _tunnelSend)
     {
         frame.messageCode(backupMsgCode);
