@@ -1,0 +1,18 @@
+knx - KNX device stack
+Copyright (c) 2026 Erkan Çolak (main developer; see the copyright lines in the source files).
+Copyright (c) 2018-2026 Thomas Kunze (thelsing), nanosonde and contributors (original stack and its later changes).
+
+This program is licensed under the GNU General Public License v3.0 (see LICENSE), with the following
+additional terms under section 7 of that license. They apply only to the parts authored by Erkan Çolak
+(marked by the copyright lines in the source files). They do not apply to the parts of the other authors.
+
+1. Author attribution (section 7(b)): every copy and every modified version, in source or object form,
+   including firmware delivered on a device, must preserve the author attribution "Erkan Çolak", the
+   copyright notices in the source files and this NOTICE file.
+2. Legal notices (section 7(b)): the attribution "knx stack, parts (c) 2026 Erkan Çolak - GNU GPL v3.0 -
+   no warranty" must be preserved. It must be kept wherever a version shows it (for example a boot log,
+   a console or a web page) and must be included in the Appropriate Legal Notices (section 5(d)) of
+   every version that shows such notices. Modified versions may add their own names but must not
+   remove or hide this attribution.
+3. Modified versions (section 7(c)): a modified version must be marked as changed and must not be
+   presented as the original version by Erkan Çolak.

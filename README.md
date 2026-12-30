@@ -1,6 +1,17 @@
 # knx
 
-This is a fork of the [thelsing/knx](https://github.com/thelsing/knx) stack from [Thomas Kunze](https://github.com/thelsing) for and by the [OpenKNX Team](https://github.com/OpenKNX).
+**Author:** [Erkan Çolak](mailto:erkan@colak.de), main developer of this stack and author of the largest share of its code (about 47 % of the lines in `src`, December 2026).
+
+Based on [thelsing/knx](https://github.com/thelsing/knx) by [Thomas Kunze](https://github.com/thelsing), with contributions by nanosonde, Ing-Dom, Marco Scholl and others (see [Authors](#authors)).
+
+Work by Erkan Çolak since June 2026 includes:
+
+- KNXnet/IP Secure: secure sessions, wrapper and secure routing
+- KNXnet/IP tunnelling server, extended: tunnel addresses and access, tunnelling features
+- KNX/IP router: coupler, LTE routing table, security proxy
+- KNX Data Secure: extensions of the secure application layer, storage of the sequence counters
+- TP data link layer with busmonitor, NVM records, group object status
+- corrections against the KNX specification
 
 This projects provides a knx-device stack for arduino (ESP32 and RP2040).
 It implements most of System-B specification and can be configured with ETS.
@@ -188,3 +199,19 @@ SEARCH/DESCRIPTION responses (used e.g. as `serviceVersion(...)`).
 | `KNX_NO_DEFAULT_UART` | unset by default (`config.h:77`) | Arduino platforms: do not allocate the default UART; the UART must be provided via `ArduinoPlatform::knxUart`. Avoids RX/TX buffer allocation for unused serial lines. |
 | `KNX_NO_STRTOx_CONVERSION` | unset by default (`config.h:70`) | Skips `KNXValue(const char*)` → numeric conversion (avoids the expensive `strtod`) in `knx_value.cpp`. |
 | `NO_KNX_CONFIG` | unset by default (`config.h:3`) | Skips the whole default `config.h` body so the project can supply every define itself. |
+
+## License
+
+Copyright (c) 2026 Erkan Çolak; copyright (c) 2018-2026 Thomas Kunze, nanosonde, Ing-Dom and contributors. Licensed under the GNU General Public License v3.0, see [LICENSE](LICENSE).
+Additional terms under GPL v3 section 7 for the parts by Erkan Çolak: see [NOTICE](NOTICE).
+The stack is based on [thelsing/knx](https://github.com/thelsing/knx) by Thomas Kunze.
+
+## Authors
+
+- **Erkan Çolak** (main developer): KNXnet/IP Secure (`knx_ip_secure_*`), `security_proxy.*`, `secure_counter_storage.*`, `lte_routing_table_object.*`, the tunnelling server (`ip_tunnel_*`), and the larger part of `bau091A.*`, `bau_systemB.cpp`, `tpuart_data_link_layer.cpp`, `memory.cpp` and `network_layer_coupler.cpp`
+- **Thomas Kunze**: mainly `src/knx/dptconvert.cpp`, `src/knx/transport_layer.cpp`, `src/knx/application_layer.cpp`, `src/knx/knx_value.cpp`
+- **nanosonde**: mainly `src/knx/secure_application_layer.cpp`, `src/knx/rf_physical_layer_cc1101.cpp`, `src/knx/usb_tunnel_interface.cpp`
+- **Ing-Dom**: mainly `src/knx/ip_tunnel_server.cpp`, `src/knx/network_layer_coupler.cpp`, `src/knx/ip_data_link_layer.cpp`, `src/knx/knx_ip_search_response_extended.cpp`
+- **Marco Scholl**: mainly `src/knx/tp_frame.h`, `src/knx/tpuart_data_link_layer.*`
+- `src/knx/aes.*`: tiny-AES-c by kokke and contributors
+- Further contributors: see the git history.

@@ -5,6 +5,10 @@
     "homepage": "https://openknx.de",
     "authors": [
         {
+            "name": "Erkan Çolak",
+            "email": "erkan@colak.de"
+        },
+        {
             "name": "Thomas Kunze"
         },
         {
